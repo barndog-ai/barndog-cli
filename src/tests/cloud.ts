@@ -93,15 +93,19 @@ const byId =
   (_: Request, match: RegExpMatchArray): unknown =>
     sample(schema, { id: match[1] });
 
-/** One published asset of each kind, all in the organization scope. */
+/**
+ * One published asset of each kind, all in the organization scope, with what
+ * sync installs from: a commit for packages, a definition for the MCP.
+ */
 function catalog() {
-  const asset = sample(contract.environmentAssetSchema);
+  const { definition, ...asset } = sample(contract.environmentAssetSchema);
+  const version = { id: asset.version?.id, number: asset.version?.number };
 
   return contract.environmentCatalogSchema.parse({
     assets: [
       { ...asset, kind: "skill", id: ID },
       { ...asset, kind: "hook", id: HOOK_ID },
-      { ...asset, kind: "mcp", id: MCP_ID },
+      { ...asset, kind: "mcp", id: MCP_ID, version, definition },
     ],
     distributions: [],
   });
