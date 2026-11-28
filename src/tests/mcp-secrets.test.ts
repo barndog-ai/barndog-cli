@@ -675,7 +675,7 @@ test.each([
   );
 
   expect(JSON.stringify(recorded)).not.toContain('"s3cret"');
-  expect(recordedVariables(recorded)).toStrictEqual(["API_KEY", "API_KEY"]);
+  expect(recordedVariables(recorded)).toStrictEqual(["API_KEY"]);
   expect(
     sameValue(
       { env: { API_KEY: actual, PLAIN: "s3cret-not" }, args: [actual] },
@@ -798,4 +798,14 @@ test("mcp env asks for a sync when state.json has no record of MCP servers yet",
   // The next sync writes the record.
   await synchronize(undefined, m.runtime);
   expect((await readState(m.home)).mcpServers).toHaveLength(2);
+});
+
+test("secret values: a kept value read in two places names its variable once", () => {
+  // GH_HOST reads from $GITHUB_TOKEN, so both hold the same kept value.
+  const recorded = redacted(
+    { env: { GITHUB_TOKEN: "t0ken", GH_HOST: "t0ken" } },
+    [{ variable: "GITHUB_TOKEN", value: "t0ken" }],
+  );
+
+  expect(recordedVariables(recorded)).toStrictEqual(["GITHUB_TOKEN"]);
 });
