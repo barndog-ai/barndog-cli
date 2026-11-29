@@ -7,6 +7,7 @@ import {
   chooseLocalAssets,
   chooseMoveTarget,
   type LocalAssetChoice,
+  type LocalAssetsPrompt,
   type SetupChoice,
 } from "./connection.js";
 import {
@@ -26,6 +27,7 @@ import {
   connectGitWorkspace,
   createGitWorkspace,
   inspectRepository,
+  existingLocalWorkspace,
   localWorkspace,
 } from "../features/workspace/setup.js";
 import { CliError, friendlyMessage } from "../errors.js";
@@ -39,7 +41,7 @@ import type {
 } from "../features/onboarding/environment.js";
 import { synchronize } from "../features/environment/sync.js";
 import { cleanUpIfInterrupted } from "../features/environment/transaction.js";
-import { renderSyncOutput } from "./output.js";
+import { displayPath, renderSyncOutput } from "./output.js";
 import confirm from "@inquirer/confirm";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { basename } from "node:path";
@@ -48,6 +50,7 @@ import type { DetectedHarness } from "../harnesses/registry.js";
 import {
   readSettings,
   type GitWorkspace,
+  type LocalWorkspace,
   type Settings,
 } from "../config/settings.js";
 import {
@@ -160,6 +163,78 @@ const sharesLocalAssets: Record<LocalAssetChoice, boolean> = {
   leave: false,
 };
 
+/**
+ * What setup does with a local folder beside a new Git or Cloud workspace:
+ * keep it active (`keep`), and whether to share its assets afterwards.
+ */
+type LocalFolderPlan = {
+  keep: LocalWorkspace | undefined;
+  choice: LocalAssetChoice;
+  share: boolean;
+};
+
+const noLocalFolder: LocalFolderPlan = {
+  keep: undefined,
+  choice: "keep",
+  share: false,
+};
+
+/**
+ * Offers the folder in use, else one `config.yaml` doesn't name (kept by
+ * uninstall, or set aside at an earlier setup), since it still holds the
+ * developer's assets. A folder that can't be read is left as it is, with a
+ * warning; an empty one in use stays in use without a question.
+ */
+async function planLocalFolder(options: {
+  active: LocalWorkspace | undefined;
+  runtime: RuntimeContext;
+  write: (message: string) => void;
+  choose: (
+    count: number,
+    prompt: LocalAssetsPrompt,
+  ) => Promise<LocalAssetChoice>;
+}): Promise<LocalFolderPlan> {
+  const { active, runtime, write } = options;
+  const unreadable = (path: string) => (error: unknown) => {
+    write(
+      `${warn("!")} Couldn't read the local workspace at ${displayPath(path, runtime)}, so it stays as it is: ${friendlyMessage(error)}`,
+    );
+
+    return undefined;
+  };
+
+  const folder =
+    active ??
+    (await existingLocalWorkspace(runtime).catch(
+      unreadable(barndogPaths(runtime.home).localWorkspace),
+    ));
+
+  if (!folder) {
+    return noLocalFolder;
+  }
+
+  const count = await localRepoSource(folder, runtime)
+    .model()
+    .then((model) => model.assets.length + model.knowledge.length)
+    .catch(unreadable(folder.path));
+
+  if (!count) {
+    // An unreadable or empty folder keeps whatever role it already had.
+    return { ...noLocalFolder, keep: active };
+  }
+
+  const choice = await options.choose(count, {
+    inactive: !active,
+    folder: displayPath(folder.path, runtime),
+  });
+
+  return {
+    keep: choice === "leave" ? undefined : folder,
+    choice,
+    share: sharesLocalAssets[choice],
+  };
+}
+
 export async function runSetup(options: {
   restart?: boolean;
   server?: string;
@@ -169,7 +244,10 @@ export async function runSetup(options: {
   chooseConnection?: (current?: SetupChoice) => Promise<SetupChoice>;
   confirmCreateRepo?: (url: string) => Promise<boolean>;
   confirmClone?: (url: string) => Promise<boolean>;
-  chooseLocalAssets?: (count: number) => Promise<LocalAssetChoice>;
+  chooseLocalAssets?: (
+    count: number,
+    options: LocalAssetsPrompt,
+  ) => Promise<LocalAssetChoice>;
   chooseMoveTarget?: (
     targets: { value: string; name: string }[],
   ) => Promise<string>;
@@ -377,26 +455,15 @@ export async function runSetup(options: {
     );
   }
 
-  const keptFolder =
-    previous && choice.kind !== "local" ? previous.localWorkspace : undefined;
-
-  const localCount = keptFolder
-    ? await localRepoSource(keptFolder, options.runtime)
-        .model()
-        .then((model) => model.assets.length + model.knowledge.length)
-        .catch((error: unknown) => {
-          // Setup goes on and leaves the folder as it is, but says why it didn't ask.
-          write(
-            `${warn("!")} Couldn't read the local workspace at ${keptFolder.path}, so it stays as it is: ${friendlyMessage(error)}`,
-          );
-
-          return 0;
-        })
-    : 0;
-
-  const localChoice: LocalAssetChoice = localCount
-    ? await (options.chooseLocalAssets ?? chooseLocalAssets)(localCount)
-    : "keep";
+  const local =
+    choice.kind === "local"
+      ? noLocalFolder
+      : await planLocalFolder({
+          active: previous?.localWorkspace,
+          runtime,
+          write,
+          choose: options.chooseLocalAssets ?? chooseLocalAssets,
+        });
 
   const connected = Boolean(server || workspace);
   write("");
@@ -405,7 +472,7 @@ export async function runSetup(options: {
     runtime,
     server,
     workspace,
-    keepLocal: localChoice === "leave" ? undefined : keptFolder,
+    keepLocal: local.keep,
     chooseEnvironment: async (choices) => {
       environmentChoices = choices;
 
@@ -529,7 +596,7 @@ export async function runSetup(options: {
     return;
   }
 
-  if (sharesLocalAssets[localChoice] && localCount) {
+  if (local.share) {
     const to =
       choice.kind === "cloud"
         ? await (options.chooseMoveTarget ?? chooseMoveTarget)(
@@ -542,7 +609,7 @@ export async function runSetup(options: {
       await moveLocalAssets(
         {
           to,
-          keepLocal: localChoice === "copy",
+          keepLocal: local.choice === "copy",
           confirmUrlQuery: confirmSharingUrlQuery({
             interactive: true,
             write,
