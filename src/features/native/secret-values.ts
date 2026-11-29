@@ -97,8 +97,8 @@ export function sameValue(left: unknown, right: unknown): boolean {
   return isDeepStrictEqual(left, right);
 }
 
-/** The variables whose kept values a recorded entry holds. */
-export function recordedVariables(value: unknown): string[] {
+/** Every kept-value marker's variable in a recorded value, repeats included. */
+function markedVariables(value: unknown): string[] {
   if (typeof value === "string") {
     const parsed = parseMarker(value);
 
@@ -106,8 +106,17 @@ export function recordedVariables(value: unknown): string[] {
   }
 
   if (Array.isArray(value)) {
-    return value.flatMap(recordedVariables);
+    return value.flatMap(markedVariables);
   }
 
-  return isRecord(value) ? Object.values(value).flatMap(recordedVariables) : [];
+  return isRecord(value) ? Object.values(value).flatMap(markedVariables) : [];
 }
+
+/**
+ * The variables whose kept values a recorded entry holds, each once: one
+ * kept value can fill several places, such as a variable and another that
+ * reads from it.
+ */
+export const recordedVariables = (value: unknown): string[] => [
+  ...new Set(markedVariables(value)),
+];
