@@ -111,11 +111,13 @@ export type LocalAssetsPrompt = {
    * setup stopped using it), so nothing from it is installed.
    */
   inactive: boolean;
+  /** The folder as the person should read it (`displayPath()`). */
+  folder: string;
 };
 
 export function chooseLocalAssets(
   count: number,
-  { inactive }: LocalAssetsPrompt,
+  { inactive, folder }: LocalAssetsPrompt,
 ): Promise<LocalAssetChoice> {
   const assets = `${count} local asset${count === 1 ? "" : "s"}`;
   const them = count === 1 ? "it" : "them";
@@ -123,7 +125,7 @@ export function chooseLocalAssets(
   return select<LocalAssetChoice>({
     loop: false,
     message: inactive
-      ? `~/.barndog/workspace has ${assets} that BarnDog isn't using. What should happen to ${them}?`
+      ? `${folder} has ${assets} that BarnDog isn't using. What should happen to ${them}?`
       : `You have ${assets}. What should happen to ${them}?`,
     choices: [
       {

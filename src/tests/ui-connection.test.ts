@@ -155,7 +155,12 @@ test.each([
   async (count, message) => {
     vi.mocked(select).mockResolvedValue("move");
 
-    expect(await chooseLocalAssets(count, { inactive: false })).toBe("move");
+    expect(
+      await chooseLocalAssets(count, {
+        inactive: false,
+        folder: "~/.barndog/workspace",
+      }),
+    ).toBe("move");
 
     const options = vi.mocked(select).mock.calls[0]![0];
     expect(options.message).toBe(message);
@@ -171,11 +176,16 @@ test.each([
 test("local asset prompt says when the folder isn't in use, and that leaving it installs nothing", async () => {
   vi.mocked(select).mockResolvedValue("keep");
 
-  expect(await chooseLocalAssets(2, { inactive: true })).toBe("keep");
+  expect(
+    await chooseLocalAssets(2, {
+      inactive: true,
+      folder: "~\\.barndog\\workspace",
+    }),
+  ).toBe("keep");
 
   const options = vi.mocked(select).mock.calls[0]![0];
   expect(options.message).toBe(
-    "~/.barndog/workspace has 2 local assets that BarnDog isn't using. What should happen to them?",
+    "~\\.barndog\\workspace has 2 local assets that BarnDog isn't using. What should happen to them?",
   );
 
   expect(options.choices).toEqual([
