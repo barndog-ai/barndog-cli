@@ -7,6 +7,7 @@ import {
   chooseLocalAssets,
   chooseMoveTarget,
   type LocalAssetChoice,
+  type LocalAssetsPrompt,
   type SetupChoice,
 } from "./connection.js";
 import {
@@ -26,6 +27,7 @@ import {
   connectGitWorkspace,
   createGitWorkspace,
   inspectRepository,
+  leftoverLocalWorkspace,
   localWorkspace,
 } from "../features/workspace/setup.js";
 import { CliError, friendlyMessage } from "../errors.js";
@@ -48,6 +50,7 @@ import type { DetectedHarness } from "../harnesses/registry.js";
 import {
   readSettings,
   type GitWorkspace,
+  type LocalWorkspace,
   type Settings,
 } from "../config/settings.js";
 import {
@@ -160,6 +163,29 @@ const sharesLocalAssets: Record<LocalAssetChoice, boolean> = {
   leave: false,
 };
 
+/**
+ * The local folder that can stay beside a new Git or Cloud workspace: the one
+ * in use, else one `config.yaml` doesn't name (kept by uninstall, or set aside
+ * at an earlier setup), since it still holds the developer's assets.
+ */
+async function folderToKeep(
+  active: LocalWorkspace | undefined,
+  runtime: RuntimeContext,
+  write: (message: string) => void,
+): Promise<LocalWorkspace | undefined> {
+  if (active) {
+    return active;
+  }
+
+  return leftoverLocalWorkspace(runtime).catch((error: unknown) => {
+    write(
+      `${warn("!")} Couldn't read the local workspace at ${barndogPaths(runtime.home).localWorkspace}, so it isn't used: ${friendlyMessage(error)}`,
+    );
+
+    return undefined;
+  });
+}
+
 export async function runSetup(options: {
   restart?: boolean;
   server?: string;
@@ -169,7 +195,10 @@ export async function runSetup(options: {
   chooseConnection?: (current?: SetupChoice) => Promise<SetupChoice>;
   confirmCreateRepo?: (url: string) => Promise<boolean>;
   confirmClone?: (url: string) => Promise<boolean>;
-  chooseLocalAssets?: (count: number) => Promise<LocalAssetChoice>;
+  chooseLocalAssets?: (
+    count: number,
+    options: LocalAssetsPrompt,
+  ) => Promise<LocalAssetChoice>;
   chooseMoveTarget?: (
     targets: { value: string; name: string }[],
   ) => Promise<string>;
@@ -377,8 +406,11 @@ export async function runSetup(options: {
     );
   }
 
+  const activeFolder = previous?.localWorkspace;
   const keptFolder =
-    previous && choice.kind !== "local" ? previous.localWorkspace : undefined;
+    choice.kind === "local"
+      ? undefined
+      : await folderToKeep(activeFolder, runtime, write);
 
   const localCount = keptFolder
     ? await localRepoSource(keptFolder, options.runtime)
@@ -395,7 +427,9 @@ export async function runSetup(options: {
     : 0;
 
   const localChoice: LocalAssetChoice = localCount
-    ? await (options.chooseLocalAssets ?? chooseLocalAssets)(localCount)
+    ? await (options.chooseLocalAssets ?? chooseLocalAssets)(localCount, {
+        inactive: !activeFolder,
+      })
     : "keep";
 
   const connected = Boolean(server || workspace);

@@ -105,13 +105,31 @@ export async function chooseConnection(
  */
 export type LocalAssetChoice = "keep" | "copy" | "move" | "leave";
 
-export function chooseLocalAssets(count: number): Promise<LocalAssetChoice> {
+export type LocalAssetsPrompt = {
+  /**
+   * The folder isn't in use now (`barndog uninstall` kept it, or an earlier
+   * setup stopped using it), so nothing from it is installed.
+   */
+  inactive: boolean;
+};
+
+export function chooseLocalAssets(
+  count: number,
+  { inactive }: LocalAssetsPrompt,
+): Promise<LocalAssetChoice> {
+  const assets = `${count} local asset${count === 1 ? "" : "s"}`;
+  const them = count === 1 ? "it" : "them";
+
   return select<LocalAssetChoice>({
     loop: false,
-    message: `You have ${count} local asset${count === 1 ? "" : "s"}. What should happen to ${count === 1 ? "it" : "them"}?`,
+    message: inactive
+      ? `~/.barndog/workspace has ${assets} that BarnDog isn't using. What should happen to ${them}?`
+      : `You have ${assets}. What should happen to ${them}?`,
     choices: [
       {
-        name: "Keep active, private to this machine",
+        name: inactive
+          ? "Use them, private to this machine"
+          : "Keep active, private to this machine",
         value: "keep",
         description:
           "They keep working next to the shared assets. Move them any time with barndog local move.",
@@ -129,10 +147,11 @@ export function chooseLocalAssets(count: number): Promise<LocalAssetChoice> {
           "The shared copies become the only ones; the local ones are removed once they exist. Anything whose name is already taken stays local and is listed.",
       },
       {
-        name: "Stop using them",
+        name: inactive ? "Leave them unused" : "Stop using them",
         value: "leave",
-        description:
-          "They're uninstalled, but the folder stays on disk untouched.",
+        description: inactive
+          ? "Nothing from them is installed, and the folder stays on disk untouched."
+          : "They're uninstalled, but the folder stays on disk untouched.",
       },
     ],
     theme: promptTheme,

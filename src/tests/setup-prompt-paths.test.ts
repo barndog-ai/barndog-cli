@@ -603,7 +603,7 @@ for (const choice of ["keep", "copy", "move", "leave"] as const) {
       write,
     });
 
-    expect(pick).toHaveBeenCalledWith(1);
+    expect(pick).toHaveBeenCalledWith(1, { inactive: false });
     expect(initialize).toHaveBeenCalledWith(
       expect.objectContaining({
         keepLocal: choice === "leave" ? undefined : local,

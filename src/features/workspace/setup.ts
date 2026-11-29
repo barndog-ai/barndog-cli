@@ -205,6 +205,23 @@ export async function cloneGitWorkspace(
   }
 }
 
+/**
+ * The local folder `config.yaml` doesn't name, such as one `barndog uninstall`
+ * kept, or `undefined` when there is none. Unlike `localWorkspace()`, it never
+ * creates the folder.
+ */
+export async function leftoverLocalWorkspace(
+  runtime: RuntimeContext,
+): Promise<LocalWorkspace | undefined> {
+  const path = barndogPaths(runtime.home).localWorkspace;
+
+  const config = await readIfExists(join(path, CONFIG_FILE));
+
+  return config === null
+    ? undefined
+    : { path, workspaceId: parseConfig(config).workspaceId };
+}
+
 /** Opens the folder that holds this machine's assets, creating it the first time. */
 export async function localWorkspace(
   runtime: RuntimeContext,

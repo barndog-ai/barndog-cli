@@ -155,7 +155,7 @@ test.each([
   async (count, message) => {
     vi.mocked(select).mockResolvedValue("move");
 
-    expect(await chooseLocalAssets(count)).toBe("move");
+    expect(await chooseLocalAssets(count, { inactive: false })).toBe("move");
 
     const options = vi.mocked(select).mock.calls[0]![0];
     expect(options.message).toBe(message);
@@ -167,6 +167,32 @@ test.each([
     ]);
   },
 );
+
+test("local asset prompt says when the folder isn't in use, and that leaving it installs nothing", async () => {
+  vi.mocked(select).mockResolvedValue("keep");
+
+  expect(await chooseLocalAssets(2, { inactive: true })).toBe("keep");
+
+  const options = vi.mocked(select).mock.calls[0]![0];
+  expect(options.message).toBe(
+    "~/.barndog/workspace has 2 local assets that BarnDog isn't using. What should happen to them?",
+  );
+
+  expect(options.choices).toEqual([
+    expect.objectContaining({
+      value: "keep",
+      name: "Use them, private to this machine",
+    }),
+    expect.objectContaining({ value: "copy" }),
+    expect.objectContaining({ value: "move" }),
+    expect.objectContaining({
+      value: "leave",
+      name: "Leave them unused",
+      description:
+        "Nothing from them is installed, and the folder stays on disk untouched.",
+    }),
+  ]);
+});
 
 test("move target prompt offers exactly the given targets and returns the pick", async () => {
   const targets = [

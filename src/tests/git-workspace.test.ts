@@ -75,6 +75,7 @@ import { environmentChooser } from "../ui/environment-onboarding.js";
 import { knowledgeGet, knowledgeList } from "../features/knowledge/index.js";
 import { inventory } from "../features/inventory/index.js";
 import { initialize } from "../features/onboarding/setup.js";
+import { uninstall } from "../features/uninstall/index.js";
 import { assertCommandAvailable } from "../commands/availability.js";
 import { createProgram } from "../program.js";
 import { renderCollaboration } from "../ui/collaboration.js";
@@ -1868,6 +1869,58 @@ test("leaving local assets uninstalls them and never touches the folder", async 
   expect(await readFile(join(folder, "org/skills/mine/SKILL.md"), "utf8")).toBe(
     skill("mine"),
   );
+});
+
+test("a first setup after uninstall offers the local folder uninstall kept", async (t) => {
+  const { root, url } = await teamRepo(t);
+  const home = join(root, "dev");
+  const folder = await setupLocal(home);
+  await write(folder, "org/skills/mine/SKILL.md", skill("mine"));
+  await synchronize(undefined, testRuntime(home));
+  await uninstall(
+    { keepSetup: false, restore: [], keepWorkspace: true },
+    testRuntime(home),
+  );
+
+  expect(await readSettings(home)).toBe(null);
+
+  const asked: unknown[][] = [];
+  await runSetup({
+    runtime: testRuntime(home),
+    repo: url,
+    interactive: true,
+    detected: [],
+    write: () => {},
+    confirmApply: async () => true,
+    choose: async () => ["claude"],
+    chooseEnvironment: orgOnly as never,
+    chooseLocalAssets: async (...args) => {
+      asked.push(args);
+
+      return "keep";
+    },
+    chooseAdoption: async () => [],
+  });
+
+  expect(asked).toStrictEqual([[1, { inactive: true }]]);
+  const saved = await readSettings(home);
+  expect(saved?.gitWorkspace && saved.localWorkspace?.path).toBe(folder);
+  expect(await installed(home, "skills/mine/SKILL.md")).toMatch(/mine/);
+});
+
+test("a folder an earlier setup stopped using is offered again, and stays unused when left", async (t) => {
+  const { root, url } = await teamRepo(t);
+  const home = join(root, "dev");
+  const folder = await setupLocal(home);
+  await write(folder, "org/skills/mine/SKILL.md", skill("mine"));
+  await setupGit(url, home, "leave");
+  await setupGit(url, home, "leave");
+  expect((await readSettings(home))?.localWorkspace).toBe(undefined);
+  await expect(installed(home, "skills/mine/SKILL.md")).rejects.toThrow();
+
+  await setupGit(url, home, "keep");
+  expect((await readSettings(home))?.localWorkspace?.path).toBe(folder);
+  expect(await installed(home, "skills/mine/SKILL.md")).toMatch(/mine/);
 });
 
 test("moving into an empty repo commits directly", async (t) => {
