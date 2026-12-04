@@ -10,7 +10,8 @@ import { registerMcpEnv } from "./mcp-env.js";
 
 /** `barndog mcp` commands that publish, inspect and authenticate MCP configurations. */
 export function registerMcp(program: Command, context: CommandContext) {
-  const { write, print, printMcp, locate } = commandHelpers(context);
+  const { write, print, printMessage, printMcp, locate } =
+    commandHelpers(context);
 
   const mcp = defined(
     program.commands.find((c) => c.name() === "mcp"),
@@ -129,7 +130,7 @@ export function registerMcp(program: Command, context: CommandContext) {
           `barndog mcp auth ${name} --harness ${options.harness}`,
         );
 
-        print(
+        printMessage(
           await context.authenticateMcp(
             located.name,
             located.origin,

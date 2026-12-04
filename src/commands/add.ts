@@ -8,7 +8,7 @@ import { addMcp } from "../ui/add-mcp.js";
 import { addSkills } from "../ui/add-skills.js";
 import { terminalPrompts } from "../ui/add-prompts.js";
 import { type AddContext, type AddOptions } from "../ui/add-asset.js";
-import { renderCollaboration } from "../ui/collaboration.js";
+import { renderFileDiffs } from "../ui/file-diffs.js";
 import { dim, json, ok } from "../ui/format.js";
 import { renderSyncOutput } from "../ui/output.js";
 import type { CommandContext } from "./context.js";
@@ -147,9 +147,7 @@ export function registerAdd(program: Command, context: CommandContext) {
             );
 
             if (result.changes.length) {
-              for (const line of renderCollaboration(result.changes, {
-                runtime: context.runtime,
-              })) {
+              for (const line of renderFileDiffs(result.changes)) {
                 context.write(line);
               }
             }

@@ -10,13 +10,24 @@ export function commandHelpers(context: CommandContext) {
   const print = (result: unknown) => {
     if (context.mode.json) {
       context.write(json(result));
-    } else if (typeof result === "object" && result && "message" in result) {
-      write(String(result.message));
-    } else {
-      for (const line of renderValue(result)) {
-        context.write(line);
-      }
+
+      return;
     }
+
+    for (const line of renderValue(result)) {
+      context.write(line);
+    }
+  };
+
+  /** A result that is one sentence for the person, as `{"message"}` with `--json`. */
+  const printMessage = (result: { message: string }) => {
+    if (context.mode.json) {
+      context.write(json(result));
+
+      return;
+    }
+
+    write(result.message);
   };
 
   const printMcp = (result: unknown) => {
@@ -45,5 +56,5 @@ export function commandHelpers(context: CommandContext) {
         }
       : { ...options, ...(await pickInstalled(context, kind, usage)) };
 
-  return { write, print, printMcp, locate };
+  return { write, print, printMessage, printMcp, locate };
 }

@@ -21,7 +21,7 @@ import { commandHelpers } from "./helpers.js";
 
 /** `barndog github`: the GitHub App, connections, mirrors and pull requests. */
 export function registerGithub(program: Command, context: CommandContext) {
-  const { print } = commandHelpers(context);
+  const { print, printMessage } = commandHelpers(context);
 
   const github = program
     .command("github")
@@ -41,7 +41,9 @@ export function registerGithub(program: Command, context: CommandContext) {
           await openBrowser(url).catch(() => undefined);
         }
 
-        print({ message: `Complete GitHub ${step} in your browser: ${url}` });
+        printMessage({
+          message: `Complete GitHub ${step} in your browser: ${url}`,
+        });
       });
   }
 
