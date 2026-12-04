@@ -6,7 +6,7 @@
 import { localPath } from "../../platform.js";
 import { readDirectory } from "../workspace/directory.js";
 import type { RuntimeContext } from "../../runtime.js";
-import { readFile } from "node:fs/promises";
+import { inputFile } from "../../shared/files.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -90,7 +90,7 @@ export type GithubPullsMergeOptions = PullReference & {
 
 const bodyText = async (options: PullText, runtime: RuntimeContext) =>
   options.bodyFile
-    ? await readFile(localPath(options.bodyFile, runtime), "utf8")
+    ? (await inputFile(localPath(options.bodyFile, runtime))).toString("utf8")
     : (options.body ?? "");
 
 /** The path parameters of one pull request's routes. */

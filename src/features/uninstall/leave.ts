@@ -22,6 +22,7 @@ import type { NativeEntry } from "../native/configuration.js";
 import { movedHookCommand } from "../native/hook-shell.js";
 import { linkTarget } from "../environment/transaction.js";
 import { treeFingerprint } from "../workspace/tree.js";
+import { assetKinds } from "../asset-kinds/index.js";
 
 /** A Skill or Hook folder left in a coding tool. */
 export type LeftAsset = {
@@ -106,7 +107,7 @@ async function placed(placement: Placement, runtime: RuntimeContext) {
 
   if (here === null || here !== there) {
     throw new CliError(
-      `${path} already exists, so BarnDog can't leave its ${placement.name} ${placement.kind === "skill" ? "Skill" : "Hook"} there.`,
+      `${path} already exists, so BarnDog can't leave its ${placement.name} ${assetKinds[placement.kind].one} there.`,
       "Move it aside, then run barndog uninstall again",
     );
   }

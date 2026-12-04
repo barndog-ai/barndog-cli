@@ -194,8 +194,13 @@ async function applyTree(
 async function apply(
   writes: Write[],
   runtime: RuntimeContext,
-  checkpoint?: (index: number) => Promise<void>,
-  recovering = false,
+  {
+    checkpoint,
+    recovering = false,
+  }: {
+    checkpoint?: (index: number) => Promise<void>;
+    recovering?: boolean;
+  } = {},
 ) {
   validateWrites(writes, runtime);
   // Check the entire recovery plan before writing any remaining destination.
@@ -335,7 +340,7 @@ async function recover(runtime: RuntimeContext) {
     }
   }
 
-  await apply(journal.writes, runtime, undefined, true);
+  await apply(journal.writes, runtime, { recovering: true });
   await unlink(path);
 }
 
@@ -388,7 +393,7 @@ export async function transact(
     ),
   );
 
-  await apply(writes, runtime, checkpoint);
+  await apply(writes, runtime, { checkpoint });
   await unlink(path);
 }
 

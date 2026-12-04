@@ -19,6 +19,8 @@ import {
   UNKNOWN_IDENTITY,
 } from "../features/workspace/git.js";
 import { firstUrl } from "../features/workspace/publish.js";
+import { NOT_A_REPOSITORY } from "../features/repositories/context.js";
+import { oneLine } from "../features/knowledge/index.js";
 import {
   plainCommand,
   scriptLike,
@@ -53,11 +55,13 @@ import {
   UUID_V4,
   VARIABLE_NAME,
   validMcpName,
+  words,
+  yamlName,
 } from "../shared/patterns.js";
 import { createProgram } from "../program.js";
 import { WINDOWS_DEVICE_NAME } from "../platform.js";
 import { PLAIN_WORD } from "../shared/shell.js";
-import { safe } from "../ui/format.js";
+import { fieldLabel, safe, truncate } from "../ui/format.js";
 
 const sha1 = "3f786850e387550fdab836ed7e6dc881de23001b";
 const sha256 = `${sha1}${"0".repeat(24)}`;
@@ -242,6 +246,20 @@ describe("front matter and the name line", () => {
   test("setYamlName writes replacement patterns literally", () => {
     expect(setYamlName("name: old", "$&")).toBe("name: $&");
   });
+
+  test.each([
+    ["name: code-review\ndescription: x", "code-review"],
+    ["description: x\nname : review", "review"],
+    ["name:\tspaced  # comment", "spaced"],
+    ["name: a\nname: b", "a"],
+    ["names: list\nname: real", "real"],
+    ["name:", undefined],
+    ["name:\n  nested", undefined],
+    ["meta:\n  name: inner", undefined],
+    ["description: x", undefined],
+  ])("yamlName %j → %j", (yaml, expected) => {
+    expect(yamlName(yaml)).toBe(expected);
+  });
 });
 
 describe("Git output", () => {
@@ -309,6 +327,20 @@ describe("Git output", () => {
     ["fatal: not a git repository", false],
   ])("UNKNOWN_IDENTITY %j → %s", (stderr, expected) => {
     expect(UNKNOWN_IDENTITY.test(stderr)).toBe(expected);
+  });
+
+  test.each([
+    [
+      "fatal: not a git repository (or any of the parent directories): .git\n",
+      true,
+    ],
+    ["fatal: Not a git repository: '/tmp/x/.git'", true],
+    ["fatal: not a git repository", true],
+    ["fatal: detected dubious ownership in repository at '/x'", false],
+    ["*** Please tell me who you are.", false],
+    ["", false],
+  ])("NOT_A_REPOSITORY %j → %s", (stderr, expected) => {
+    expect(NOT_A_REPOSITORY.test(stderr)).toBe(expected);
   });
 
   test.each([
@@ -713,5 +745,62 @@ describe("command routing", () => {
     ["login now", "git", undefined],
   ] as const)("commandNeeds(%j, %s) → %s", (command, mode, expected) => {
     expect(commandNeeds(command, mode)).toBe(expected);
+  });
+});
+
+describe("terminal style codes", () => {
+  const bold = (text: string) => `\u001b[1m${text}\u001b[22m`;
+  const brand = (text: string) => `\u001b[38;2;197;72;54m${text}\u001b[39m`;
+
+  test.each([
+    ["short", 10, "short"],
+    ["exactly8", 8, "exactly8"],
+    ["long description", 8, "long de…"],
+    ["long", 1, "…"],
+    ["long", 0, "…"],
+    [bold("long description"), 8, bold("long de…")],
+    [
+      `${bold("abcdefg")}${brand("hijkl")}`,
+      8,
+      `${bold("abcdefg")}${brand("…")}`,
+    ],
+    [`${bold("ab")}cdefghij`, 5, `${bold("ab")}cd…`],
+    ["\u001b[mplain text here", 5, "\u001b[mplai…"],
+  ])("truncate %j to %i → %j", (text, width, expected) => {
+    expect(truncate(text, width)).toBe(expected);
+  });
+});
+
+describe("result labels and one-line text", () => {
+  test.each([
+    ["packageId", "Package id"],
+    ["harness_name", "Harness name"],
+    ["status", "Status"],
+    ["assetIDs", "Asset ids"],
+    ["API_KEY", "API_KEY"],
+    ["X", "X"],
+    ["", ""],
+  ])("fieldLabel %j → %j", (key, expected) => {
+    expect(fieldLabel(key)).toBe(expected);
+  });
+
+  test.each([
+    ["Reviews diffs", "Reviews diffs"],
+    ["Reviews\ndiffs", "Reviews diffs"],
+    ["Reviews\r\ndiffs\n\nfast", "Reviews diffs fast"],
+    ["trailing\n", "trailing "],
+    ["", ""],
+  ])("oneLine %j → %j", (text, expected) => {
+    expect(oneLine(text)).toBe(expected);
+  });
+
+  test.each([
+    ["code review", ["code", "review"]],
+    ["  code\treview\n ", ["code", "review"]],
+    ["one", ["one"]],
+    ["   ", []],
+    ["", []],
+  ])("words %j → %j", (text, expected) => {
+    expect(words(text)).toEqual(expected);
   });
 });

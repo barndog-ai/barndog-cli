@@ -3,7 +3,7 @@ import { readSettings, type GitWorkspace } from "../../config/settings.js";
 import { remoteHead } from "../workspace/git.js";
 import { branchProtected } from "../workspace/publish.js";
 import { readFetchState } from "../workspace/repo-source.js";
-import { CliError } from "../../errors.js";
+import { CliError, friendlyHint, friendlyMessage } from "../../errors.js";
 import { detectHarnesses } from "../../harnesses/detect.js";
 import { adapters } from "../../harnesses/registry.js";
 import { authStatus } from "../auth/session.js";
@@ -16,8 +16,8 @@ import type { Check, DoctorReport } from "./check.js";
 import { cantRunChecks, hooksMissingTools, variableChecks } from "./grouped.js";
 
 const failure = (error: unknown) => ({
-  detail: error instanceof Error ? error.message : String(error),
-  fix: error instanceof CliError ? error.hint : undefined,
+  detail: friendlyMessage(error),
+  fix: friendlyHint(error),
   command: error instanceof CliError ? error.command : undefined,
 });
 

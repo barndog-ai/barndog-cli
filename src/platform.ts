@@ -166,6 +166,14 @@ export function gitAccessCommand(url: string, platform: NodeJS.Platform) {
   return `git ls-remote ${shellQuote(url, platform)}`;
 }
 
+/**
+ * Makes a file readable and writable only by its owner. POSIX only: on Windows
+ * BarnDog sets a user-only ACL on every write, so the file is never too open.
+ */
+export function privateFileCommand(path: string) {
+  return `chmod 600 ${posixQuote(path)}`;
+}
+
 export function unsetCommand(variable: string, platform: NodeJS.Platform) {
   return isWindows(platform)
     ? `Remove-Item Env:${variable}`

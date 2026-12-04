@@ -17,10 +17,31 @@ import { apiClient } from "../auth/transport.js";
 const execute = promisify(execFile);
 
 /**
+ * Git's stderr when cwd isn't inside a repository:
+ * `fatal: not a git repository (or any of the parent directories): .git`.
+ *
+ * @internal Exported for its table test in `src/tests/patterns.test.ts`.
+ */
+export const NOT_A_REPOSITORY = /not a git repository/i;
+
+/** The stderr a failed `execFile` call captured; empty when it has none. */
+const failedOutput = z.object({ stderr: z.string() }).catch({ stderr: "" });
+
+/** The Git repository around a folder, as `localRepository()` finds it. */
+type LocalRepository = {
+  /** The repository's top folder; null outside a repository or without Git. */
+  root: string | null;
+  /** Fetch remotes, normalized to a credential-free host and path. */
+  remotes: string[];
+};
+
+/**
  * Inspects the Git root and normalized fetch remotes at cwd without contacting
  * hosts; missing Git or repository yields no root.
  */
-export async function localRepository(runtime: RuntimeContext) {
+export async function localRepository(
+  runtime: RuntimeContext,
+): Promise<LocalRepository> {
   const { cwd } = runtime;
   const git = async (...args: string[]) =>
     (
@@ -37,11 +58,9 @@ export async function localRepository(runtime: RuntimeContext) {
   } catch (error) {
     if (
       errorCode(error) === "ENOENT" ||
-      (error instanceof Error &&
-        "stderr" in error &&
-        /not a git repository/.test(String(error.stderr)))
+      NOT_A_REPOSITORY.test(failedOutput.parse(error).stderr)
     ) {
-      return { root: null, remotes: [] as string[] };
+      return { root: null, remotes: [] };
     }
 
     throw error;

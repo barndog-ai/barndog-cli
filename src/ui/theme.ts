@@ -65,6 +65,16 @@ export function primary(
   return `${start}${text.replaceAll("\u001b[39m", start)}\u001b[39m`;
 }
 
+/** Argument placeholders, such as `<name>`, in command help. */
+const ARGUMENT_COLOR = "cyan";
+
+export function argument(
+  text: string,
+  stream: NodeJS.WriteStream = process.stdout,
+): string {
+  return styleText(ARGUMENT_COLOR, text, { stream });
+}
+
 const DANGER_COLOR = "red";
 
 export function danger(

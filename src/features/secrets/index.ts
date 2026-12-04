@@ -20,6 +20,7 @@ import { secretRefs } from "../../harnesses/formats.js";
 import type { KeptValues } from "../../harnesses/types.js";
 import {
   privatePermissions,
+  privateFileCommand,
   protectPrivate,
   removeCommand,
 } from "../../platform.js";
@@ -27,7 +28,6 @@ import { POSIX_MODE } from "../../shared/constants.js";
 import { ifExists, writeAtomic } from "../../shared/files.js";
 import { withPidLock } from "../../shared/lock.js";
 import { VARIABLE_NAME } from "../../shared/patterns.js";
-import { posixQuote } from "../../shared/shell.js";
 
 const variable = z.string().regex(new RegExp(`^${VARIABLE_NAME.source}$`));
 
@@ -98,7 +98,7 @@ export async function readStoredSecrets(
     throw new CliError(
       `${path} can be read by other users on this machine.`,
       "Make it readable and writable only by you.",
-      { command: `chmod 600 ${posixQuote(path)}` },
+      { command: privateFileCommand(path) },
     );
   }
 

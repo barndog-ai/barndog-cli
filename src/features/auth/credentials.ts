@@ -1,11 +1,11 @@
 import {
   fixSteps,
   privatePermissions,
+  privateFileCommand,
   protectPrivate,
   removeCommand,
 } from "../../platform.js";
 import type { RuntimeContext } from "../../runtime.js";
-import { posixQuote } from "../../shared/shell.js";
 import { POSIX_MODE } from "../../shared/constants.js";
 
 import { chmod, lstat, mkdir, readFile } from "node:fs/promises";
@@ -73,7 +73,7 @@ export async function readCredentials(
     throw new CliError(
       `${path} can be read by other users on this machine.`,
       "Make it readable and writable only by you.",
-      { command: `chmod 600 ${posixQuote(path)}` },
+      { command: privateFileCommand(path) },
     );
   }
 

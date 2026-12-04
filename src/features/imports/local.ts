@@ -1,6 +1,6 @@
 import { writePackage, readDirectory } from "../workspace/directory.js";
 import type { RuntimeContext } from "../../runtime.js";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -20,8 +20,7 @@ import {
   type LocalWorkspace,
   type Settings,
 } from "../../config/settings.js";
-import { CliError } from "../../errors.js";
-import { errorCode } from "../../shared/values.js";
+import { CliError, friendlyMessage } from "../../errors.js";
 import { renameSkillEntries } from "../workspace/installed.js";
 import { assertAssetName, assetPath } from "../workspace/format.js";
 import { withLocalSubscription } from "../workspace/overlay.js";
@@ -33,8 +32,9 @@ import { assetKinds } from "../asset-kinds/index.js";
 import { packageKindList, type PackageKind } from "../../config/selection.js";
 import { defined } from "../../shared/lookup.js";
 import { z } from "zod";
+import { splitFrontMatter, yamlName } from "../../shared/patterns.js";
 import { localWorkspaceFiles } from "../../config/paths.js";
-import { readJsonIfExists, writeAtomic } from "../../shared/files.js";
+import { ifExists, readJsonIfExists, writeAtomic } from "../../shared/files.js";
 import { POSIX_MODE } from "../../shared/constants.js";
 
 /**
@@ -150,20 +150,11 @@ function folderFor(kind: PackageKind, name: string) {
   return assetPath("org", kind, name);
 }
 
+/** Refuses a destination that holds anything: a file, or a folder with entries. */
 async function assertFree(root: string, kind: PackageKind, name: string) {
-  try {
-    if (!(await readdir(root)).length) {
-      return;
-    }
-  } catch (error) {
-    const code = errorCode(error);
-    if (code === "ENOENT") {
-      return;
-    }
-
-    if (code !== "ENOTDIR") {
-      throw error;
-    }
+  const info = await ifExists(stat(root));
+  if (!info || (info.isDirectory() && !(await readdir(root)).length)) {
+    return;
   }
 
   throw new CliError(
@@ -255,10 +246,9 @@ function latestEntries(
   }
 
   if (record.kind === "skill") {
-    const manifestName = /^name:\s*(\S+)/m.exec(
-      all.find((entry) => entry.path === "SKILL.md")?.data.toString("utf8") ??
-        "",
-    )?.[1];
+    const skill = all.find((entry) => entry.path === "SKILL.md");
+    const front = skill && splitFrontMatter(skill.data.toString("utf8"));
+    const manifestName = front ? yamlName(front.yaml) : undefined;
 
     return manifestName && manifestName !== record.name
       ? renameSkillEntries(all, record.name)
@@ -389,9 +379,9 @@ export async function followImports(
     await applyUpdate(folder, sources, record, {
       allowPrompt: false,
       runtime,
-    }).catch((error: Error) => {
+    }).catch((error: unknown) => {
       notices.push(
-        `${record.name} wasn't updated from its repo: ${error.message}`,
+        `${record.name} wasn't updated from its repo: ${friendlyMessage(error)}`,
       );
     });
   }

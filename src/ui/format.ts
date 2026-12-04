@@ -1,6 +1,6 @@
 import { stripVTControlCharacters, styleText } from "node:util";
 import { danger, primary, selected } from "./theme.js";
-import { CONSTANT_CASE } from "../shared/patterns.js";
+import { CONSTANT_CASE, words } from "../shared/patterns.js";
 import { isRecord } from "../shared/values.js";
 import { HEX_RADIX } from "../shared/constants.js";
 
@@ -50,7 +50,7 @@ export const off = (text: string) => dim(danger(text));
 
 /** Removes terminal control sequences and folds whitespace in remote text. */
 export function clean(value: unknown): string {
-  return safe(value).replace(/\s+/g, " ").trim();
+  return words(safe(value)).join(" ");
 }
 
 /**
@@ -357,11 +357,20 @@ const isPlain = (value: unknown) =>
 const show = (value: unknown) =>
   value === null || value === undefined ? dim("—") : clean(value);
 
-const label = (key: string) =>
-  // Environment variable names are data, not field labels.
+/** A lowercase letter followed by a capital: the word break inside `packageId`. */
+const CAMEL_CASE_BREAK = /([a-z])([A-Z])/g;
+
+/**
+ * The label for a result field: `packageId` → `Package id`, `harness_name` →
+ * `Harness name`. Environment variable names such as `API_KEY` are data, not
+ * field labels, so they stay as they are.
+ *
+ * @internal Exported for its table test in `src/tests/patterns.test.ts`.
+ */
+export const fieldLabel = (key: string) =>
   CONSTANT_CASE.test(key)
     ? key
-    : humanize(key.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
+    : humanize(key.replace(CAMEL_CASE_BREAK, "$1 $2").toLowerCase());
 
 /** Readable fallback for structured results: key/value blocks and tables. */
 export function renderValue(value: unknown, indent = 0): string[] {
@@ -384,7 +393,7 @@ export function renderValue(value: unknown, indent = 0): string[] {
       if (keys.length) {
         return table(
           rows.map((row) => keys.map((key) => show(row[key]))),
-          { header: keys.map(label), indent: indent + 2 },
+          { header: keys.map(fieldLabel), indent: indent + 2 },
         );
       }
     }
@@ -401,11 +410,11 @@ export function renderValue(value: unknown, indent = 0): string[] {
 
   return [
     ...fields(
-      simple.map(([key, v]) => [label(key), show(v)] as const),
+      simple.map(([key, v]) => [fieldLabel(key), show(v)] as const),
       indent,
     ),
     ...nested.flatMap(([key, v]) => [
-      `${" ".repeat(indent)}${bold(label(key))}`,
+      `${" ".repeat(indent)}${bold(fieldLabel(key))}`,
       ...renderValue(v, indent + 2),
     ]),
   ];

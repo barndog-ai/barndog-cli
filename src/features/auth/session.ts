@@ -77,7 +77,7 @@ async function selectedServer(
 const signInClient = (server: string, runtime: RuntimeContext): ApiClient => {
   return createApiClient({
     baseUrl: server,
-    fetch: serverFetch(server, runtime, false),
+    fetch: serverFetch(server, runtime, { authenticated: false }),
   });
 };
 

@@ -190,21 +190,21 @@ export async function assertCommandAvailable(
   if (needs === "cloud") {
     const action = why[command] ?? "needs a BarnDog Cloud Workspace";
     throw new CliError(
-      `\`barndog ${command}\` ${action}, but this machine keeps its assets in ${where}.${git ? "" : " Your local assets stay active if you switch."}`,
+      `barndog ${command} ${action}, but this machine keeps its assets in ${where}.${git ? "" : " Your local assets stay active if you switch."}`,
       "barndog init --server <url>",
     );
   }
 
   if (needs === "shared" && KNOWLEDGE_COMMANDS.test(command)) {
     throw new CliError(
-      `\`barndog ${command}\` reads shared knowledge documents, which a local folder can't hold yet.`,
+      `barndog ${command} reads shared knowledge documents, which a local folder can't hold yet.`,
       "barndog init",
     );
   }
 
   if (needs === "shared") {
     throw new CliError(
-      `\`barndog ${command}\` works with shared versions and reviews, which assets in a local folder don't have. Edit them directly in ${folder}, then sync.`,
+      `barndog ${command} works with shared versions and reviews, which assets in a local folder don't have. Edit them directly in ${folder}, then sync.`,
       "barndog sync",
     );
   }

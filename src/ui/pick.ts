@@ -1,3 +1,4 @@
+import { words } from "../shared/patterns.js";
 import {
   createPrompt,
   isDownKey,
@@ -57,11 +58,7 @@ const matches = (choice: PickChoice<unknown>, search: string) => {
     [choice.name, ...(choice.columns ?? [])].join(" "),
   ).toLowerCase();
 
-  return search
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((term) => text.includes(term));
+  return words(search.toLowerCase()).every((term) => text.includes(term));
 };
 
 const prompt = createPrompt(

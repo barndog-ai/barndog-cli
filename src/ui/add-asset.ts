@@ -5,7 +5,7 @@ import { scopeExists } from "../features/imports/discover.js";
 import { type UpdateMode } from "../features/imports/local.js";
 import { type RemoteRepo } from "../features/imports/remote.js";
 import { synchronize } from "../features/environment/sync.js";
-import { warn } from "./format.js";
+import { bold, warn } from "./format.js";
 import { type AddPrompts } from "./add-prompts.js";
 
 export type AddOptions = {
@@ -42,8 +42,7 @@ const updateChoices: {
   {
     name: "Update when I ask",
     value: "manual",
-    description:
-      "Remembers the repo. `update` pulls the latest and shows what changed.",
+    description: `Remembers the repo. ${bold("update")} pulls the latest and shows what changed.`,
   },
   {
     name: "Fork",

@@ -131,8 +131,8 @@ src/
 - Feature folders are ordered too, from the bottom up, and a feature imports only features below it, never one beside or above it:
   1. Foundations: `asset-kinds/`, `asset-selection/`, `auth/`, `native/`, `secrets/`, `update-check/`
   2. `server/`: the verified connection, requests, origins, paging and the environment catalog
-  3. Where assets come from, and read-only server features: `workspace/`, `discovery/`, `github/`, `repositories/`, `skills/`
-  4. `imports/`, `knowledge/`, `inspection/`
+  3. Where assets come from, and read-only server features: `workspace/`, `discovery/`, `repositories/`, `skills/`
+  4. `imports/`, `knowledge/`, `inspection/`, `github/` (it uploads package folders that `workspace/` reads)
   5. The sync engine and Hooks: `environment/`, `hooks/`
   6. Features that sync or read what sync installed: `collaboration/`, `doctor/`, `inventory/`, `onboarding/`
   7. Workflows that end in a sync: `migration/` (migrate, move, promote), `mcps/` (including the MCP import)

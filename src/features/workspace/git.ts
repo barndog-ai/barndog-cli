@@ -274,7 +274,7 @@ export function parseRemoteHead(output: string, url: string): RemoteHead {
 export async function remoteHead(
   url: string,
   runtime: RuntimeContext,
-  allowPrompt = false,
+  { allowPrompt = false }: { allowPrompt?: boolean } = {},
 ): Promise<RemoteHead> {
   let output: string;
   try {
