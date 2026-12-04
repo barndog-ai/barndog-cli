@@ -204,6 +204,17 @@ export async function knowledgeGet(
   }
 }
 
+/** One or more line breaks in a row, LF or CRLF. */
+const LINE_BREAKS = /[\r\n]+/g;
+
+/**
+ * A description on one line, as each entry of the startup index needs:
+ * `Reviews\r\ndiffs\n\nfast` → `Reviews diffs fast`.
+ *
+ * @internal Exported for its table test in `src/tests/patterns.test.ts`.
+ */
+export const oneLine = (text: string) => text.replace(LINE_BREAKS, " ");
+
 /**
  * Formats a newline-separated session-start index with single-line
  * descriptions; no documents produce an empty string.
@@ -215,8 +226,6 @@ export function knowledgeIndexText(documents: KnowledgeListing[]) {
 
   return [
     "Available organization knowledge (retrieve full content with barndog knowledge get <name>):",
-    ...documents.map(
-      (d) => `- ${d.name}: ${d.description.replace(/[\r\n]+/g, " ")}`,
-    ),
+    ...documents.map((d) => `- ${d.name}: ${oneLine(d.description)}`),
   ].join("\n");
 }

@@ -1,7 +1,7 @@
 import { localPath } from "../../platform.js";
 import type { RuntimeContext } from "../../runtime.js";
 import { synchronize } from "../environment/sync.js";
-import { readFile } from "node:fs/promises";
+import { inputFile } from "../../shared/files.js";
 import { z } from "zod";
 import type { FileDiff } from "@barndog-ai/api-contract/collaboration";
 import { packageApi } from "./api.js";
@@ -597,7 +597,7 @@ export async function commentOnChange(
 ): Promise<PackageChange> {
   const { api, id, body } = await changeAtRevision(options, runtime);
   const text = options.bodyFile
-    ? await readFile(localPath(options.bodyFile, runtime), "utf8")
+    ? (await inputFile(localPath(options.bodyFile, runtime))).toString("utf8")
     : options.body;
 
   if (!text?.trim()) {
@@ -622,12 +622,16 @@ export async function commentOnChange(
     endLine: options.endLine,
     replacement: options.replacementFile
       ? selectedText(
-          await readFile(localPath(options.replacementFile, runtime), "utf8"),
+          (
+            await inputFile(localPath(options.replacementFile, runtime))
+          ).toString("utf8"),
         )
       : undefined,
     expectedContent: options.expectedFile
       ? selectedText(
-          await readFile(localPath(options.expectedFile, runtime), "utf8"),
+          (await inputFile(localPath(options.expectedFile, runtime))).toString(
+            "utf8",
+          ),
           options.startLine && options.endLine
             ? options.endLine - options.startLine + 1
             : undefined,

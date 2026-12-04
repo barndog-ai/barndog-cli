@@ -408,7 +408,7 @@ async function apply(
       event.type === "clash" &&
       missing.some((item) => item.name === event.skipped.name)
         ? [
-            `BarnDog already installs ${event.kind === "skill" ? "a Skill" : "an MCP server"} named ${event.installed.name} from ${event.installed.origin}.`,
+            `BarnDog already installs ${assetKinds[event.kind].a} named ${event.installed.name} from ${event.installed.origin}.`,
           ]
         : [],
     );

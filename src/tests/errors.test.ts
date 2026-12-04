@@ -150,11 +150,9 @@ describe("package codes from the contract and the server", () => {
 
 test("an unreachable server is a CliError with a fix", async () => {
   // Port 1 on loopback refuses connections.
-  const request = serverFetch(
-    "http://127.0.0.1:1",
-    testRuntime(tmpdir()),
-    false,
-  )("http://127.0.0.1:1/v1/health");
+  const request = serverFetch("http://127.0.0.1:1", testRuntime(tmpdir()), {
+    authenticated: false,
+  })("http://127.0.0.1:1/v1/health");
 
   await expect(request).rejects.toBeInstanceOf(CliError);
   await expect(request).rejects.toMatchObject({

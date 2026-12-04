@@ -346,7 +346,7 @@ export async function migrate(
       !settings.connection
     ) {
       throw new CliError(
-        "`barndog migrate` moves a team's Git repo. To bring local assets to cloud, switch first: they stay active, and you can then move them with barndog local move.",
+        "barndog migrate moves a team's Git repo. To bring local assets to cloud, switch first: they stay active, and you can then move them with barndog local move.",
         "barndog init --server <url>",
       );
     }

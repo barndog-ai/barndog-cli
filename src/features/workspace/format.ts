@@ -256,7 +256,9 @@ function frontMatter(text: string) {
     throw new CliError("It has no front matter");
   }
 
-  return { metadata: parse(parts.yaml) as unknown, body: parts.body };
+  const metadata: unknown = parse(parts.yaml);
+
+  return { metadata, body: parts.body };
 }
 
 function knowledgeContent(name: string, text: string): KnowledgeContent {

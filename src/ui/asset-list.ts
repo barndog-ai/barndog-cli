@@ -1,3 +1,4 @@
+import { words } from "../shared/patterns.js";
 import { InvalidArgumentError, type Command } from "commander";
 
 import { originLabel } from "../features/server/origin.js";
@@ -72,8 +73,7 @@ export function filterAssets<T extends ListAsset>(
   rows: T[],
   options: Pick<ListOptions, "search" | "origin">,
 ) {
-  const terms =
-    options.search?.toLocaleLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const terms = words(options.search?.toLocaleLowerCase() ?? "");
 
   const origin = options.origin?.replace(":", "/");
 

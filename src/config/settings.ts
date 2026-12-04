@@ -7,7 +7,7 @@ import { type SelectionState, selectionStateSchema } from "./selection.js";
 import { isHarness, type Harness } from "../harnesses/registry.js";
 import { MCP_NAME, UUID_V4 } from "../shared/patterns.js";
 import { readIfExists, writeAtomic } from "../shared/files.js";
-import { CliError } from "../errors.js";
+import { CliError, friendlyMessage } from "../errors.js";
 import { barndogPaths } from "./paths.js";
 
 export class SetupRequiredError extends Error {
@@ -166,7 +166,7 @@ export async function readSettings(
   } catch (error) {
     // Someone edited the file by hand; saving runs the same checks as a guard.
     throw new CliError(
-      `${path} isn't valid: ${error instanceof Error ? error.message : String(error)}. Fix it, or move it aside and set up again.`,
+      `${path} isn't valid: ${friendlyMessage(error)}. Fix it, or move it aside and set up again.`,
       `Fix the file, or move it aside (keep a copy) and run barndog init`,
       { cause: error },
     );

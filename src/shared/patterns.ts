@@ -94,6 +94,17 @@ export function splitFrontMatter(text: string): FrontMatter | null {
 const NAME_LINE = /^name[ \t]*:.*$/m;
 
 /**
+ * The first word of the top-level `name:` in a YAML document: `name: code-review`
+ * → `code-review`; undefined when there is no such line or it has no value.
+ */
+export function yamlName(yaml: string): string | undefined {
+  const line = NAME_LINE.exec(yaml)?.[0];
+  const value = line?.slice(line.indexOf(":") + 1).replaceAll("\t", " ");
+
+  return value?.trim().split(" ")[0] || undefined;
+}
+
+/**
  * Sets the top-level `name:` in a YAML document (a `hook.yaml`, or the front
  * matter of a `SKILL.md`), adding it as the first line when there is none.
  * Only the first `name:` at the start of a line changes; nested keys are indented
@@ -104,6 +115,16 @@ export function setYamlName(yaml: string, name: string): string {
     ? yaml.replace(NAME_LINE, () => `name: ${name}`)
     : `name: ${name}\n${yaml}`;
 }
+
+/** A run of whitespace: spaces, tabs or line breaks. */
+const WHITESPACE = /\s+/;
+
+/**
+ * The words in some text, split on any whitespace: `"  code\treview "` →
+ * `["code", "review"]`; none for blank text.
+ */
+export const words = (text: string): string[] =>
+  text.split(WHITESPACE).filter(Boolean);
 
 /** A positive whole number as typed on the command line: `1`, `20`; never `0`, `01` or `1.5`. */
 export const POSITIVE_INTEGER = /^[1-9]\d*$/;

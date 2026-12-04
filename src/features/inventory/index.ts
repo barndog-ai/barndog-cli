@@ -1,5 +1,6 @@
 import type { RuntimeContext } from "../../runtime.js";
 import { basename } from "node:path";
+import { friendlyMessage } from "../../errors.js";
 import {
   readSettings,
   SetupRequiredError,
@@ -355,7 +356,7 @@ export async function inventory(
         });
       }
     } catch (error) {
-      offline = error instanceof Error ? error.message : String(error);
+      offline = friendlyMessage(error);
     }
   }
 

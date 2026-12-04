@@ -1,3 +1,4 @@
+import { words } from "../shared/patterns.js";
 import { Option, type Command } from "commander";
 import { type CommandContext } from "./context.js";
 import { assetListOptions, type ListOptions } from "../ui/asset-list.js";
@@ -117,8 +118,7 @@ export function registerSets(program: Command, context: CommandContext) {
         : dim("  None yet."),
     );
 
-    const terms =
-      options.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+    const terms = words(options.search?.toLowerCase() ?? "");
 
     const available = result.available
       .filter(
@@ -253,7 +253,7 @@ export function registerSets(program: Command, context: CommandContext) {
     });
   }
 
-  const switchCommand = (name: string, hidden: boolean) =>
+  const switchCommand = (name: string, { hidden }: { hidden: boolean }) =>
     sets
       .command(`${name} [scope]`, { hidden })
       .description(
@@ -297,6 +297,6 @@ export function registerSets(program: Command, context: CommandContext) {
         );
       });
 
-  switchCommand("switch", false);
-  switchCommand("switch-team", true);
+  switchCommand("switch", { hidden: false });
+  switchCommand("switch-team", { hidden: true });
 }

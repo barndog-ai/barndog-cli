@@ -38,7 +38,7 @@ const DEFAULT_BRANCH = "main";
 export const inspectRepository = (
   url: string,
   runtime: RuntimeContext,
-): Promise<RemoteHead> => remoteHead(url, runtime, true);
+): Promise<RemoteHead> => remoteHead(url, runtime, { allowPrompt: true });
 
 const stagingClone = (runtime: RuntimeContext) => {
   const { home } = runtime;
@@ -109,7 +109,7 @@ export async function connectGitWorkspace(
   const staging = stagingClone(runtime);
   try {
     await ensureBareClone(staging, url, runtime);
-    await fetchBranch(staging, branch, runtime, true);
+    await fetchBranch(staging, branch, runtime, { allowPrompt: true });
     const commit = await gitText(["rev-parse", trackingRef(branch)], runtime, {
       repo: staging,
     });

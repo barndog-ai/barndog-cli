@@ -198,7 +198,7 @@ export const fetchBranch = (
   repo: string,
   branch: string,
   runtime: RuntimeContext,
-  allowPrompt = false,
+  { allowPrompt = false }: { allowPrompt?: boolean } = {},
 ) =>
   git(
     [

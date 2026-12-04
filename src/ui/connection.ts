@@ -1,6 +1,7 @@
 import input from "@inquirer/input";
 import select from "@inquirer/select";
 import { defaultServer } from "../config/build.js";
+import { friendlyMessage } from "../errors.js";
 import { normalizeServer } from "../features/auth/transport.js";
 import { checkRepositoryUrl } from "../features/workspace/git.js";
 import { promptTheme } from "./theme.js";
@@ -89,7 +90,7 @@ export async function chooseConnection(
 
             return true;
           } catch (error) {
-            return error instanceof Error ? error.message : String(error);
+            return friendlyMessage(error);
           }
         },
         theme: promptTheme,

@@ -131,8 +131,9 @@ export function hookFolders(
   const plain = (hook: HookPlacement) =>
     localNames[hook.id] ?? prefixedName({ ...hook, kind: "hook" });
 
+  // Asset IDs are UUIDs, so dropping the dashes leaves their hex digits.
   const idText = (hook: HookPlacement) =>
-    hook.id.replace(/[^a-z0-9]/gi, "").toLowerCase();
+    hook.id.replaceAll("-", "").toLowerCase();
 
   const suffixed = (hook: HookPlacement) =>
     `${plain(hook)}-${idText(hook).slice(0, HOOK_ID_SUFFIX_LENGTH)}`;

@@ -1,3 +1,4 @@
+import { words } from "../../shared/patterns.js";
 import { GIT_MODE, isBlob, type SnapshotEntry } from "../workspace/snapshot.js";
 import {
   hookImplementationSchema,
@@ -255,7 +256,7 @@ export function scriptPath(token: string) {
 
 /** Points a native command at the repo's script, or says why it can't be carried over. */
 function rewriteCommand(command: string, blobs: string[], scope: string) {
-  for (const token of command.split(/\s+/)) {
+  for (const token of words(command)) {
     const relative = scriptPath(token);
     if (!relative || !relative.includes(".")) {
       continue;

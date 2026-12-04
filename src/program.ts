@@ -133,7 +133,7 @@ import {
 import { runSetup } from "./ui/onboarding.js";
 import { interactiveTerminal } from "./ui/pick.js";
 import { promptClash } from "./ui/clash.js";
-import { primary } from "./ui/theme.js";
+import { argument, primary } from "./ui/theme.js";
 import { versionReport } from "./version.js";
 import { defined } from "./shared/lookup.js";
 import { barndogPaths } from "./config/paths.js";
@@ -186,7 +186,7 @@ const groups: [string, string[]][] = [
   ],
   ["Assets:", ["skills", "mcp", "hooks", "sets", "knowledge"]],
   [
-    "Working copy & review (run inside a folder from `skills pull`, `hooks pull` or `create`):",
+    "Working copy & review (run inside a folder from skills pull, hooks pull or create):",
     ["pull", "diff", "push", "resolve"],
   ],
   [
@@ -219,7 +219,6 @@ const assetGroups: [string, string[]][] = [
   ["Test and adapt:", ["test", "compatibility", "adapt"]],
 ];
 
-/** The command's words without the program name, as availability rules name them. */
 /** The help section of a command in an asset group. */
 function helpGroup(group: string, command: string, heading: string) {
   // MCP create/show/versions publish or inspect definitions directly.
@@ -234,6 +233,7 @@ function helpGroup(group: string, command: string, heading: string) {
   return heading;
 }
 
+/** The command's words without the program name, as availability rules name them. */
 function commandPath(command: Command) {
   const path: string[] = [];
   for (let c: Command | null = command; c?.parent; c = c.parent) {
@@ -647,7 +647,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       styleCommandText: (text) => styleText("bold", text),
       styleSubcommandText: (text) => styleText("bold", text),
       styleOptionText: (text) => styleText("bold", text),
-      styleArgumentText: (text) => styleText("cyan", text),
+      styleArgumentText: (text) => argument(text),
       styleDescriptionText: (text) => text,
       styleSubcommandDescription: (text) => styleText("dim", text),
       styleOptionDescription: (text) => styleText("dim", text),

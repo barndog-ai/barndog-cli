@@ -1,3 +1,9 @@
+/** HTTP header field names (RFC 9110); `Headers` matches them in any case. */
+export const HTTP_HEADER = {
+  authorization: "Authorization",
+  etag: "ETag",
+} as const;
+
 /** HTTP response status codes registered by IANA (RFC 9110). */
 export const HTTP_STATUS = {
   badRequest: 400,

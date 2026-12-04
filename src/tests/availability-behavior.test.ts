@@ -70,31 +70,31 @@ async function refusal(promise: Promise<void>): Promise<CliError> {
 const cloudOnly: { words: string[]; message: string }[] = [
   {
     words: ["whoami"],
-    message: "`barndog whoami` shows your BarnDog Cloud Workspace sign-in",
+    message: "barndog whoami shows your BarnDog Cloud Workspace sign-in",
   },
   {
     words: ["auth", "status"],
-    message: "`barndog auth status` shows your BarnDog Cloud Workspace sign-in",
+    message: "barndog auth status shows your BarnDog Cloud Workspace sign-in",
   },
   {
     words: ["open"],
-    message: "`barndog open` opens the BarnDog Cloud Workspace in your browser",
+    message: "barndog open opens the BarnDog Cloud Workspace in your browser",
   },
   {
     words: ["people", "list"],
-    message: "`barndog people list` needs a BarnDog Cloud Workspace",
+    message: "barndog people list needs a BarnDog Cloud Workspace",
   },
   {
     words: ["login"],
-    message: "`barndog login` signs in to a BarnDog Cloud Workspace",
+    message: "barndog login signs in to a BarnDog Cloud Workspace",
   },
   {
     words: ["skills", "promote"],
-    message: "`barndog skills promote` needs a BarnDog Cloud Workspace",
+    message: "barndog skills promote needs a BarnDog Cloud Workspace",
   },
   {
     words: ["mcp", "create"],
-    message: "`barndog mcp create` needs a BarnDog Cloud Workspace",
+    message: "barndog mcp create needs a BarnDog Cloud Workspace",
   },
 ];
 
@@ -194,7 +194,7 @@ test("local mode refuses review commands and says to edit the folder and sync", 
     const error = await refusal(assertCommandAvailable(words, {}, runtime));
 
     expect(error.message).toBe(
-      `\`barndog ${words.join(" ")}\` works with shared versions and reviews, which assets in a local folder don't have. Edit them directly in ${home}, then sync.`,
+      `barndog ${words.join(" ")} works with shared versions and reviews, which assets in a local folder don't have. Edit them directly in ${home}, then sync.`,
     );
 
     expect(error.hint).toBe("barndog sync");
@@ -213,7 +213,7 @@ test("local mode refuses knowledge commands and points at init", async (t) => {
     const error = await refusal(assertCommandAvailable(words, {}, runtime));
 
     expect(error.message).toBe(
-      `\`barndog ${words.join(" ")}\` reads shared knowledge documents, which a local folder can't hold yet.`,
+      `barndog ${words.join(" ")} reads shared knowledge documents, which a local folder can't hold yet.`,
     );
 
     expect(error.hint).toBe("barndog init");
@@ -262,7 +262,7 @@ test("local mode refuses review changes as a Cloud-only command", async (t) => {
   );
 
   expect(error.message).toBe(
-    `\`barndog skills changes list\` needs a BarnDog Cloud Workspace, but this machine keeps its assets in ${where}. Your local assets stay active if you switch.`,
+    `barndog skills changes list needs a BarnDog Cloud Workspace, but this machine keeps its assets in ${where}. Your local assets stay active if you switch.`,
   );
 
   expect(error.hint).toBe(SWITCH_HINT);

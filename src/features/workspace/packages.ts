@@ -1,7 +1,7 @@
 import { directoryFingerprint, writePackage } from "./directory.js";
 import { fixSteps, removeCommand } from "../../platform.js";
 import type { RuntimeContext } from "../../runtime.js";
-import { POSIX_MODE } from "../../shared/constants.js";
+import { HTTP_HEADER, POSIX_MODE } from "../../shared/constants.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, lstat } from "node:fs/promises";
 import { join } from "node:path";
@@ -205,7 +205,7 @@ export async function unpackDownload(
     throw error;
   }
 
-  if (commit && response.headers.get("etag") !== `"${commit}"`) {
+  if (commit && response.headers.get(HTTP_HEADER.etag) !== `"${commit}"`) {
     throw new CliError(
       `The server changed ${subject} while it was downloading. Try again.`,
       fix,

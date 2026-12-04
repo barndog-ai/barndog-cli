@@ -1,5 +1,5 @@
 import type { RuntimeContext } from "../../runtime.js";
-import { HTTP_STATUS } from "../../shared/constants.js";
+import { HTTP_HEADER, HTTP_STATUS } from "../../shared/constants.js";
 
 import { createApiClient } from "@barndog-ai/api-contract";
 import { readCredentials } from "./credentials.js";
@@ -70,7 +70,7 @@ export function normalizeServer(value: string) {
 export function serverFetch(
   server: string,
   runtime: RuntimeContext,
-  authenticated = true,
+  { authenticated = true }: { authenticated?: boolean } = {},
 ): typeof fetch {
   const origin = normalizeServer(server);
 
@@ -87,7 +87,7 @@ export function serverFetch(
         throw new LoginRequiredError();
       }
 
-      headers.set("Authorization", `Bearer ${credential.token}`);
+      headers.set(HTTP_HEADER.authorization, `Bearer ${credential.token}`);
     }
 
     let response: Response;
