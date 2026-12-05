@@ -54,6 +54,8 @@ export async function runLogin(
     force?: boolean;
     /** Whether a missing server may be asked for; false under `--no-interactive` or `CI`. */
     interactive?: boolean;
+    /** The command to suggest after signing in; setup, which carries on itself, passes none. */
+    next?: string;
   },
   write: (message: string) => void,
 ) {
@@ -113,7 +115,9 @@ export async function runLogin(
 
     write("");
     write(`${ok("✔")} Signed in as ${describeIdentity(result.context)}`);
-    write(hint("barndog init"));
+    if (options.next) {
+      write(hint(options.next));
+    }
   } catch (error) {
     if (controller.signal.aborted) {
       throw new CliError("Sign-in cancelled.", "barndog login", {

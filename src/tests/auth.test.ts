@@ -1,6 +1,7 @@
 import { testRuntime } from "./runtime.js";
 import { HTTP_STATUS, POSIX_MODE } from "../shared/constants.js";
 
+import { stripVTControlCharacters } from "node:util";
 import { expect, test, type TestContext } from "vitest";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, stat, rm, readFile, chmod } from "node:fs/promises";
@@ -373,4 +374,43 @@ test("auth command parsing delegates flags and never renders credentials", async
     "logout",
     "status",
   ]);
+});
+
+test("login suggests barndog init before setup, and barndog status once set up", async (t) => {
+  const f = await fixture(t);
+  const lines: string[] = [];
+  const run = async () => {
+    lines.length = 0;
+    await createProgram({
+      home: f.home,
+      write: (line) => lines.push(stripVTControlCharacters(line)),
+    }).parseAsync(["login", "--server", f.origin, "--no-browser", "--force"], {
+      from: "user",
+    });
+  };
+
+  await run();
+  expect(lines).toContain("Next: barndog init");
+
+  await saveSettings(
+    {
+      harnesses: [],
+      connection: {
+        server: f.origin,
+        organizationId: f.context.organization.id,
+        developerId: f.context.developer.id,
+      },
+      environment: {
+        subscriptions: [],
+        individualAssetIds: [],
+        excludedAssetIds: [],
+        disabledAssetIds: [],
+      },
+    },
+    f.home,
+  );
+
+  await run();
+  expect(lines).toContain("Next: barndog status");
+  expect(lines).not.toContain("Next: barndog init");
 });

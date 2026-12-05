@@ -34,6 +34,7 @@ export async function serveUi(
   // Nobody answers the terminal while the page drives syncs: a clash is skipped
   // for that run and reported as an event, which the page offers to resolve.
   clashPrompt.resolver = undefined;
+  clashPrompt.foreign = undefined;
 
   const server = await startWebServer({
     operations: options.operations,

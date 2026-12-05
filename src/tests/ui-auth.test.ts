@@ -476,3 +476,26 @@ test("signed-in text status omits the session line when no credential is stored"
   expect(written().some((line) => line.includes("Session"))).toBe(false);
   expect(written().some((line) => line.includes("Workspace"))).toBe(true);
 });
+
+test("a new sign-in suggests the next command only when given one", async () => {
+  await runLogin(
+    { runtime, browser: false, force: true, server: status.server },
+    write,
+  );
+
+  expect(written().some((line) => line.startsWith("Next:"))).toBe(false);
+
+  write.mockClear();
+  await runLogin(
+    {
+      runtime,
+      browser: false,
+      force: true,
+      server: status.server,
+      next: "barndog status",
+    },
+    write,
+  );
+
+  expect(written()).toContain("Next: barndog status");
+});

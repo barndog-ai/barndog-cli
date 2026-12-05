@@ -38,6 +38,7 @@ import { ifExists, readIfExists } from "../../shared/files.js";
 import { slugify, validAssetName } from "../../shared/patterns.js";
 import { asRecord, isRecord } from "../../shared/values.js";
 import { discoverSkills, ROOT_TOKEN } from "../imports/discover.js";
+import { nativeAssetKey } from "../native/asset-key.js";
 import { readFolder } from "../imports/folder.js";
 import { renamedSkill } from "../imports/local.js";
 import { convertServer, harnessServers } from "../mcps/import.js";
@@ -248,10 +249,10 @@ function compare(candidates: Candidate[]): FoundAsset[] {
 
     return {
       ...candidate,
-      key: assetKey(candidate),
+      key: nativeAssetKey(candidate),
       copy: assetPath("org", candidate.kind, candidate.name),
       sameName: others.map((other) => ({
-        key: assetKey(other),
+        key: nativeAssetKey(other),
         harness: other.harness,
       })),
       identical: others.every((other) =>
@@ -260,9 +261,6 @@ function compare(candidates: Candidate[]): FoundAsset[] {
     };
   });
 }
-
-const assetKey = (asset: Pick<NativeAsset, "harness" | "kind" | "name">) =>
-  `${asset.harness}/${asset.kind}/${asset.name}`;
 
 function sameContent(left: AdoptedContent, right: AdoptedContent) {
   if (left.kind === "mcp" || right.kind === "mcp") {

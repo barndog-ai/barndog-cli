@@ -404,14 +404,27 @@ async function apply(
   const state = await readState(home);
   const missing = record.items.filter((item) => !installed(item, state));
   if (missing.length) {
-    const clashes = events.flatMap((event) =>
-      event.type === "clash" &&
-      missing.some((item) => item.name === event.skipped.name)
-        ? [
-            `BarnDog already installs ${event.kind === "skill" ? "a Skill" : "an MCP server"} named ${event.installed.name} from ${event.installed.origin}.`,
-          ]
-        : [],
-    );
+    const clashes = events.flatMap((event) => {
+      if (
+        event.type === "clash" &&
+        missing.some((item) => item.name === event.skipped.name)
+      ) {
+        return [
+          `BarnDog already installs ${assetKinds[event.kind].a} named ${event.installed.name} from ${event.installed.origin}.`,
+        ];
+      }
+
+      if (
+        event.type === "foreign" &&
+        missing.some((item) => item.name === event.name)
+      ) {
+        return [
+          `Something else named ${event.name} is already in ${event.places.map((place) => place.location).join(", ")}.`,
+        ];
+      }
+
+      return [];
+    });
 
     throw new CliError(
       `BarnDog couldn't install ${missing.map((item) => item.key).join(", ")}, so nothing was adopted. ${clashes.join(" ")}`.trim(),

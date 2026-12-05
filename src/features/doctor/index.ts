@@ -13,7 +13,12 @@ import { keptValuesMessage } from "../environment/events.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import { barndogPaths } from "../../config/paths.js";
 import type { Check, DoctorReport } from "./check.js";
-import { cantRunChecks, hooksMissingTools, variableChecks } from "./grouped.js";
+import {
+  cantRunChecks,
+  foreignChecks,
+  hooksMissingTools,
+  variableChecks,
+} from "./grouped.js";
 
 const failure = (error: unknown) => ({
   detail: error instanceof Error ? error.message : String(error),
@@ -182,7 +187,7 @@ async function allChecks(
       fix: pending ? "barndog sync" : undefined,
     });
 
-    checks.push(...variableChecks(events));
+    checks.push(...variableChecks(events), ...foreignChecks(events));
     for (const event of events) {
       if (event.type === "notice") {
         checks.push({ name: "Notice", status: "warn", detail: event.message });

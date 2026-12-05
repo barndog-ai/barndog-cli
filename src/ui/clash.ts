@@ -1,5 +1,11 @@
 import select from "@inquirer/select";
 import type { Clash, ClashChoice } from "../features/environment/names.js";
+import type {
+  ForeignChoice,
+  ForeignClash,
+  ForeignResolver,
+} from "../features/environment/foreign-names.js";
+import { adapters } from "../harnesses/registry.js";
 import { originLabel } from "../features/server/origin.js";
 import { bold, dim, fields, warn } from "./format.js";
 import { promptTheme } from "./theme.js";
@@ -68,4 +74,83 @@ export async function promptClash(clash: Clash): Promise<ClashChoice> {
   );
 
   return choice;
+}
+
+/** What the clash prompt for the developer's own assets needs. */
+export type ForeignPrompt = {
+  /** The tool/kind/name keys `barndog adopt` can take over right now. */
+  adoptable: () => Promise<ReadonlySet<string>>;
+  /** Receives the keys to adopt once the sync is done. */
+  adopt: (keys: readonly string[]) => void;
+};
+
+/** Asks what to do when a coding tool already has its own asset under the name BarnDog wants. */
+export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
+  return async (clash: ForeignClash) => {
+    const kind = assetKinds[clash.kind];
+    const origin = originLabel(clash.asset.origin);
+
+    console.log("");
+    console.log(
+      `${warn("!")} ${kind.one} ${bold(clash.name)} from ${origin} has the same name as one of yours`,
+    );
+
+    for (const line of fields(
+      clash.places.map((place) => [
+        adapters[place.harness].name,
+        place.location,
+      ]),
+      2,
+    )) {
+      console.log(line);
+    }
+
+    console.log("");
+    const { keys } = clash;
+    const adoptable = await prompt.adoptable();
+    const choices: {
+      name: string;
+      value: ForeignChoice;
+      description?: string;
+    }[] = [];
+
+    if (clash.rename) {
+      choices.push({
+        name: `Install ${origin}'s as ${clash.rename}`,
+        value: "rename-incoming",
+        description: "Yours stays as it is.",
+      });
+    }
+
+    if (keys.every((key) => adoptable.has(key))) {
+      choices.push({
+        name: "Let BarnDog manage yours",
+        value: "adopt-existing",
+        description: `Yours moves into BarnDog's local folder; ${bold("barndog adopt undo")} puts it back. ${origin}'s waits until you choose between them.`,
+      });
+    }
+
+    choices.push({
+      name: `Don't install ${origin}'s`,
+      value: "skip-incoming",
+      description: "Yours stays as it is.",
+    });
+
+    const choice = await select({
+      loop: false,
+      message: "What should BarnDog do?",
+      choices,
+      theme: promptTheme,
+    });
+
+    if (choice === "adopt-existing") {
+      prompt.adopt(keys);
+    } else {
+      console.log(
+        `  ${dim("Saved. Change it later with")} ${bold(`barndog ${kind.command} rename`)}${dim(",")} ${bold("enable")} ${dim("or")} ${bold("disable")}${dim(".")}`,
+      );
+    }
+
+    return choice;
+  };
 }
