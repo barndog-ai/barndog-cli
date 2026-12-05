@@ -1,4 +1,4 @@
-import { gitAccessCommand } from "../platform.js";
+import { fixSteps, gitAccessCommand, removeCommand } from "../platform.js";
 import {
   mkdtemp,
   mkdir,
@@ -26,8 +26,11 @@ import {
 import { loadWorkspace } from "../features/workspace/format.js";
 import { folderSnapshot } from "../features/workspace/snapshot.js";
 import { fetchRemote } from "../features/imports/remote.js";
-import { gitRepoSource } from "../features/workspace/repo-source.js";
-import { findGit } from "../features/collaboration/workspace-store.js";
+import {
+  gitRepoSource,
+  trackingRef,
+} from "../features/workspace/repo-source.js";
+import { find, findGit } from "../features/collaboration/workspace-store.js";
 import { saveSettings, SetupRequiredError } from "../config/settings.js";
 import { CliError } from "../shared/cli-error.js";
 import {
@@ -195,6 +198,60 @@ test("asking for a version that does not exist names the asset and version", asy
   );
 
   expect(error.message).toBe("review has no version 99.");
+});
+
+/** Deletes one object from BarnDog's bare clone, unpacking any packs first. */
+async function loseObject({ home, runtime, workspace }: Fixture, path: string) {
+  const repo = barndogPaths(home).bareClone(workspace.workspaceId);
+  const packs = join(repo, "objects/pack");
+  for (const pack of (await readdir(packs)).filter((name) =>
+    name.endsWith(".pack"),
+  )) {
+    const data = await readFile(join(packs, pack));
+    await rm(join(packs, pack));
+    await rm(join(packs, pack.replace(/\.pack$/, ".idx")));
+    await git(["unpack-objects", "-q"], runtime, { repo, input: data });
+  }
+
+  const hash = (
+    await git(
+      ["rev-parse", `${trackingRef(workspace.branch)}:${path}`],
+      runtime,
+      {
+        repo,
+      },
+    )
+  )
+    .toString("utf8")
+    .trim();
+
+  await rm(join(repo, "objects", hash.slice(0, 2), hash.slice(2)));
+
+  return repo;
+}
+
+test("a file missing from BarnDog's clone says to delete the clone and sync", async (t) => {
+  const f = await fixture(t);
+  const repo = await loseObject(f, "org/skills/review/SKILL.md");
+
+  const error = await refusal(
+    gitVersionFiles(
+      f.workspace,
+      { kind: "skill", name: "review", origin: "org", version: 1 },
+      f.runtime,
+    ),
+  );
+
+  expect(error.message).toBe(
+    `BarnDog's copy of ${f.workspace.url} is damaged: it's missing a file the workspace lists.`,
+  );
+
+  expect(error.command).toBe(
+    fixSteps(
+      [removeCommand(repo, f.runtime.platform), "barndog sync"],
+      f.runtime.platform,
+    ),
+  );
 });
 
 test("pulling an asset that is not in the workspace names the kind, asset and scope", async (t) => {
@@ -701,7 +758,22 @@ test("push --origin keeps a record it can't use instead of replacing it with an 
   const f = await fixture(t);
   const path = await onlyRecord(f.home);
   // A record from a Cloud workspace: findGit refuses it with a fix.
-  const cloudRecord = JSON.stringify({ root: f.copy, kind: "skill" });
+  const cloudRecord = JSON.stringify({
+    kind: "skill",
+    root: f.copy,
+    connection: {
+      server: "https://barndog.example",
+      organizationId: randomUUID(),
+      developerId: randomUUID(),
+    },
+    name: "review",
+    origin: { type: "org", id: randomUUID() },
+    baseVersionId: null,
+    baseNumber: null,
+    base: [],
+    conflicts: [],
+  });
+
   await writeFile(path, cloudRecord);
 
   await expect(
@@ -709,6 +781,16 @@ test("push --origin keeps a record it can't use instead of replacing it with an 
   ).rejects.toThrow(/belongs to a BarnDog Cloud Workspace/);
 
   expect(await readFile(path, "utf8")).toBe(cloudRecord);
+});
+
+test("a Git working-copy record outside a Git workspace says to set up Cloud again", async (t) => {
+  const f = await fixture(t);
+
+  const failure = await find(f.runtime).catch((error: unknown) => error);
+
+  assert(failure instanceof CliError);
+  expect(failure.message).toMatch(/belongs to a Git repo workspace/);
+  expect(failure.hint).toBe("barndog init");
 });
 
 test("a damaged working-copy record says how to start the folder over", async (t) => {

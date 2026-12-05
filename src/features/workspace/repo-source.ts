@@ -1,4 +1,4 @@
-import { gitAccessCommand } from "../../platform.js";
+import { fixSteps, gitAccessCommand, removeCommand } from "../../platform.js";
 import type { RuntimeContext } from "../../runtime.js";
 import {
   POSIX_MODE,
@@ -22,7 +22,12 @@ import {
   type WorkspaceModel,
 } from "./format.js";
 import { git, GitError, gitReason, gitText } from "./git.js";
-import { folderSnapshot, gitSnapshot, type Snapshot } from "./snapshot.js";
+import {
+  folderSnapshot,
+  gitSnapshot,
+  MissingGitObjectError,
+  type Snapshot,
+} from "./snapshot.js";
 import { defined } from "../../shared/lookup.js";
 import { z } from "zod";
 import { readJsonIfExists, writeAtomic } from "../../shared/files.js";
@@ -320,11 +325,48 @@ export function gitRepoSource(
       ),
       workspaceId: workspace.workspaceId,
       label: workspace.url,
-      open: async () => gitSnapshot(repo, await currentCommit(), runtime),
+      open: async () =>
+        bareCloneSnapshot(workspace, await currentCommit(), runtime),
       notices: () => notices,
     },
     runtime,
   );
+}
+
+/**
+ * The files of `commit` in BarnDog's bare clone of `workspace`. An object
+ * missing from the clone means it's damaged; deleting it is safe, because the
+ * next sync clones and fetches it again.
+ */
+export async function bareCloneSnapshot(
+  workspace: GitWorkspace,
+  commit: string,
+  runtime: RuntimeContext,
+): Promise<Snapshot> {
+  const repo = barndogPaths(runtime.home).bareClone(workspace.workspaceId);
+  const snapshot = await gitSnapshot(repo, commit, runtime);
+
+  return {
+    entries: snapshot.entries,
+    readBlobs: (hashes) =>
+      snapshot.readBlobs(hashes).catch((error: unknown) => {
+        if (!(error instanceof MissingGitObjectError)) {
+          throw error;
+        }
+
+        throw new CliError(
+          `BarnDog's copy of ${workspace.url} is damaged: it's missing a file the workspace lists.`,
+          "Delete BarnDog's copy, then sync to fetch it again.",
+          {
+            cause: error,
+            command: fixSteps(
+              [removeCommand(repo, runtime.platform), "barndog sync"],
+              runtime.platform,
+            ),
+          },
+        );
+      }),
+  };
 }
 
 /**
