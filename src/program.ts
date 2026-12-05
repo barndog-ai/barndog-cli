@@ -147,6 +147,8 @@ import {
   recordedMcpServers,
 } from "./features/mcps/values.js";
 import { readSettings } from "./config/settings.js";
+import { registerUi } from "./commands/ui.js";
+import { serveUi } from "./ui/web/serve.js";
 
 /** Keep command help readable at the conventional eighty-column terminal width. */
 const HELP_WIDTH = 80;
@@ -179,6 +181,7 @@ const groups: [string, string[]][] = [
       "sync",
       "status",
       "doctor",
+      "ui",
       "harnesses",
       "adopt",
       "uninstall",
@@ -627,6 +630,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
     inventory: options.inventory ?? ((choice) => inventory(runtime, choice)),
     searchCatalog:
       options.searchCatalog ?? ((kind) => searchCatalog(kind, runtime)),
+    // The page runs the same members the commands call; built lazily because it needs `context`.
+    serveUi:
+      options.serveUi ??
+      ((uiOptions) =>
+        serveUi({ ...uiOptions, operations: context, write, runtime })),
     write,
     mode,
     runtime,
@@ -723,6 +731,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
   registerAdopt(program, context);
   registerUninstall(program, context);
   registerStatus(program, context);
+  registerUi(program, context);
   registerEnvironment(program, context);
   registerCapabilities(program, context);
   registerWorkspace(program, context);

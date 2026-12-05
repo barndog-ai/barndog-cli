@@ -6,12 +6,16 @@ export const HTTP_HEADER = {
 
 /** HTTP response status codes registered by IANA (RFC 9110). */
 export const HTTP_STATUS = {
+  ok: 200,
   badRequest: 400,
   unauthorized: 401,
   forbidden: 403,
   notFound: 404,
+  methodNotAllowed: 405,
   conflict: 409,
   payloadTooLarge: 413,
+  unsupportedMediaType: 415,
+  unprocessableContent: 422,
   internalServerError: 500,
 };
 
