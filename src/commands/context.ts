@@ -143,6 +143,7 @@ import type {
   GitPullDetails,
 } from "../features/github/pulls.js";
 import type { PackageChange } from "../features/collaboration/results.js";
+import type { UiOptions } from "../ui/web/serve.js";
 
 /** Output and prompting preferences resolved from global flags and the terminal. */
 export type Mode = { json: boolean; interactive: boolean };
@@ -172,6 +173,8 @@ export type CommandContext = {
   ) => Promise<SyncEvent[]>;
   inventory: (options?: InventoryOptions) => Promise<Inventory>;
   searchCatalog: (kind: AssetKind) => Promise<CatalogAsset[]>;
+  /** `barndog ui`: serves the local web UI until Ctrl+C. */
+  serveUi: (options: UiOptions) => Promise<void>;
   write: (message: string) => void;
   mode: Mode;
   /** The home directory every command works in; resolved once in `createProgram()`. */
