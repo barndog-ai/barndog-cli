@@ -1,138 +1,192 @@
-import { testRuntime } from "./runtime.js";
 import { describe, expect, test } from "vitest";
-import { changeSchema } from "@barndog-ai/api-contract";
-import { renderCollaboration } from "../ui/collaboration.js";
-import { sample } from "./sample.js";
+import {
+  changeSchema,
+  gitConnectionSchema,
+  gitPullSchema,
+} from "@barndog-ai/api-contract";
+import type { FileDiff } from "@barndog-ai/api-contract/collaboration";
 
-const uiRuntime = testRuntime("/home/test");
+import type {
+  ChangeDetails,
+  CloudWorkingCopyStatus,
+  GitWorkingCopyStatus,
+  PushResult,
+} from "../features/collaboration/results.js";
+import {
+  renderChange,
+  renderChangeDetails,
+  renderChanges,
+  renderVersionFiles,
+  renderVersions,
+} from "../ui/changes.js";
+import { renderFileDiffs } from "../ui/file-diffs.js";
+import {
+  renderConflictResolution,
+  renderCreatedPackage,
+  renderPulledPackage,
+  renderPushResult,
+  renderUpdatedWorkingCopy,
+  renderWorkingCopyStatus,
+} from "../ui/working-copy.js";
+import { sample } from "./sample.js";
 
 const COMMIT = "a".repeat(40);
 const PR_URL = "https://example.test/pr/1";
 
+const diff = (overrides: Partial<FileDiff> = {}): FileDiff => ({
+  kind: "modified",
+  path: "script.sh",
+  binary: false,
+  oldExecutable: null,
+  newExecutable: null,
+  patch: "@@ diff",
+  ...overrides,
+});
+
 describe("push output", () => {
-  const pushes: {
-    name: string;
-    result: Record<string, unknown>;
-    lines: string[];
-  }[] = [
+  const pushes: { name: string; result: PushResult; lines: string[] }[] = [
     {
       name: "published shows the commit",
       result: { branch: "review", commit: COMMIT, published: true },
       lines: ["Pushed to review", COMMIT],
     },
     {
-      name: "published ignores a pull request URL",
-      result: {
-        branch: "review",
-        commit: COMMIT,
-        published: true,
-        url: PR_URL,
-        opened: true,
-      },
-      lines: ["Pushed to review", COMMIT],
-    },
-    {
       name: "opened pull request shows its URL",
-      result: {
-        branch: "review",
-        commit: COMMIT,
-        published: false,
-        opened: true,
-        url: PR_URL,
-      },
+      result: { branch: "review", commit: COMMIT, opened: true, url: PR_URL },
       lines: ["Pushed review", `Pull request: ${PR_URL}`],
     },
     {
       name: "unopened pull request URL asks you to open it",
-      result: {
-        branch: "review",
-        commit: COMMIT,
-        published: false,
-        opened: false,
-        url: PR_URL,
-      },
+      result: { branch: "review", commit: COMMIT, opened: false, url: PR_URL },
       lines: ["Pushed review", `Open the pull request: ${PR_URL}`],
     },
     {
       name: "no URL points to the Git host",
-      result: { branch: "review", commit: COMMIT, published: false },
+      result: { branch: "review", commit: COMMIT, opened: false, url: null },
       lines: [
         "Pushed review",
         "Open a pull request from this branch on your Git host.",
       ],
     },
+    {
+      name: "nothing new in a Git workspace",
+      result: { unchanged: true },
+      lines: ["Package unchanged."],
+    },
+    {
+      name: "nothing new for a GitHub pull request",
+      result: { unchanged: true, pull: 4 },
+      lines: ["Package unchanged."],
+    },
+    {
+      name: "nothing new for a Suggested Change",
+      result: { unchanged: true, proposalId: "p1" },
+      lines: ["Package unchanged."],
+    },
   ];
 
   test.each(pushes)("$name", ({ result, lines }) => {
-    expect(renderCollaboration(result, { runtime: uiRuntime })).toEqual(lines);
+    expect(renderPushResult(result)).toEqual(lines);
+  });
+
+  test("a GitHub pull request shows its number, title and URL", () => {
+    const pull = sample(gitPullSchema, {
+      number: 12,
+      title: "Update notes",
+      url: PR_URL,
+      merged: false,
+    });
+
+    expect(renderPushResult(pull)).toEqual([
+      "Pull request #12  Update notes",
+      PR_URL,
+    ]);
+  });
+
+  test("a merged GitHub pull request says so", () => {
+    const pull = sample(gitPullSchema, { number: 12, merged: true });
+
+    expect(renderPushResult(pull)[0]).toMatch(
+      /^Pull request #12 .* \(merged\)$/,
+    );
+  });
+
+  test("a GitHub connection names its repository and status", () => {
+    const connection = sample(gitConnectionSchema, {
+      owner: "acme",
+      repository: "skills",
+      status: "connecting",
+    });
+
+    expect(renderPushResult(connection)).toEqual([
+      "Connected to acme/skills · connecting",
+    ]);
+  });
+
+  test("a Suggested Change shows its heading", () => {
+    const change = sample(changeSchema, { status: "open" });
+
+    expect(renderPushResult(change)).toEqual(renderChange(change));
   });
 });
 
 describe("diff rows", () => {
-  const modes: [unknown, unknown, string][] = [
+  const modes: [boolean | null, boolean | null, string][] = [
     [true, false, "modified  script.sh  executable: true → false"],
     [false, true, "modified  script.sh  executable: false → true"],
     [null, true, "modified  script.sh  executable"],
-    [undefined, true, "modified  script.sh  executable"],
     [null, false, "modified  script.sh"],
     [true, true, "modified  script.sh"],
     [false, false, "modified  script.sh"],
     [true, null, "modified  script.sh"],
-    [true, undefined, "modified  script.sh"],
-    [undefined, undefined, "modified  script.sh"],
+    [null, null, "modified  script.sh"],
   ];
 
   test.each(modes)(
     "mode change %s → %s is shown as %j",
     (oldExecutable, newExecutable, line) => {
-      expect(
-        renderCollaboration(
-          [
-            {
-              kind: "modified",
-              path: "script.sh",
-              patch: "@@ diff",
-              oldExecutable,
-              newExecutable,
-            },
-          ],
-          { runtime: uiRuntime },
-        ),
-      ).toEqual([line, "@@ diff"]);
+      expect(renderFileDiffs([diff({ oldExecutable, newExecutable })])).toEqual(
+        [line, "@@ diff"],
+      );
     },
   );
 
-  test("binary files are marked", () => {
+  test("binary files are marked and have no patch", () => {
     expect(
-      renderCollaboration(
-        [{ kind: "added", path: "logo.png", patch: "", binary: true }],
-        { runtime: uiRuntime },
-      ),
+      renderFileDiffs([
+        diff({ kind: "added", path: "logo.png", patch: "", binary: true }),
+      ]),
     ).toEqual(["added  logo.png (binary)"]);
   });
 
   test("an empty diff says there are no changes", () => {
-    expect(renderCollaboration([], { runtime: uiRuntime })).toEqual([
-      "No changes.",
-    ]);
+    expect(renderFileDiffs([])).toEqual(["No changes."]);
   });
 });
 
 describe("working status", () => {
-  const status = {
+  const status: CloudWorkingCopyStatus = {
     root: "/copy",
     name: "review",
     baseVersion: null,
     proposal: null,
     external: null,
-    review: null,
     pending: false,
     conflicts: [],
     changes: [],
   };
 
+  const gitStatus: GitWorkingCopyStatus = {
+    ...status,
+    baseVersion: null,
+    baseCommit: "abcdef1234567",
+    proposal: null,
+    external: null,
+    review: null,
+  };
+
   test("a new package with nothing pending says there are no changes", () => {
-    expect(renderCollaboration(status, { runtime: uiRuntime })).toEqual([
+    expect(renderWorkingCopyStatus(status)).toEqual([
       "review  /copy",
       "Base: new package",
       "No changes.",
@@ -140,76 +194,66 @@ describe("working status", () => {
   });
 
   test("a published base is shown as its version", () => {
-    expect(
-      renderCollaboration(
-        { ...status, baseVersion: 3 },
-        { runtime: uiRuntime },
-      ),
-    ).toEqual(["review  /copy", "Base: v3", "No changes."]);
+    expect(renderWorkingCopyStatus({ ...status, baseVersion: 3 })).toEqual([
+      "review  /copy",
+      "Base: v3",
+      "No changes.",
+    ]);
   });
 
-  test("a base commit wins over the version and is shortened", () => {
-    expect(
-      renderCollaboration(
-        {
-          ...status,
-          baseVersion: 3,
-          baseCommit: "abcdef1234567",
-        },
-        { runtime: uiRuntime },
-      ),
-    ).toEqual(["review  /copy", "Base: abcdef1", "No changes."]);
+  test("a Git base commit is shortened", () => {
+    expect(renderWorkingCopyStatus(gitStatus)).toEqual([
+      "review  /copy",
+      "Base: abcdef1",
+      "No changes.",
+    ]);
   });
 
-  test("a review branch with a URL, a proposal and a pull request", () => {
+  test("a Suggested Change and its GitHub pull request", () => {
     expect(
-      renderCollaboration(
-        {
-          ...status,
-          baseVersion: 1,
-          review: { branch: "review/1", url: PR_URL },
-          proposal: { id: "proposal-1", revision: 2 },
-          external: { pull: { number: 4, head: "head-sha" } },
+      renderWorkingCopyStatus({
+        ...status,
+        baseVersion: 1,
+        proposal: { id: "proposal-1", revision: 2 },
+        external: {
+          connectionId: "c1",
+          pull: { number: 4, head: "head-sha" },
         },
-        { runtime: uiRuntime },
-      ),
+      }),
     ).toEqual([
       "review  /copy",
       "Base: v1",
-      `Review branch: review/1  ${PR_URL}`,
       "Suggested Change: proposal-1  revision 2",
       "GitHub PR #4  head-sha",
       "No changes.",
     ]);
   });
 
+  test("a review branch with a URL", () => {
+    expect(
+      renderWorkingCopyStatus({
+        ...gitStatus,
+        review: { branch: "review/1", url: PR_URL },
+      }),
+    ).toContain(`Review branch: review/1  ${PR_URL}`);
+  });
+
   test("a review branch without a URL shows only the branch", () => {
     expect(
-      renderCollaboration(
-        {
-          ...status,
-          review: { branch: "review/1", url: null },
-        },
-        { runtime: uiRuntime },
-      ),
-    ).toEqual([
-      "review  /copy",
-      "Base: new package",
-      "Review branch: review/1",
-      "No changes.",
-    ]);
+      renderWorkingCopyStatus({
+        ...gitStatus,
+        review: { branch: "review/1", url: null },
+      }),
+    ).toContain("Review branch: review/1");
   });
 
   test("a pending submission and conflicts tell you what to do", () => {
     expect(
-      renderCollaboration(
-        {
-          ...status,
-          pending: true,
-          conflicts: ["SKILL.md", "notes.md"],
-        },
-        { runtime: uiRuntime },
-      ),
+      renderWorkingCopyStatus({
+        ...status,
+        pending: true,
+        conflicts: ["SKILL.md", "notes.md"],
+      }),
     ).toEqual([
       "review  /copy",
       "Base: new package",
@@ -220,68 +264,77 @@ describe("working status", () => {
     ]);
   });
 
-  test("changes are listed without their patch lines", () => {
+  test("changed files are listed without their patches", () => {
     expect(
-      renderCollaboration(
-        {
-          ...status,
-          changes: [
-            {
-              kind: "modified",
-              path: "SKILL.md",
-              patch: "@@ -1 +1 @@\n-old\n+new",
-            },
-          ],
-        },
-        { runtime: uiRuntime },
-      ),
-    ).toEqual(["review  /copy", "Base: new package", "modified  SKILL.md"]);
+      renderWorkingCopyStatus({
+        ...status,
+        changes: [
+          diff({ path: "SKILL.md", patch: "@@ -1 +1 @@\n-old\n+new" }),
+          diff({ kind: "added", path: "run.sh", newExecutable: true }),
+        ],
+      }),
+    ).toEqual([
+      "review  /copy",
+      "Base: new package",
+      "modified  SKILL.md",
+      "added  run.sh  executable",
+    ]);
   });
 });
 
 describe("package files", () => {
   test("text files show their content and binary files are labelled", () => {
     expect(
-      renderCollaboration(
-        {
-          files: [
-            {
-              path: "run.sh",
-              content: Buffer.from("echo hi").toString("base64"),
-              executable: true,
-            },
-            { path: "logo", content: Buffer.from([0, 1]).toString("base64") },
-          ],
-        },
-        { runtime: uiRuntime },
-      ),
+      renderVersionFiles({
+        files: [
+          {
+            path: "run.sh",
+            content: Buffer.from("echo hi").toString("base64"),
+            executable: true,
+          },
+          {
+            path: "logo",
+            content: Buffer.from([0, 1]).toString("base64"),
+            executable: false,
+          },
+        ],
+      }),
     ).toEqual(["run.sh (executable)", "echo hi", "logo", "Binary file"]);
   });
 
-  test("no files render nothing", () => {
-    expect(
-      renderCollaboration({ files: false }, { runtime: uiRuntime }),
-    ).toEqual([]);
+  test("a version with no files prints nothing", () => {
+    expect(renderVersionFiles({ files: [] })).toEqual([]);
   });
 });
 
 describe("working copy results", () => {
-  test("a bare root", () => {
+  test("a created package shows only its folder", () => {
     expect(
-      renderCollaboration({ root: "/new" }, { runtime: uiRuntime }),
+      renderCreatedPackage({ root: "/new", kind: "skill", name: "review" }),
     ).toEqual(["Working copy: /new"]);
   });
 
-  test("a commit is shortened and conflicts say how to resolve them", () => {
+  test("a package pulled at a commit shows it shortened", () => {
     expect(
-      renderCollaboration(
-        {
-          root: "/new",
-          commit: "abcdef123456",
-          conflicts: ["file"],
-        },
-        { runtime: uiRuntime },
-      ),
+      renderPulledPackage({ root: "/new", commit: "abcdef123456" }),
+    ).toEqual(["Working copy: /new", "Base: abcdef1"]);
+  });
+
+  test("a package pulled at a version shows the version", () => {
+    expect(renderPulledPackage({ root: "/new", version: 5 })).toEqual([
+      "Working copy: /new",
+      "Base: v5",
+    ]);
+  });
+
+  test("an updated Git working copy says how to resolve conflicts", () => {
+    expect(
+      renderUpdatedWorkingCopy({
+        root: "/new",
+        commit: "abcdef123456",
+        baseVersion: null,
+        conflicts: ["file"],
+      }),
     ).toEqual([
       "Working copy: /new",
       "Base: abcdef1",
@@ -289,81 +342,106 @@ describe("working copy results", () => {
     ]);
   });
 
-  test("a version is shown when there is no commit", () => {
+  test("an updated Cloud working copy shows its version", () => {
     expect(
-      renderCollaboration({ root: "/new", version: 5 }, { runtime: uiRuntime }),
-    ).toEqual(["Working copy: /new", "Base: v5"]);
-  });
-
-  test("a resolved file", () => {
-    expect(
-      renderCollaboration({ resolved: "file" }, { runtime: uiRuntime }),
-    ).toEqual(["Resolved: file"]);
-  });
-
-  test("an unchanged package", () => {
-    expect(
-      renderCollaboration({ unchanged: true }, { runtime: uiRuntime }),
-    ).toEqual(["Package unchanged."]);
+      renderUpdatedWorkingCopy({
+        root: "/new",
+        baseVersion: 6,
+        conflicts: [],
+      }),
+    ).toEqual(["Working copy: /new", "Base: v6"]);
   });
 });
 
-describe("lists and unknown values", () => {
-  test("proposals and versions each have their own row, others print as JSON", () => {
+describe("conflict resolution", () => {
+  test("the conflicts still left are listed", () => {
     expect(
-      renderCollaboration(
-        [
-          7,
-          { other: true },
-          {
-            name: "review",
-            status: "open",
-            revision: 2,
-            id: "p1",
-            title: "Fix it",
-          },
-          {
-            number: 1,
-            commit: "abc",
-            description: "Initial",
-            publishedBy: "Alice",
-          },
-          {
-            number: 2,
-            commit: "def",
-            description: "Second",
-            publishedBy: "id",
-            publisherName: "Bob",
-          },
-        ],
-        { runtime: uiRuntime },
-      ),
+      renderConflictResolution({
+        resolved: "SKILL.md",
+        remaining: ["run.sh", "notes.md"],
+      }),
     ).toEqual([
-      "7",
-      '{\n  "other": true\n}',
-      "review  open  revision 2\n  p1  Fix it",
+      "Resolved: SKILL.md",
+      "Still conflicted: run.sh",
+      "Still conflicted: notes.md",
+    ]);
+  });
+
+  test("with none left it points to push", () => {
+    expect(
+      renderConflictResolution({ resolved: "SKILL.md", remaining: [] }),
+    ).toEqual(["Resolved: SKILL.md", "No conflicts left; run barndog push."]);
+  });
+});
+
+describe("lists", () => {
+  test("each version shows its number, commit and publisher", () => {
+    expect(
+      renderVersions([
+        {
+          number: 1,
+          commit: "abc",
+          description: "Initial",
+          publishedAt: "2026-01-01T00:00:00.000Z",
+          publishedBy: "Alice",
+        },
+        {
+          number: 2,
+          commit: "def",
+          description: "Second",
+          publishedAt: "2026-01-02T00:00:00.000Z",
+          publishedBy: "id",
+          publisherName: "Bob",
+        },
+      ]),
+    ).toEqual([
       "v1  abc\n  Initial  published by Alice",
       "v2  def\n  Second  published by Bob",
     ]);
   });
 
-  test("null prints as JSON", () => {
-    expect(renderCollaboration(null, { runtime: uiRuntime })).toEqual(["null"]);
+  test("no versions says so", () => {
+    expect(renderVersions([])).toEqual(["No published versions."]);
+  });
+
+  test("each Suggested Change shows its name, status and title", () => {
+    const change = sample(changeSchema, {
+      name: "review",
+      status: "open",
+      revision: 2,
+      title: "Fix it",
+    });
+
+    expect(renderChanges([change])).toEqual([
+      `review  open  revision 2\n  ${change.id}  Fix it`,
+    ]);
+  });
+
+  test("no Suggested Changes says so", () => {
+    expect(renderChanges([])).toEqual(["No Suggested Changes."]);
   });
 });
 
 describe("change details", () => {
   const change = sample(changeSchema);
-  const withFiles = {
+  const file = {
     path: "SKILL.md",
     content: Buffer.from("hello").toString("base64"),
+    executable: false,
   };
 
-  function detailLines(overrides: Record<string, unknown>) {
-    return renderCollaboration(
-      { ...change, files: [withFiles], ...overrides },
-      { runtime: uiRuntime, details: true },
-    );
+  function detailLines(
+    overrides: Partial<
+      Pick<ChangeDetails, "names" | "baseVersionNumber" | "baseVersionId">
+    >,
+  ) {
+    return renderChangeDetails({
+      ...change,
+      names: {},
+      baseVersionNumber: undefined,
+      files: [file],
+      ...overrides,
+    });
   }
 
   test("the author is shown by name when names are known", () => {
@@ -372,16 +450,8 @@ describe("change details", () => {
     );
   });
 
-  test("the author is shown by id when names are absent", () => {
-    expect(detailLines({ names: undefined })).toContain(
-      `Author: ${change.authorId}`,
-    );
-  });
-
-  test("the author is shown by id when names are malformed", () => {
-    expect(detailLines({ names: false })).toContain(
-      `Author: ${change.authorId}`,
-    );
+  test("the author is shown by id when the name is unknown", () => {
+    expect(detailLines({})).toContain(`Author: ${change.authorId}`);
   });
 
   test("a change without a base version is a new package", () => {
@@ -404,24 +474,15 @@ describe("change details", () => {
   });
 
   test("files follow the details, after a blank line", () => {
-    const lines = detailLines({});
-
-    expect(lines.slice(-3)).toEqual(["", "SKILL.md", "hello"]);
+    expect(detailLines({}).slice(-3)).toEqual(["", "SKILL.md", "hello"]);
   });
 
   for (const [status, title] of [
     ["open", "Suggested Change"],
     ["merged", "Published"],
   ] as const) {
-    test(`without details only the title lines of a ${status} change are shown`, () => {
-      const lines = renderCollaboration(
-        {
-          ...change,
-          status,
-          files: [withFiles],
-        },
-        { runtime: uiRuntime },
-      );
+    test(`a ${status} change's heading says ${title}`, () => {
+      const lines = renderChange({ ...change, status });
 
       expect(lines).toHaveLength(2);
       expect(lines[0]).toBe(`${title}  ${change.id}`);

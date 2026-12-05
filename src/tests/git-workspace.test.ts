@@ -79,7 +79,10 @@ import { uninstall } from "../features/uninstall/index.js";
 import { displayPath } from "../ui/output.js";
 import { assertCommandAvailable } from "../commands/availability.js";
 import { createProgram } from "../program.js";
-import { renderCollaboration } from "../ui/collaboration.js";
+import {
+  renderPushResult,
+  renderWorkingCopyStatus,
+} from "../ui/working-copy.js";
 import { renderMove } from "../ui/move.js";
 import { addHook } from "../ui/add-hook.js";
 import { addMcp } from "../ui/add-mcp.js";
@@ -114,8 +117,6 @@ import {
   type RemoteRepo,
 } from "../features/imports/remote.js";
 import { runSetup } from "../ui/onboarding.js";
-
-const uiRuntime = testRuntime("/home/test");
 
 const execute = promisify(execFile);
 
@@ -1100,27 +1101,23 @@ test("working copies push review branches and merge upstream edits", async (t) =
   const work = join(root, "code-review");
   await write(work, "SKILL.md", skill("code-review", "Member edit."));
   await write(work, "notes.txt", "added");
-  const status = (await workingStatus(testRuntime(member, { cwd: work }))) as {
-    changes: unknown[];
-  };
+  const status = await workingStatus(testRuntime(member, { cwd: work }));
+  assert("changes" in status);
 
   expect(status.changes.length).toBe(2);
-  expect(
-    renderCollaboration(status, { runtime: uiRuntime }).join("\n"),
-  ).toMatch(/Base: [0-9a-f]{7}/);
+  expect(renderWorkingCopyStatus(status).join("\n")).toMatch(
+    /Base: [0-9a-f]{7}/,
+  );
 
-  const pushed = (await pushWorkingCopy(
+  const pushed = await pushWorkingCopy(
     { title: "Clarify" },
     testRuntime(member, { cwd: work }),
-  )) as {
-    branch: string;
-    commit: string;
-  };
+  );
+
+  assert("branch" in pushed);
 
   expect(pushed.branch).toMatch(/^barndog\/org-code-review-[0-9a-f]{6}$/);
-  expect(
-    renderCollaboration(pushed, { runtime: uiRuntime }).join("\n"),
-  ).toMatch(/Open a pull request/);
+  expect(renderPushResult(pushed).join("\n")).toMatch(/Open a pull request/);
 
   // Nothing lands on the default branch until the host merges it.
   await run(clone, "fetch", "origin");

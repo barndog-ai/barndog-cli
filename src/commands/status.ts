@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import type { CommandContext } from "./context.js";
 import { harnessNames, inventoryHints, renderInventory } from "../ui/assets.js";
-import { renderCollaboration } from "../ui/collaboration.js";
+import { renderWorkingCopyStatus } from "../ui/working-copy.js";
 import {
   dim,
   fields,
@@ -39,9 +39,7 @@ export function registerStatus(program: Command, context: CommandContext) {
       }
 
       if ("changes" in working) {
-        for (const line of renderCollaboration(working, {
-          runtime: context.runtime,
-        })) {
+        for (const line of renderWorkingCopyStatus(working)) {
           context.write(line);
         }
 

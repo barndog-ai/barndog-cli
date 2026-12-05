@@ -17,6 +17,20 @@ const LF_BYTE = 0x0a;
  */
 export type SnapshotEntry = { path: string; mode: string; hash: string };
 
+/**
+ * A tree names a Git object the repository doesn't have, so the repository is
+ * damaged. Whoever owns the repository says how to repair it.
+ */
+export class MissingGitObjectError extends Error {
+  constructor(repo: string, hash: string, answer: string) {
+    super(
+      `Git object ${hash} is missing from ${repo}: git cat-file answered "${answer}"`,
+    );
+
+    this.name = "MissingGitObjectError";
+  }
+}
+
 /** One immutable view of a workspace: every path, with Git's object names. */
 export type Snapshot = {
   entries: readonly SnapshotEntry[];
@@ -184,9 +198,7 @@ export async function gitSnapshot(
         const [, type, sizeText] = header.split(" ");
         const size = Number(sizeText);
         if (end < 0 || type === "missing" || !Number.isSafeInteger(size)) {
-          throw new Error(
-            `Git object ${hash} is missing from ${repo}: git cat-file answered "${header}"`,
-          );
+          throw new MissingGitObjectError(repo, hash, header);
         }
 
         blobs.set(hash, output.subarray(end + 1, end + 1 + size));
