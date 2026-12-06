@@ -45,7 +45,8 @@ import { createProgram, type ProgramOptions } from "../program.js";
 import { addMcp } from "../ui/add-mcp.js";
 import { addSkills } from "../ui/add-skills.js";
 import { type AddContext } from "../ui/add-asset.js";
-import { renderCollaboration } from "../ui/collaboration.js";
+import { renderVersions } from "../ui/changes.js";
+import { renderFileDiffs } from "../ui/file-diffs.js";
 import { renderValue } from "../ui/format.js";
 import { renderMcp } from "../ui/mcp.js";
 import { runSetup } from "../ui/onboarding.js";
@@ -476,27 +477,31 @@ test("sync keeps BarnDog's own entries out of the summary", () => {
 });
 
 test("review output uses names and hides noise about new files", () => {
-  const diff = (oldExecutable: unknown, newExecutable: unknown) =>
-    renderCollaboration(
-      [{ kind: "added", path: "a", patch: "", oldExecutable, newExecutable }],
-      { runtime: uiRuntime },
-    ).join("\n");
+  const diff = (oldExecutable: boolean | null, newExecutable: boolean | null) =>
+    renderFileDiffs([
+      {
+        kind: "added",
+        path: "a",
+        patch: "",
+        binary: false,
+        oldExecutable,
+        newExecutable,
+      },
+    ]).join("\n");
 
   expect(diff(null, false)).not.toMatch(/executable/);
   expect(diff(null, true)).toMatch(/executable/);
   expect(diff(false, true)).toMatch(/executable: false → true/);
-  const [row] = renderCollaboration(
-    [
-      {
-        number: 2,
-        commit: "abc",
-        description: "Second",
-        publishedBy: "uuid-1",
-        publisherName: "Alice Doe",
-      },
-    ],
-    { runtime: uiRuntime },
-  );
+  const [row] = renderVersions([
+    {
+      number: 2,
+      commit: "abc",
+      description: "Second",
+      publishedAt: "2026-01-02T00:00:00.000Z",
+      publishedBy: "uuid-1",
+      publisherName: "Alice Doe",
+    },
+  ]);
 
   expect(row!).toMatch(/published by Alice Doe/);
   expect(row!).not.toMatch(/uuid-1/);

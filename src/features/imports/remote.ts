@@ -16,7 +16,12 @@ import {
   parseLsRemote,
 } from "../workspace/git.js";
 import { GIT_OBJECT_ID } from "../../shared/patterns.js";
-import { gitSnapshot, isBlob, type Snapshot } from "../workspace/snapshot.js";
+import {
+  gitSnapshot,
+  isBlob,
+  MissingGitObjectError,
+  type Snapshot,
+} from "../workspace/snapshot.js";
 
 /**
  * Parsed repository URL and unresolved tree/blob suffix; branch names may
@@ -173,6 +178,14 @@ export async function fetchRemote<T>(
       throw new CliError(
         `Can't read ${location.url}: ${gitReason(error.stderr)}. Make sure you can clone it on this machine.`,
         gitAccessCommand(location.url, runtime.platform),
+        { cause: error },
+      );
+    }
+
+    if (error instanceof MissingGitObjectError) {
+      throw new CliError(
+        `The download of ${location.url} was incomplete: it's missing a file the repository lists.`,
+        "Try again.",
         { cause: error },
       );
     }

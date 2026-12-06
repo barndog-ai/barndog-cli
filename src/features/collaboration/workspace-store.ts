@@ -254,7 +254,7 @@ export class NoWorkingCopyError extends CliError {}
  */
 export const find = (runtime: RuntimeContext): Promise<Workspace> => {
   return findRecord(runtime, (value) => {
-    if (value && typeof value === "object" && "git" in value) {
+    if (gitWorkspaceSchema.safeParse(value).success) {
       throw new CliError(
         "This working copy belongs to a Git repo workspace, but this machine no longer uses one.",
         "barndog init",
@@ -268,13 +268,19 @@ export const find = (runtime: RuntimeContext): Promise<Workspace> => {
 /** The Git working copy containing `cwd`; `find()` for Git workspaces. */
 export const findGit = (runtime: RuntimeContext): Promise<GitWorkingCopy> => {
   return findRecord(runtime, (value) => {
-    if (!value || typeof value !== "object" || !("git" in value)) {
+    const record = gitWorkspaceSchema.safeParse(value);
+    if (record.success) {
+      return record.data;
+    }
+
+    if (workspaceSchema.safeParse(value).success) {
       throw new CliError(
         "This working copy belongs to a BarnDog Cloud Workspace, but this machine now uses a Git repo.",
         "barndog init --server <url>",
       );
     }
 
+    // Neither shape: let the Git schema's own error say the record is damaged.
     return gitWorkspaceSchema.parse(value);
   });
 };

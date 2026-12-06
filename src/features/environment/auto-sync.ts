@@ -1,8 +1,6 @@
 import type { RuntimeContext } from "../../runtime.js";
 import { HTTP_STATUS } from "../../shared/constants.js";
 
-import { readFile } from "node:fs/promises";
-
 import {
   ApiError,
   environmentCatalogRevisionSchema,
@@ -11,7 +9,7 @@ import { z } from "zod";
 
 import { readSettings, type Connection } from "../../config/settings.js";
 import { parsed } from "../server/client.js";
-import { writeAtomic } from "../../shared/files.js";
+import { readIfExists, writeAtomic } from "../../shared/files.js";
 import { barndogPaths } from "../../config/paths.js";
 import { apiClient } from "../auth/transport.js";
 
@@ -29,10 +27,16 @@ const checkSchema = z.object({
 
 type Check = z.infer<typeof checkSchema>;
 
+/**
+ * The last revision checked for this connection, or undefined when there is
+ * none to trust. The file is only a cache read at every session start, so one
+ * that can't be read (permissions, a folder in its place) means "ask the
+ * server again", never a failed start.
+ */
 async function readCheck(runtime: RuntimeContext, conn: Connection) {
   const { home } = runtime;
 
-  const text = await readFile(barndogPaths(home).cloudCheck, "utf8").catch(
+  const text = await readIfExists(barndogPaths(home).cloudCheck).catch(
     () => null,
   );
 

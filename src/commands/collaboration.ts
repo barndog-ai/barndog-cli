@@ -3,7 +3,22 @@ import { HTTP_STATUS } from "../shared/constants.js";
 import { InvalidArgumentError, type Command } from "commander";
 import { styleText } from "node:util";
 import type { CommandContext } from "./context.js";
-import { renderCollaboration } from "../ui/collaboration.js";
+import {
+  renderChange,
+  renderChangeDetails,
+  renderChanges,
+  renderVersionFiles,
+  renderVersions,
+} from "../ui/changes.js";
+import { renderFileDiffs } from "../ui/file-diffs.js";
+import { renderSyncOutput } from "../ui/output.js";
+import {
+  renderConflictResolution,
+  renderCreatedPackage,
+  renderPulledPackage,
+  renderPushResult,
+  renderUpdatedWorkingCopy,
+} from "../ui/working-copy.js";
 import {
   folderDivergence,
   nearestHookFolder,
@@ -44,30 +59,31 @@ function side(value: string) {
   return value;
 }
 
-type RunOptions = {
-  /** The Suggested Change, and discussion, that an error refers to. */
-  changeId?: string;
-  thread?: string;
-  /** Print a Suggested Change with its reviews, discussions and files. */
-  details?: boolean;
-};
+/** The Suggested Change, and discussion, that an error refers to. */
+type ErrorSubject = { changeId?: string; thread?: string };
 
-type Run = (operation: Promise<unknown>, options?: RunOptions) => Promise<void>;
+/** The terminal lines for one operation's result. */
+type Render<T> = (result: T) => string[];
+
+type Run = <T>(
+  operation: Promise<T>,
+  render: Render<T>,
+  subject?: ErrorSubject,
+) => Promise<void>;
 
 type WithKind = <T extends object>(options: T) => T & { kind: PackageKind };
 
-/** Prints a working-copy or review result, as JSON with `--json`. */
+/** Prints a working-copy or review result with its renderer, as JSON with `--json`. */
 function printer(context: CommandContext) {
-  return (result: unknown, options: RunOptions = {}) => {
+  return <T>(result: T, render: Render<T>) => {
     if (context.mode.json) {
       context.write(json(result));
-    } else {
-      for (const line of renderCollaboration(result, {
-        ...options,
-        runtime: context.runtime,
-      })) {
-        context.write(line);
-      }
+
+      return;
+    }
+
+    for (const line of render(result)) {
+      context.write(line);
     }
   };
 }
@@ -86,7 +102,7 @@ async function warnDivergence(context: CommandContext, folder: string | null) {
 function reviewError(
   error: unknown,
   kind: PackageKind,
-  { changeId, thread }: RunOptions,
+  { changeId, thread }: ErrorSubject,
 ) {
   if (!(error instanceof ApiError)) {
     return error;
@@ -129,14 +145,28 @@ export function registerWorkingCopy(program: Command, context: CommandContext) {
     .description(
       "Bring the latest published version into this working copy, keeping your edits",
     )
-    .action(async () => print(await context.updateWorkingCopy()));
+    .action(async () =>
+      print(await context.updateWorkingCopy(), renderUpdatedWorkingCopy),
+    );
 
   program
     .command("diff")
     .description(
       "Show your edits in this working copy (elsewhere: preview what sync would change)",
     )
-    .action(async () => print(await context.workingDiff()));
+    .action(async () => {
+      const diff = await context.workingDiff();
+      if (Array.isArray(diff)) {
+        return print(diff, renderFileDiffs);
+      }
+
+      print(diff, (preview) =>
+        renderSyncOutput(preview.events, context.runtime, {
+          title: "preview",
+          preview: true,
+        }),
+      );
+    });
 
   program
     .command("push")
@@ -155,14 +185,16 @@ export function registerWorkingCopy(program: Command, context: CommandContext) {
     )
     .option("--title <title>", "Suggested Change title")
     .action(async (options: Omit<PushOptions, "kind">) => {
-      print(await context.pushWorkingCopy(options));
+      print(await context.pushWorkingCopy(options), renderPushResult);
       await warnDivergence(context, nearestHookFolder(context.runtime.cwd));
     });
 
   program
     .command("resolve <path>")
     .description("Mark a conflicted file in this working copy as resolved")
-    .action(async (path: string) => print(await context.resolveFile(path)));
+    .action(async (path: string) =>
+      print(await context.resolveFile(path), renderConflictResolution),
+    );
 }
 
 /**
@@ -176,12 +208,12 @@ export function registerCollaboration(
 ) {
   const withKind: WithKind = (options) => ({ ...options, kind });
   const print = printer(context);
-  const run: Run = async (operation, options = {}) => {
+  const run: Run = async (operation, render, subject = {}) => {
     const result = await operation.catch((error: unknown) => {
-      throw reviewError(error, kind, options);
+      throw reviewError(error, kind, subject);
     });
 
-    print(result, options);
+    print(result, render);
   };
 
   /** Editing is when tools drifting apart matters, so Hooks say it at both ends. */
@@ -270,7 +302,7 @@ export function registerCollaboration(
         };
 
         const pulled = context.pullPackage(withKind(target));
-        await run(pulled);
+        await run(pulled, renderPulledPackage);
         await divergence(
           (await pulled)?.root ??
             resolve(context.runtime.cwd, target.directory ?? target.name),
@@ -331,7 +363,7 @@ export function registerCollaboration(
         });
 
         if (name === "versions") {
-          await run(context.packageVersions(target));
+          await run(context.packageVersions(target), renderVersions);
         } else if (
           name === "show" &&
           !options.files &&
@@ -339,9 +371,9 @@ export function registerCollaboration(
         ) {
           await describe(target.name, target.origin);
         } else if (name === "show") {
-          await run(context.versionFiles(target));
+          await run(context.versionFiles(target), renderVersionFiles);
         } else {
-          await run(context.diffVersions(target));
+          await run(context.diffVersions(target), renderFileDiffs);
         }
       },
     );
@@ -358,7 +390,11 @@ export function registerCollaboration(
     .option("--new", "Start a new proposal")
     .option("--title <title>", "Proposal title")
     .action(async (name: string | undefined, options: PushOptions) => {
-      await run(context.pushWorkingCopy(withKind({ ...options, name })));
+      await run(
+        context.pushWorkingCopy(withKind({ ...options, name })),
+        renderPushResult,
+      );
+
       await divergence(nearestHookFolder(context.runtime.cwd));
     });
 
@@ -370,7 +406,10 @@ export function registerCollaboration(
       `Start a new ${noun} in an editable folder (not installed until published)`,
     )
     .action((name: string, options: { origin: string; directory?: string }) =>
-      run(context.createPackage(withKind({ ...options, name }))),
+      run(
+        context.createPackage(withKind({ ...options, name })),
+        renderCreatedPackage,
+      ),
     );
 
   registerChanges(kindCommand, context, withKind, run);
@@ -389,15 +428,14 @@ function registerChanges(
   changes
     .command("list")
     .description("List accessible Suggested Changes")
-    .action(() => run(context.listChanges(withKind({}))));
+    .action(() => run(context.listChanges(withKind({})), renderChanges));
 
   changes
     .command("show <id>")
     .description("Read proposal content, reviews, and discussion history")
     .action((id: string) =>
-      run(context.showChange(withKind({ id })), {
+      run(context.showChange(withKind({ id })), renderChangeDetails, {
         changeId: id,
-        details: true,
       }),
     );
 
@@ -412,7 +450,7 @@ function registerChanges(
     )
     .action(
       (id: string, options: { revision?: number; fromRevision?: number }) =>
-        run(context.changeDiff(withKind({ ...options, id })), {
+        run(context.changeDiff(withKind({ ...options, id })), renderFileDiffs, {
           changeId: id,
         }),
     );
@@ -434,17 +472,17 @@ function registerChanges(
       .action((id: string, options: { revision: number }) => {
         const target = withKind({ ...options, id });
 
-        const labels = { changeId: id };
+        const subject = { changeId: id };
 
         if (name === "reject") {
-          return run(context.rejectChange(target), labels);
+          return run(context.rejectChange(target), renderChange, subject);
         }
 
         if (name === "merge") {
-          return run(context.mergeChange(target), labels);
+          return run(context.mergeChange(target), renderChange, subject);
         }
 
-        return run(context.reviewChange(name, target), labels);
+        return run(context.reviewChange(name, target), renderChange, subject);
       });
   }
 
@@ -462,7 +500,7 @@ function registerChanges(
     .option("--replacement-file <path>", "Replacement text file")
     .option("--expected-file <path>", "Exact original text file")
     .action((id: string, options: Omit<CommentOptions, "id" | "kind">) =>
-      run(context.commentOnChange(withKind({ ...options, id })), {
+      run(context.commentOnChange(withKind({ ...options, id })), renderChange, {
         changeId: id,
         thread: options.thread,
       }),
@@ -491,6 +529,7 @@ function registerChanges(
                 ...target,
                 resolved: name === "resolve-discussion",
               }),
+          renderChange,
           { changeId: id, thread },
         );
       });

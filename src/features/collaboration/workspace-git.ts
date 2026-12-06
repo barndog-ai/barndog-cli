@@ -34,9 +34,10 @@ import {
   pushCommit,
   remoteBranch,
 } from "../workspace/publish.js";
-import { isBlob, gitSnapshot, GIT_MODE } from "../workspace/snapshot.js";
+import { isBlob, GIT_MODE } from "../workspace/snapshot.js";
 import {
   acceptedCommit,
+  bareCloneSnapshot,
   gitRepoSource,
   recordFetch,
   trackingRef,
@@ -330,7 +331,10 @@ async function branchFiles(
     { repo },
   );
 
-  const model = await loadWorkspace(await gitSnapshot(repo, head, runtime));
+  const model = await loadWorkspace(
+    await bareCloneSnapshot(work.git, head, runtime),
+  );
+
   const asset = assetIn(model, work);
   if (!asset) {
     throw new CliError(`${branch} no longer contains ${work.name}.`);
@@ -686,12 +690,12 @@ async function assetHistory(
 }
 
 async function filesAt(
-  repo: string,
+  workspace: GitWorkspace,
   commit: string,
   path: string,
   runtime: RuntimeContext,
 ) {
-  const snapshot = await gitSnapshot(repo, commit, runtime);
+  const snapshot = await bareCloneSnapshot(workspace, commit, runtime);
   const single = snapshot.entries.find((entry) => entry.path === path);
   const members =
     single && single.mode !== GIT_MODE.tree
@@ -738,7 +742,7 @@ async function history(
       throw new CliError(`${asset.name} has no version ${number}.`);
     }
 
-    return filesAt(repo, version.commit, asset.path, runtime);
+    return filesAt(workspace, version.commit, asset.path, runtime);
   };
 
   return { versions, filesOf };
