@@ -147,7 +147,7 @@ async function allChecks(
         name: "Session",
         status: "fail",
         ...(error instanceof LoginRequiredError
-          ? { detail: "Not signed in.", fix: "barndog login" }
+          ? { detail: error.message, fix: error.fix }
           : failure(error)),
       });
 

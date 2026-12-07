@@ -120,7 +120,6 @@ export const unavailableNote = (need: CommandNeed, mode: SetupMode) =>
   `Not available in ${modeName(mode)} mode. Needs ${needText(need)}.`;
 
 const why: Record<string, string> = {
-  login: "signs in to a BarnDog Cloud Workspace",
   "auth status": "shows your BarnDog Cloud Workspace sign-in",
   whoami: "shows your BarnDog Cloud Workspace sign-in",
   open: "opens the BarnDog Cloud Workspace in your browser",
@@ -179,6 +178,14 @@ export async function assertCommandAvailable(
   // An explicit server is how local assets get promoted without switching.
   if (command === "login" && options.server) {
     return;
+  }
+
+  // Without --server there is no server to offer: this setup has none.
+  if (command === "login") {
+    throw new CliError(
+      `barndog login needs a server, because this machine keeps its assets in ${where}.`,
+      "barndog login --server <url>",
+    );
   }
 
   if (command.endsWith(" promote") && options.origin === LOCAL_ORIGIN) {

@@ -372,7 +372,7 @@ type ErrorDescription = { message: string; fix?: string; command?: string };
 
 function describeError(error: unknown): ErrorDescription {
   if (error instanceof LoginRequiredError) {
-    return { message: "You're not signed in.", fix: "barndog login" };
+    return { message: error.message, fix: error.fix };
   }
 
   if (error instanceof SetupRequiredError) {
