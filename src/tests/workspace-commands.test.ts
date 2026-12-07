@@ -6,7 +6,10 @@ import { expect, test, vi, type TestContext } from "vitest";
 import { saveSettings } from "../config/settings.js";
 import { CliError } from "../errors.js";
 import { localWorkspace } from "../features/workspace/setup.js";
-import type { MigrationReport } from "../features/migration/migrate.js";
+import type {
+  MigrateOptions,
+  MigrationReport,
+} from "../features/migration/migrate.js";
 import { createProgram } from "../program.js";
 import { built } from "./built.js";
 import { testRuntime } from "./runtime.js";
@@ -229,7 +232,13 @@ const dryRunMigration: MigrationReport = {
 };
 
 async function runMigrate(report: MigrationReport, args: string[]) {
-  const migrate = vi.fn().mockResolvedValue(report);
+  // Shows the plan before returning, as the real migrate does.
+  const migrate = vi.fn((options: MigrateOptions) => {
+    options.showPlan?.(report.rows);
+
+    return Promise.resolve(report);
+  });
+
   const write = vi.fn();
   await createProgram({ migrate, write }).parseAsync(
     ["migrate", "--to", report.server, ...args],
@@ -242,9 +251,11 @@ async function runMigrate(report: MigrationReport, args: string[]) {
 test("migrate lists each asset and says the machine now uses the server", async () => {
   const { migrate, output } = await runMigrate(migration, []);
 
+  // Not a terminal, so nothing asks before publishing.
   expect(migrate).toHaveBeenCalledWith({
     server: "https://example.test",
     dryRun: undefined,
+    showPlan: expect.any(Function),
   });
 
   expect(output).toEqual([
@@ -263,6 +274,7 @@ test("migrate --dry-run shows problems and changes nothing", async () => {
   expect(migrate).toHaveBeenCalledWith({
     server: "https://example.test",
     dryRun: true,
+    showPlan: expect.any(Function),
   });
 
   expect(output).toEqual([

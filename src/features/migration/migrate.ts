@@ -49,16 +49,26 @@ import { defined } from "../../shared/lookup.js";
 
 /**
  * What `migrate` does with one asset or knowledge document: publish it, leave
- * it (`exists` in Cloud already), or stop because it is invalid or its scope
- * doesn't exist in Cloud yet.
+ * it (`exists` in Cloud already), or stop because it is invalid, its scope
+ * doesn't exist in Cloud yet, or the developer can't publish there.
  */
 export type MigrationRow = {
   kind: string;
   name: string;
   origin: string;
-  action: "publish" | "exists" | "invalid" | "missing-scope";
+  action: "publish" | "exists" | "invalid" | "missing-scope" | "forbidden";
   detail?: string;
 };
+
+/** Rows that stop the whole migration before anything is published. */
+const blocking: readonly MigrationRow["action"][] = [
+  "invalid",
+  "missing-scope",
+  "forbidden",
+];
+
+const forbidden = (origin: string) =>
+  `You can't publish to ${origin}; someone who can must run the migration`;
 
 export type PublishableAsset = Pick<
   RepoAsset,
@@ -217,12 +227,59 @@ async function carryKeptValues(
 }
 
 /**
+ * What happens to one asset, given the Cloud scope its Git scope matched (if
+ * any) and the assets Cloud has already. One that exists needs no rights.
+ */
+function planAsset(
+  asset: RepoAsset,
+  cloud: ApiScope | undefined,
+  existing: readonly AssetReference[],
+): MigrationRow {
+  const base = {
+    kind: asset.kind,
+    name: asset.name,
+    origin: originLabel(asset.origin),
+  };
+
+  if (asset.invalid) {
+    return { ...base, action: "invalid", detail: asset.invalid };
+  }
+
+  if (!cloud) {
+    return {
+      ...base,
+      action: "missing-scope",
+      detail: `Create ${base.origin} in the workspace first`,
+    };
+  }
+
+  const exists = existing.some(
+    (a) =>
+      a.kind === asset.kind &&
+      a.name === asset.name &&
+      a.origin.type === cloud.type &&
+      a.origin.id === cloud.id,
+  );
+
+  if (exists) {
+    return { ...base, action: "exists" };
+  }
+
+  if (!cloud.canPublish) {
+    return { ...base, action: "forbidden", detail: forbidden(base.origin) };
+  }
+
+  return { ...base, action: "publish" };
+}
+
+/**
  * Knowledge is organization-wide. A broken document blocks the move like a
  * broken asset, so nothing is left behind.
  */
 function planKnowledge(
   model: WorkspaceModel,
   existing: readonly { name: string }[],
+  canPublish: boolean,
 ): { rows: MigrationRow[]; publish: RepoKnowledge[] } {
   const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => ({
     kind: "knowledge",
@@ -237,6 +294,8 @@ function planKnowledge(
     const base = { kind: "knowledge", name: doc.content.name, origin: "org" };
     if (existing.some((d) => d.name === doc.content.name)) {
       rows.push({ ...base, action: "exists" });
+    } else if (!canPublish) {
+      rows.push({ ...base, action: "forbidden", detail: forbidden("org") });
     } else {
       rows.push({ ...base, action: "publish" });
       publish.push(doc);
@@ -307,8 +366,18 @@ function keepLocalChoices(
   };
 }
 
-/** Publishes current content to a cloud workspace; Git history stays in the repo. */
-export type MigrateOptions = { server: string; dryRun?: boolean };
+/**
+ * Publishes current content to a cloud workspace; Git history stays in the
+ * repo. The plan is always made first: `showPlan` sees it before anything is
+ * published, and `confirm` is asked only when nothing blocks it.
+ */
+export type MigrateOptions = {
+  server: string;
+  dryRun?: boolean;
+  showPlan?: (rows: readonly MigrationRow[]) => void;
+  /** False publishes nothing and leaves this machine on Git. */
+  confirm?: (rows: readonly MigrationRow[]) => Promise<boolean>;
+};
 
 /**
  * What `migrate` found and, unless `dryRun`, did. `migrated` is true once the
@@ -321,11 +390,42 @@ export type MigrationReport = {
   migrated: boolean;
 };
 
+/** This machine's settings and the Git repo `migrate` moves, or why there is none. */
+async function gitSource(runtime: RuntimeContext) {
+  const settings = await readSettings(runtime.home);
+  if (!settings) {
+    throw new SetupRequiredError();
+  }
+
+  const source = openRepoSource(settings, runtime);
+  if (
+    !settings.gitWorkspace &&
+    settings.localWorkspace &&
+    !settings.connection
+  ) {
+    throw new CliError(
+      "barndog migrate moves a team's Git repo. To bring local assets to cloud, switch first: they stay active, and you can then move them with barndog local move.",
+      "barndog init --server <url>",
+    );
+  }
+
+  if (!source) {
+    throw new CliError(
+      "This machine isn't using a Git repo, so there's nothing to migrate.",
+    );
+  }
+
+  return { settings, source };
+}
+
 /**
  * `migrate --to <server>`: publishes every asset and knowledge document of the
  * Git workspace to Cloud, then switches this machine's settings to the server,
  * translating the selection to Cloud IDs. Publishes nothing while any asset is
- * invalid or lacks its scope in Cloud. Takes the sync lock.
+ * invalid, lacks its scope in Cloud or is in a scope the developer can't
+ * publish to. Publications aren't atomic: if one fails, re-running continues,
+ * since published ones then show as `exists` and retry keys stop duplicates.
+ * Takes the sync lock.
  */
 export async function migrate(
   options: MigrateOptions,
@@ -334,29 +434,7 @@ export async function migrate(
   const { home } = runtime;
 
   return locked(runtime, async () => {
-    const settings = await readSettings(home);
-    if (!settings) {
-      throw new SetupRequiredError();
-    }
-
-    const source = openRepoSource(settings, runtime);
-    if (
-      !settings.gitWorkspace &&
-      settings.localWorkspace &&
-      !settings.connection
-    ) {
-      throw new CliError(
-        "barndog migrate moves a team's Git repo. To bring local assets to cloud, switch first: they stay active, and you can then move them with barndog local move.",
-        "barndog init --server <url>",
-      );
-    }
-
-    if (!source) {
-      throw new CliError(
-        "This machine isn't using a Git repo, so there's nothing to migrate.",
-      );
-    }
-
+    const { settings, source } = await gitSource(runtime);
     const overlay = localOverlay(settings, runtime);
     const kept = overlay ? await overlay.model() : undefined;
     const model = await source.model();
@@ -385,33 +463,10 @@ export async function migrate(
     const rows: MigrationRow[] = [];
     const pending: (() => Promise<unknown>)[] = [];
     for (const asset of model.assets) {
-      const base = {
-        kind: asset.kind,
-        name: asset.name,
-        origin: originLabel(asset.origin),
-      };
-
       const pair = pairs.find((p) => p.local.id === asset.origin.id);
-      if (asset.invalid) {
-        rows.push({ ...base, action: "invalid", detail: asset.invalid });
-      } else if (!pair) {
-        rows.push({
-          ...base,
-          action: "missing-scope",
-          detail: `Create ${originLabel(asset.origin)} in the workspace first`,
-        });
-      } else if (
-        existing.assets.some(
-          (a) =>
-            a.kind === asset.kind &&
-            a.name === asset.name &&
-            a.origin.type === pair.cloud.type &&
-            a.origin.id === pair.cloud.id,
-        )
-      ) {
-        rows.push({ ...base, action: "exists" });
-      } else {
-        rows.push({ ...base, action: "publish" });
+      const row = planAsset(asset, pair?.cloud, existing.assets);
+      rows.push(row);
+      if (pair && row.action === "publish") {
         pending.push(() =>
           asset.kind === "mcp"
             ? publishMcp(asset, pair.cloud, conn, runtime)
@@ -425,25 +480,33 @@ export async function migrate(
       }
     }
 
-    const knowledge = planKnowledge(model, existingDocs);
+    // Knowledge is organization-wide, so publishing it takes the org's rights.
+    const knowledge = planKnowledge(
+      model,
+      existingDocs,
+      cloudScopes.some((scope) => scope.type === "org" && scope.canPublish),
+    );
+
     rows.push(...knowledge.rows);
     for (const doc of knowledge.publish) {
       pending.push(() => publishKnowledge(doc, conn, runtime));
     }
 
+    options.showPlan?.(rows);
     if (options.dryRun) {
       return { server, dryRun: true, rows, migrated: false };
     }
 
-    const blocked = rows.filter(
-      (row) => row.action === "invalid" || row.action === "missing-scope",
-    );
-
+    const blocked = rows.filter((row) => blocking.includes(row.action));
     if (blocked.length) {
       throw new CliError(
         `Nothing was published. Fix these first:\n${blocked.map((row) => `  ${row.origin}/${row.name}: ${row.detail}`).join("\n")}`,
         `barndog migrate --to ${server} --dry-run`,
       );
+    }
+
+    if (options.confirm && !(await options.confirm(rows))) {
+      return { server, dryRun: false, rows, migrated: false };
     }
 
     for (const publish of pending) {
