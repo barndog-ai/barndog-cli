@@ -472,3 +472,90 @@ test("knowledge already in Cloud is found on any page of the knowledge list", as
     }),
   );
 });
+
+test("a scope the developer can't publish to blocks the migration before anything is published", async (t) => {
+  const server = await cloud(t);
+  server.respond("GET", "/v1/scopes", [
+    { ...sample(contract.scopeSchema), canPublish: false },
+  ]);
+
+  const model = fixture();
+  const asset = model.assets[0]!;
+  model.assets.push({ ...asset, id: randomUUID(), name: "new" });
+  model.knowledge = [
+    {
+      id: randomUUID(),
+      path: "org/knowledge/fine.md",
+      version: "a".repeat(40),
+      content: sample(contract.knowledgeContentSchema, { name: "fine" }),
+    },
+  ];
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  const showPlan = vi.fn();
+  const confirm = vi.fn();
+  const options = { server: "http://127.0.0.1:9", showPlan, confirm };
+
+  const error: unknown = await migrate(options, testRuntime(server.home)).catch(
+    (caught: unknown) => caught,
+  );
+
+  // Already in Cloud needs no rights; anything new in org does.
+  const rows = [
+    { kind: "skill", name: "release-notes", origin: "org", action: "exists" },
+    {
+      kind: "skill",
+      name: "new",
+      origin: "org",
+      action: "forbidden",
+      detail:
+        "You can't publish to org; someone who can must run the migration",
+    },
+    {
+      kind: "knowledge",
+      name: "fine",
+      origin: "org",
+      action: "forbidden",
+      detail:
+        "You can't publish to org; someone who can must run the migration",
+    },
+  ];
+
+  expect(showPlan).toHaveBeenCalledWith(rows);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(error).toBeInstanceOf(CliError);
+  expect(error).toMatchObject({
+    message: expect.stringContaining("Nothing was published"),
+  });
+
+  expect(
+    server.requests.filter((request) => request.startsWith("POST")),
+  ).toEqual([]);
+
+  expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
+});
+
+test("declining the confirmation publishes nothing and keeps the machine on Git", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  const asset = model.assets[0]!;
+  model.assets.push({ ...asset, id: randomUUID(), name: "new" });
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  const confirm = vi.fn().mockResolvedValue(false);
+
+  const result = await migrate(
+    { server: "http://127.0.0.1:9", confirm },
+    testRuntime(server.home),
+  );
+
+  expect(confirm).toHaveBeenCalledWith(result.rows);
+  expect(result).toMatchObject({ dryRun: false, migrated: false });
+  expect(
+    server.requests.filter((request) => request.startsWith("POST")),
+  ).toEqual([]);
+
+  expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
+});

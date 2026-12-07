@@ -1,30 +1,11 @@
 import type { Command } from "commander";
 
-import {
-  bold,
-  dim,
-  heading,
-  json,
-  ok,
-  plural,
-  table,
-  warn,
-} from "../ui/format.js";
+import { bold, dim, json, ok, plural, table, warn } from "../ui/format.js";
 import { chooseKeepLocal, pickLocalAssets, renderMove } from "../ui/move.js";
 import { confirmSharingUrlQuery } from "../ui/mcp.js";
 import { CliError } from "../errors.js";
 import type { CommandContext } from "./context.js";
-import type { MigrationRow } from "../features/migration/migrate.js";
-
-const migrationActionStyles: Record<
-  MigrationRow["action"],
-  (text: string) => string
-> = {
-  publish: ok,
-  exists: dim,
-  invalid: warn,
-  "missing-scope": warn,
-};
+import { confirmMigration, renderMigrationPlan } from "../ui/migrate.js";
 
 /**
  * Registers workspace validation, local asset movement and migration commands
@@ -217,33 +198,31 @@ With --repo or --server this machine stays as it is, so the assets are always co
     .requiredOption("--to <server>", "Cloud or self-hosted server URL")
     .option("--dry-run", "Show what would move without changing anything")
     .action(async (options: { to: string; dryRun?: boolean }) => {
+      const { json: asJson, interactive } = context.mode;
+      // The plan is shown before anything is published, so blocked rows are
+      // seen in full before the error that lists them.
       const result = await context.migrate({
         server: options.to,
         dryRun: options.dryRun,
+        ...(!asJson && {
+          showPlan: (rows) => {
+            for (const line of renderMigrationPlan(rows, {
+              dryRun: !!options.dryRun,
+            })) {
+              context.write(line);
+            }
+          },
+        }),
+        ...(!asJson &&
+          interactive && {
+            confirm: (rows) => confirmMigration(rows, options.to),
+          }),
       });
 
-      if (context.mode.json) {
+      if (asJson) {
         return context.write(json(result));
       }
 
-      context.write(
-        `\n${heading(options.dryRun ? "migrate --dry-run" : "migrate")}\n`,
-      );
-
-      for (const line of table(
-        result.rows.map((row) => [
-          migrationActionStyles[row.action](row.action),
-          dim(row.kind),
-          bold(row.name),
-          row.origin,
-          dim(row.detail ?? ""),
-        ]),
-        { header: ["Action", "Kind", "Name", "Origin", ""] },
-      )) {
-        context.write(line);
-      }
-
-      context.write("");
       context.write(
         result.migrated
           ? `${ok("✔")} This machine now uses ${result.server}. Only current content moved; older versions stay in your repo.`
