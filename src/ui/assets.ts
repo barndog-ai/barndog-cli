@@ -25,22 +25,16 @@ import {
 export const harnessNames = (harnesses: readonly Harness[]) =>
   harnesses.map((h) => adapters[h].name).join(", ");
 
-/** An asset as `list` shows it: on this machine, or one that could be installed. */
-export type ListedAsset = Omit<InventoryItem, "state"> & {
-  state: InventoryState | "available";
-};
-
 export type ListFilter = {
   installed?: boolean;
   disabled?: boolean;
-  available?: boolean;
 };
 
-const listGroup = (state: ListedAsset["state"]) =>
-  state === "available" || state === "disabled" ? state : "installed";
+const listGroup = (state: InventoryState) =>
+  state === "disabled" ? state : "installed";
 
 /** Outdated assets look pending, modified ones look clashed, Hooks that can't run look skipped. */
-function badgeState(state: ListedAsset["state"]) {
+function badgeState(state: InventoryState) {
   if (state === "outdated") {
     return "pending";
   }
@@ -52,42 +46,22 @@ function badgeState(state: ListedAsset["state"]) {
   return state === "modified" ? "clash" : state;
 }
 
-/** Installed first, then disabled, then available; no filter means all three. */
+/** Installed first, then disabled; no filter means both. */
 export function assetListing(
   items: readonly InventoryItem[],
-  rows: readonly CatalogAsset[],
   filter: ListFilter,
-): ListedAsset[] {
-  const onMachine = new Set(items.map((item) => item.id));
-  const available = rows
-    .filter((row) => !onMachine.has(row.id))
-    .map((row): ListedAsset => ({
-      id: row.id,
-      kind: row.kind,
-      name: clean(row.name),
-      installedName: clean(row.name),
-      origin: originLabel(row.origin),
-      via: [],
-      state: "available",
-      harnesses: [],
-      paths: [],
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const order = ["installed", "disabled", "available"] as const;
+): InventoryItem[] {
+  const order = ["installed", "disabled"] as const;
   const wanted = order.filter((group) => filter[group]);
 
   return order
     .filter((group) => !wanted.length || wanted.includes(group))
     .flatMap((group) =>
-      [...items, ...available].filter(
-        (item) => listGroup(item.state) === group,
-      ),
+      items.filter((item) => listGroup(item.state) === group),
     );
 }
 
-const stateLabel: Record<ListedAsset["state"], string> = {
-  available: "available",
+const stateLabel: Record<InventoryState, string> = {
   installed: "installed",
   disabled: "disabled",
   pending: "pending",
@@ -100,13 +74,13 @@ const stateLabel: Record<ListedAsset["state"], string> = {
 };
 
 /** A state as a table or picker shows it: colored by how much it needs attention. */
-export function stateBadge(state: ListedAsset["state"]) {
+export function stateBadge(state: InventoryState) {
   return badge(badgeState(state), stateLabel[state]);
 }
 
 /** One table of what is selected and installed, with an optional path listing. */
 export function renderInventory(
-  items: readonly ListedAsset[],
+  items: readonly InventoryItem[],
   options: { paths?: boolean; heading?: string; runtime: RuntimeContext },
 ): string[] {
   const output: string[] = [];

@@ -372,6 +372,29 @@ function assetId(
 }
 
 /**
+ * Enabling only clears a disable, so an asset that isn't selected would stay
+ * off while the sync reports nothing changed.
+ */
+function requireSelected(
+  workspace: Workspace,
+  target: AssetTarget,
+  id: string,
+) {
+  const { catalog, current } = workspace;
+  const selected =
+    current.disabledAssetIds.includes(id) ||
+    resolveAssets(catalog, current).assets.some(({ asset }) => asset.id === id);
+
+  if (!selected) {
+    const origin = target.origin ? ` --origin ${target.origin}` : "";
+    throw new CliError(
+      `${target.name} isn't installed on this machine.`,
+      `barndog ${assetKinds[target.kind].command} install ${target.name}${origin}`,
+    );
+  }
+}
+
+/**
  * Installs, removes, enables or disables one asset, then syncs. Removing an
  * asset a subscribed set still supplies also excludes it. Takes the sync lock.
  */
@@ -382,6 +405,9 @@ export function changeAsset(
 ): Promise<SelectionOutcome> {
   return withLockedWorkspace(runtime, async (workspace) => {
     const id = assetId(workspace, target, change);
+    if (change === "enable") {
+      requireSelected(workspace, target, id);
+    }
 
     return applyChange(
       workspace,

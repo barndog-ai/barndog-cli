@@ -1,8 +1,6 @@
 import { type Command } from "commander";
 import { type CommandContext } from "./context.js";
 import { type AssetKind } from "../config/selection.js";
-import { type InventoryItem } from "../features/inventory/index.js";
-import { friendlyMessage } from "../errors.js";
 import {
   assetListOptions,
   pageOptions,
@@ -16,7 +14,7 @@ import {
   renderCatalog,
   renderInventory,
 } from "../ui/assets.js";
-import { dim, hint, json } from "../ui/format.js";
+import { dim, hint, json, plural } from "../ui/format.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 import { addArguments } from "./arguments.js";
 import { unsetVariableNotes } from "../ui/mcp.js";
@@ -27,7 +25,7 @@ type ListCommandOptions = ListFilter & {
   limit: number;
 };
 
-/** `list`: installed, disabled and available assets of one kind. */
+/** `list`: installed and disabled assets of one kind; `search` browses the rest. */
 export function registerList(
   command: Command,
   kind: AssetKind,
@@ -36,49 +34,38 @@ export function registerList(
   const labels = assetKinds[kind];
   const group = assetKinds[kind].command;
   const addCommand = `barndog ${assetKinds[kind].command} add${addArguments[kind]}`;
+  const searchCommand = `barndog ${group} search`;
 
   const listCommand = command
     .command("list")
-    .description(`List installed, disabled and available ${labels.many}`);
+    .description(`List installed and disabled ${labels.many}`);
 
   pageOptions(listCommand)
     .option("--installed", `Only ${labels.many} installed on this machine`)
     .option("--disabled", `Only ${labels.many} you've disabled`)
-    .option("--available", `Only ${labels.many} you can install`)
     .option("--paths", "Show installed folders and configuration files")
     .action(async (options: ListCommandOptions) => {
       const narrowed = options.installed || options.disabled;
-      const onlyAvailable = options.available && !narrowed;
-      let catalogProblem: string | undefined;
+      // Only the unfiltered table says how many more `search` has, and that
+      // count is a hint: a catalog that won't load leaves it out.
       const [inventory, rows] = await Promise.all([
         context.inventory({ checkVariables: kind === "mcp" }),
-        options.available || !narrowed
-          ? context.searchCatalog(kind).catch((error: unknown) => {
-              // JSON has nowhere to say the list is partial, so it fails;
-              // --installed and --disabled don't need the catalog.
-              if (onlyAvailable || context.mode.json) {
-                throw error;
-              }
-
-              catalogProblem = friendlyMessage(error);
-
-              return [];
-            })
-          : [],
+        narrowed || context.mode.json
+          ? undefined
+          : context.searchCatalog(kind).catch(() => undefined),
       ]);
 
       const items = inventory.items.filter((item) => item.kind === kind);
-      const listing = assetListing(items, rows, options);
+      const listing = assetListing(items, options);
       if (context.mode.json) {
         return context.write(json(listing));
       }
 
+      const onMachine = new Set(items.map((item) => item.id));
+      const more = rows?.filter((row) => !onMachine.has(row.id)).length;
+
       if (inventory.offline) {
         context.write(dim(`Showing local state only: ${inventory.offline}`));
-      } else if (catalogProblem) {
-        context.write(
-          dim(`Couldn't load available ${labels.many}: ${catalogProblem}`),
-        );
       }
 
       if (!listing.length) {
@@ -88,14 +75,15 @@ export function registerList(
           return;
         }
 
-        if (catalogProblem || inventory.offline) {
-          context.write(`No ${labels.many} on this machine yet.`);
-
-          return;
+        context.write(`No ${labels.many} on this machine yet.`);
+        if (more) {
+          context.write(
+            hint(searchCommand, "Next") +
+              dim(`  to browse ${plural(more, labels.one, labels.many)}`),
+          );
+        } else if (rows) {
+          context.write(hint(addCommand, "Next"));
         }
-
-        context.write(`No ${labels.many} yet.`);
-        context.write(hint(addCommand, "Next"));
 
         return;
       }
@@ -118,7 +106,7 @@ export function registerList(
       }
 
       if (listing.length > options.limit) {
-        const flags = (["installed", "disabled", "available"] as const)
+        const flags = (["installed", "disabled"] as const)
           .filter((flag) => options[flag])
           .map((flag) => ` --${flag}`)
           .join("");
@@ -140,22 +128,18 @@ export function registerList(
         }
       }
 
-      const onThisMachine = page.filter(
-        (item): item is InventoryItem => item.state !== "available",
-      );
-
-      for (const line of unsetVariableNotes(onThisMachine)) {
+      for (const line of unsetVariableNotes(page)) {
         context.write(line);
       }
 
-      const hints = inventoryHints(onThisMachine);
+      const hints = inventoryHints(page);
       if (hints.length) {
         context.write(["", ...hints].join("\n"));
-      } else if (!options.paths && onThisMachine.length) {
+      } else if (more) {
         context.write(
           "\n" +
-            hint(`barndog ${group} list --paths`, "Tip") +
-            dim("  to see where each one lives"),
+            hint(searchCommand, "Tip") +
+            dim(`  to browse ${more} more available`),
         );
       }
     });

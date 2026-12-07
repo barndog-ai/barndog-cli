@@ -18,6 +18,7 @@ import { cloud, ID } from "./cloud.js";
 import { sample } from "./sample.js";
 import { testRuntime } from "./runtime.js";
 import { CliError } from "../errors.js";
+import { assetKinds } from "../features/asset-kinds/index.js";
 
 /** The rejection a promise ends with, so its class, message and hint can be checked. */
 async function refusal(promise: Promise<unknown>) {
@@ -106,6 +107,38 @@ test("enabling a scope you never subscribed to points at installing it", async (
     message: "org isn't in your sets yet.",
     hint: "barndog sets install org",
   });
+});
+
+test("enabling an asset that isn't installed points at installing it", async (t) => {
+  const { server, runtime, asset } = await orgCatalog(t);
+  const command = assetKinds[asset.kind].command;
+
+  expect(
+    await refusal(
+      changeAsset("enable", { kind: asset.kind, name: asset.name }, runtime),
+    ),
+  ).toMatchObject({
+    message: `${asset.name} isn't installed on this machine.`,
+    hint: `barndog ${command} install ${asset.name}`,
+  });
+
+  expect(
+    await refusal(
+      changeAsset(
+        "enable",
+        { kind: asset.kind, name: asset.name, origin: "org" },
+        runtime,
+      ),
+    ),
+  ).toHaveProperty(
+    "hint",
+    `barndog ${command} install ${asset.name} --origin org`,
+  );
+
+  // Once a set supplies it, enabling it is allowed and changes nothing.
+  await installSet({ origin: "org", mode: "all" }, runtime);
+  await changeAsset("enable", { kind: asset.kind, name: asset.name }, runtime);
+  expect((await selection(server.home))?.disabledAssetIds).toEqual([]);
 });
 
 test("choosing a scope's assets refuses duplicates and assets from elsewhere, separately", async (t) => {
