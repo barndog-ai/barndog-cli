@@ -2,7 +2,11 @@
 export const HTTP_HEADER = {
   authorization: "Authorization",
   etag: "ETag",
+  contentType: "Content-Type",
 } as const;
+
+/** The JSON media type (RFC 8259), which every BarnDog API answer carries. */
+export const JSON_MEDIA_TYPE = "application/json";
 
 /** HTTP response status codes registered by IANA (RFC 9110). */
 export const HTTP_STATUS = {
@@ -10,6 +14,7 @@ export const HTTP_STATUS = {
   unauthorized: 401,
   forbidden: 403,
   notFound: 404,
+  methodNotAllowed: 405,
   conflict: 409,
   payloadTooLarge: 413,
   internalServerError: 500,

@@ -1,5 +1,9 @@
 import type { RuntimeContext } from "../../runtime.js";
-import { HTTP_HEADER, HTTP_STATUS } from "../../shared/constants.js";
+import {
+  HTTP_HEADER,
+  HTTP_STATUS,
+  JSON_MEDIA_TYPE,
+} from "../../shared/constants.js";
 
 import { createApiClient } from "@barndog-ai/api-contract";
 import { readCredentials } from "./credentials.js";
@@ -25,11 +29,86 @@ class ServerUnreachableError extends CliError {
   }
 }
 
-export class LoginRequiredError extends Error {
-  constructor() {
-    super("Authentication required. Run barndog login.");
+/**
+ * The server answered a route every BarnDog server has with a page that isn't
+ * JSON, as a website or the web app's static host does.
+ */
+class NotBarnDogServerError extends CliError {
+  constructor(server: string) {
+    super(
+      `${server} doesn't look like a BarnDog server: it has no BarnDog API.`,
+      "Use the server address your workspace's CLI setup command shows",
+    );
+
+    this.name = "NotBarnDogServerError";
   }
 }
+
+/** Why a request needs a sign-in: no session for the server, or one that ended. */
+type LoginProblem = "missing" | "ended";
+
+/**
+ * What a sign-in error knows: the server that needs one, when known, and the
+ * other servers this machine has a current session on.
+ */
+type LoginRequiredDetails = {
+  server?: string;
+  signedInTo?: readonly string[];
+  problem?: LoginProblem;
+};
+
+export class LoginRequiredError extends Error {
+  readonly server: string | undefined;
+  readonly signedInTo: readonly string[];
+  /** The command that signs in, naming the server when it's known. */
+  readonly fix: string;
+
+  constructor(details: LoginRequiredDetails = {}) {
+    const { server, signedInTo = [], problem = "missing" } = details;
+    super(loginMessage(server, signedInTo, problem));
+    this.name = "LoginRequiredError";
+    this.server = server;
+    this.signedInTo = signedInTo;
+    this.fix = server ? `barndog login --server ${server}` : "barndog login";
+  }
+}
+
+function loginMessage(
+  server: string | undefined,
+  signedInTo: readonly string[],
+  problem: LoginProblem,
+) {
+  if (!server) {
+    return "You're not signed in.";
+  }
+
+  const what =
+    problem === "ended"
+      ? `Your sign-in to ${server} has ended`
+      : `You're not signed in to ${server}`;
+
+  return signedInTo.length
+    ? `${what}; you're signed in to ${signedInTo.join(", ")}.`
+    : `${what}.`;
+}
+
+/** Servers with a saved session that hasn't expired, other than `except`. */
+async function otherSessions(runtime: RuntimeContext, except: string) {
+  const { servers } = await readCredentials(runtime);
+
+  return Object.entries(servers)
+    .filter(
+      ([server, credential]) =>
+        server !== except && Date.parse(credential.expiresAt) > Date.now(),
+    )
+    .map(([server]) => server);
+}
+
+/** A 404 or 405 every BarnDog server would answer in JSON. */
+const notBarnDog = (response: Response) =>
+  (response.status === HTTP_STATUS.notFound ||
+    response.status === HTTP_STATUS.methodNotAllowed) &&
+  !response.headers.get(HTTP_HEADER.contentType)?.startsWith(JSON_MEDIA_TYPE);
 
 /**
  * Validates a bare HTTP(S) origin; HTTP is allowed only on loopback, and
@@ -84,7 +163,11 @@ export function serverFetch(
     if (authenticated) {
       const credential = (await readCredentials(runtime)).servers[origin];
       if (!credential || Date.parse(credential.expiresAt) <= Date.now()) {
-        throw new LoginRequiredError();
+        throw new LoginRequiredError({
+          server: origin,
+          signedInTo: await otherSessions(runtime, origin),
+          problem: credential ? "ended" : "missing",
+        });
       }
 
       headers.set(HTTP_HEADER.authorization, `Bearer ${credential.token}`);
@@ -109,8 +192,16 @@ export function serverFetch(
       throw new ServerUnreachableError(origin, { cause: error });
     }
 
+    if (notBarnDog(response)) {
+      throw new NotBarnDogServerError(origin);
+    }
+
     if (response.status === HTTP_STATUS.unauthorized && authenticated) {
-      throw new LoginRequiredError();
+      throw new LoginRequiredError({
+        server: origin,
+        signedInTo: await otherSessions(runtime, origin),
+        problem: "ended",
+      });
     }
 
     return response;

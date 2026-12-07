@@ -187,7 +187,7 @@ test("browser verification, pending polling, private credential storage, status 
 
   expect(await readFile(path, "utf8")).not.toContain(f.token);
   await expect(authStatus(testRuntime(f.home))).rejects.toThrow(
-    /barndog login/,
+    LoginRequiredError,
   );
 });
 
@@ -274,7 +274,10 @@ test("authenticated transport rejects insecure origins, redirects, cross-server 
 
   await expect(
     serverFetch(f.origin, testRuntime(f.home))(`${f.origin}/v1/context`),
-  ).rejects.toThrow(/barndog login/);
+  ).rejects.toMatchObject({
+    message: `You're not signed in to ${f.origin}.`,
+    fix: `barndog login --server ${f.origin}`,
+  });
 
   await login({
     server: f.origin,

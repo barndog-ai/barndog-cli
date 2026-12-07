@@ -107,8 +107,11 @@ for (const protection of [true, false, null]) {
 for (const [situation, error, expected] of [
   [
     "signed out",
-    new LoginRequiredError(),
-    { detail: "Not signed in.", fix: "barndog login" },
+    new LoginRequiredError({ server: "https://example.test" }),
+    {
+      detail: "You're not signed in to https://example.test.",
+      fix: "barndog login --server https://example.test",
+    },
   ],
   [
     "server unreachable",

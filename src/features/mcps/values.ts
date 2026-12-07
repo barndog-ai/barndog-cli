@@ -8,7 +8,7 @@
  */
 import type { RuntimeContext } from "../../runtime.js";
 import { readState, type McpServerRecord } from "../../config/state.js";
-import { CliError, friendlyMessage } from "../../errors.js";
+import { CliError } from "../../errors.js";
 import { LoginRequiredError } from "../auth/transport.js";
 import type { SyncEvent } from "../environment/events.js";
 import {
@@ -149,8 +149,8 @@ async function deliver(
         events: [],
         notWritten: {
           because: "sync-failed",
-          message: friendlyMessage(error),
-          fix: "barndog login",
+          message: error.message,
+          fix: error.fix,
         },
       };
     }

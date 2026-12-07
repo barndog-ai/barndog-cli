@@ -1731,9 +1731,9 @@ test("commands the setup can't run explain why before doing anything", async (t)
     assertCommandAvailable(["login"], {}, testRuntime(home)),
   ).rejects.toSatisfy(
     (error: CliError) =>
-      error.message.includes("signs in to a BarnDog Cloud Workspace") &&
+      error.message.includes("barndog login needs a server") &&
       error.message.includes(folder) &&
-      error.hint === "barndog init --server <url>",
+      error.hint === "barndog login --server <url>",
   );
 
   for (const path of [

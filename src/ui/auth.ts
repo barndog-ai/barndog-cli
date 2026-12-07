@@ -8,6 +8,7 @@ import {
   configuredServer,
 } from "../features/auth/session.js";
 import { readCredentials } from "../features/auth/credentials.js";
+import { readSettings } from "../config/settings.js";
 import { LoginRequiredError } from "../features/auth/transport.js";
 import { CliError } from "../errors.js";
 import { promptServer } from "./connection.js";
@@ -40,6 +41,27 @@ function describeIdentity(context: {
   organization: { name: string; slug: string };
 }) {
   return `${bold(context.developer.name)} ${dim(`@${context.developer.slug}`)} · ${context.organization.name}`;
+}
+
+/**
+ * What to run after signing in. A machine on a Git repo or local folder signed
+ * in to move its assets there; `init` would set it up from scratch instead.
+ */
+async function nextStep(server: string, runtime: RuntimeContext) {
+  const settings = await readSettings(runtime.home).catch(() => null);
+  if (settings?.connection) {
+    return "barndog init";
+  }
+
+  if (settings?.gitWorkspace) {
+    return `barndog migrate --to ${server} --dry-run`;
+  }
+
+  if (settings?.localWorkspace) {
+    return `barndog local move <name> --to <origin> --server ${server}`;
+  }
+
+  return "barndog init";
 }
 
 /**
@@ -113,7 +135,7 @@ export async function runLogin(
 
     write("");
     write(`${ok("✔")} Signed in as ${describeIdentity(result.context)}`);
-    write(hint("barndog init"));
+    write(hint(await nextStep(result.server, options.runtime)));
   } catch (error) {
     if (controller.signal.aborted) {
       throw new CliError("Sign-in cancelled.", "barndog login", {

@@ -85,10 +85,6 @@ const cloudOnly: { words: string[]; message: string }[] = [
     message: "barndog people list needs a BarnDog Cloud Workspace",
   },
   {
-    words: ["login"],
-    message: "barndog login signs in to a BarnDog Cloud Workspace",
-  },
-  {
     words: ["skills", "promote"],
     message: "barndog skills promote needs a BarnDog Cloud Workspace",
   },
@@ -121,6 +117,17 @@ for (const mode of ["local", "git"] as const satisfies StoredMode[]) {
       expect(error.hint).toBe(SWITCH_HINT);
     });
   }
+
+  test(`${mode} mode asks \`login\` for a server instead of switching`, async (t) => {
+    const { runtime, where } = await setup(t, mode);
+    const error = await refusal(assertCommandAvailable(["login"], {}, runtime));
+
+    expect(error.message).toBe(
+      `barndog login needs a server, because this machine keeps its assets in ${where}.`,
+    );
+
+    expect(error.hint).toBe("barndog login --server <url>");
+  });
 
   test(`${mode} mode lets \`login --server\` through`, async (t) => {
     const { runtime } = await setup(t, mode);
