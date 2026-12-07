@@ -196,7 +196,7 @@ knowledge: true
 
 `sync --config <path>` is an explicit one-shot delivery input that shares the user's installation ownership state. It does not establish project configuration or change the default preferences. The override must include `harnesses`.
 
-`skills list`, `mcp list`, and `hooks list` show installed, then disabled, then available assets (origin, contributing sets, harnesses, state; `--paths` for locations). `--installed`, `--disabled`, and `--available` narrow the list. Catalog search (`skills search [query]`, also `mcp`/`hooks`) and `sets list` show 20 results per page by default with `--origin`, `--page`, and `--limit` (up to 100). Search and pagination filter the complete visible catalog locally; they do not install assets or change selections.
+`skills list`, `mcp list`, and `hooks list` show what is on this machine: installed, then disabled assets (origin, contributing sets, harnesses, state; `--paths` for locations). `--installed` and `--disabled` narrow the list. The unfiltered table ends with a `search` tip counting the catalog's other assets; a catalog that won't load drops only the tip, and `--json` never reads the catalog. `enable` only turns a disabled asset back on: for one that isn't selected it fails with the `install` command. Catalog search (`skills search [query]`, also `mcp`/`hooks`) and `sets list` show 20 results per page by default with `--origin`, `--page`, and `--limit` (up to 100). Search and pagination filter the complete visible catalog locally; they do not install assets or change selections.
 
 ## Safe native delivery
 

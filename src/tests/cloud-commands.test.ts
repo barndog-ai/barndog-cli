@@ -92,7 +92,7 @@ const reads: [string[], string][] = [
   ],
   [["hooks", "changes", "diff", ID], `GET /v1/hook-changes/${ID}/diff`],
   [["mcp", "list"], "GET /v1/environment/catalog"],
-  [["hooks", "list", "--available"], "GET /v1/environment/catalog"],
+  [["hooks", "list"], "GET /v1/environment/catalog"],
   [["skills", "list", "--paths"], "GET /v1/environment/catalog"],
   [["github", "status"], "GET /v1/github/status"],
   [["github", "installations"], "GET /v1/github/installations"],

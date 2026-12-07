@@ -104,7 +104,7 @@ test("list output escapes terminal control sequences and reports empty pages cle
   ).toMatch(/Page 9 is empty/);
 });
 
-test("list shows installed, then disabled, then available, and filters each", async () => {
+test("list shows installed, then disabled, filters each and points to search for the rest", async () => {
   const onMachine = (
     id: string,
     state: "installed" | "disabled" | "pending",
@@ -126,7 +126,7 @@ test("list shows installed, then disabled, then available, and filters each", as
     name: id,
   });
 
-  const items = [
+  let items = [
     onMachine("off", "disabled"),
     onMachine("on", "installed"),
     onMachine("soon", "pending"),
@@ -168,56 +168,78 @@ test("list shows installed, then disabled, then available, and filters each", as
       JSON.parse((await run([...args, "--json"])).text) as { name: string }[]
     ).map((item) => item.name);
 
-  expect(await names()).toStrictEqual(["on", "soon", "off", "alpha", "zeta"]);
+  expect(await names()).toStrictEqual(["on", "soon", "off"]);
   expect(await names("--installed")).toStrictEqual(["on", "soon"]);
   expect(await names("--disabled")).toStrictEqual(["off"]);
-  expect(await names("--available")).toStrictEqual(["alpha", "zeta"]);
-  expect(await names("--disabled", "--available")).toStrictEqual([
-    "off",
-    "alpha",
-    "zeta",
-  ]);
 
+  // JSON and filtered tables never need the catalog.
+  expect((await run(["--json"])).loaded).toBe(0);
   expect((await run(["--disabled"])).loaded).toBe(0);
 
   const table = (await run([])).text;
-  expect(table).toMatch(/alpha .*available/);
+  expect(table).not.toMatch(/alpha|zeta/);
+  // Pending changes need a sync first, so that hint wins over the search tip.
+  expect(table).toMatch(/barndog sync/);
+  expect(table).not.toMatch(/search/);
   const paged = (await run(["--limit", "2"])).text;
-  expect(paged).toMatch(/Showing 1–2 of 5/);
+  expect(paged).toMatch(/Showing 1–2 of 3/);
   expect(paged).toMatch(/barndog skills list --page 2/);
-  expect(paged).not.toMatch(/alpha/);
+  expect(paged).not.toMatch(/off/);
   expect((await run(["--page", "9"])).text).toMatch(/Page 9 is empty/);
 
-  const nothing = createProgram({
-    write: (line) => emptyLines.push(line),
-    writeError: () => {},
-    searchCatalog: async () => [],
-    inventory: async () => ({
-      harnesses: [],
-      server: null,
-      knowledge: false,
-      offline: null,
-      moving: [],
-      items: [],
-    }),
-  });
+  const all = items;
+  items = items.filter((item) => item.state !== "pending");
+  const settled = (await run([])).text;
+  expect(settled).toMatch(
+    /barndog skills search {2}to browse 2 more available/,
+  );
 
-  const emptyLines: string[] = [];
-  await nothing.parseAsync(["mcp", "list"], { from: "user" });
-  expect(emptyLines.join("\n")).toMatch(/No MCP servers yet\./);
-  expect(emptyLines.join("\n")).toMatch(/barndog mcp add/);
+  expect(settled).not.toMatch(/--paths/);
+  items = all;
 
-  const failing = async () => {
-    throw new Error("server down");
+  const empty = async (catalog: CatalogAsset[] | Error) => {
+    const lines: string[] = [];
+    await createProgram({
+      write: (line) => lines.push(line),
+      writeError: () => {},
+      searchCatalog: async () => {
+        if (catalog instanceof Error) {
+          throw catalog;
+        }
+
+        return catalog;
+      },
+      inventory: async () => ({
+        harnesses: [],
+        server: null,
+        knowledge: false,
+        offline: null,
+        moving: [],
+        items: [],
+      }),
+    }).parseAsync(["mcp", "list"], { from: "user" });
+
+    return lines.join("\n");
   };
 
-  const partial = await run([], failing);
-  expect(partial.text).toMatch(/Couldn't load available Skills: server down/);
+  const nothing = await empty([]);
+  expect(nothing).toMatch(/No MCP servers on this machine yet\./);
+  expect(nothing).toMatch(/barndog mcp add/);
+
+  const browsable = await empty([catalogRow("alpha")]);
+  expect(browsable).toMatch(/barndog mcp search {2}to browse 1 MCP server$/);
+  expect(browsable).not.toMatch(/mcp add/);
+
+  const unreachable = await empty(new Error("server down"));
+  expect(unreachable).toBe("No MCP servers on this machine yet.");
+
+  // A catalog that won't load only drops the hint.
+  const partial = await run([], async () => {
+    throw new Error("server down");
+  });
+
   expect(partial.text).toMatch(/on .*installed/);
-  await expect(run(["--available"], failing)).rejects.toThrow(/server down/);
-  // JSON can't say the list is partial, so it fails rather than drop the catalog.
-  await expect(run(["--json"], failing)).rejects.toThrow(/server down/);
-  expect((await run(["--json", "--installed"], failing)).text).toMatch(/"on"/);
+  expect(partial.text).not.toMatch(/server down|search/);
 });
 
 test("search flags parse for every asset type and invalid pages fail before loading", async () => {
