@@ -7,6 +7,7 @@ import {
   currentSetupMode,
 } from "./commands/availability.js";
 import { captureRuntime, createProgram } from "./program.js";
+import type { RuntimeContext } from "./runtime.js";
 import { renderError, renderJsonError } from "./ui/output.js";
 import { json } from "./ui/format.js";
 import { CliError, NothingToDoError, promptCancelled } from "./errors.js";
@@ -19,7 +20,14 @@ const words = process.argv.slice(2);
 const end = words.indexOf("--");
 const asJson = (end < 0 ? words : words.slice(0, end)).includes("--json");
 
-const runtime = captureRuntime();
+let runtime: RuntimeContext;
+try {
+  runtime = captureRuntime();
+} catch (error) {
+  // No command has started yet, so nothing below can run either.
+  console.error(asJson ? renderJsonError(error) : renderError(error));
+  process.exit(1);
+}
 
 try {
   await createProgram({

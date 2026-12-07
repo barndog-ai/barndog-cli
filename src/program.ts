@@ -2,6 +2,8 @@ import type { RuntimeContext } from "./runtime.js";
 import { Command, Help, Option } from "commander";
 import { homedir } from "node:os";
 import { pathsFor } from "./platform.js";
+import { CliError } from "./errors.js";
+import { errorCode } from "./shared/values.js";
 import { styleText } from "node:util";
 import {
   registerCollaboration,
@@ -378,6 +380,22 @@ function guardRequiredOptions(parent: Command, guard: Guard) {
   });
 }
 
+/** Node can't read a working directory that was deleted while the shell stayed in it. */
+function currentFolder() {
+  try {
+    return process.cwd();
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") {
+      throw new CliError(
+        "The folder you're in no longer exists.",
+        "cd into a folder that exists, then run the command again.",
+      );
+    }
+
+    throw error;
+  }
+}
+
 /** Process entry points capture ambient inputs here; downstream code receives this object. */
 export function captureRuntime(
   options: Partial<RuntimeContext> = {},
@@ -385,7 +403,7 @@ export function captureRuntime(
   // Resolved by the platform's own rules, so a test can run as another OS.
   const platform = options.platform ?? process.platform;
   const paths = pathsFor(platform);
-  const cwd = paths.resolve(options.cwd ?? process.cwd());
+  const cwd = paths.resolve(options.cwd ?? currentFolder());
 
   return {
     home: paths.resolve(cwd, options.home ?? homedir()),

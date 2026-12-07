@@ -12,6 +12,7 @@ import {
   plainFolder,
   readFolder,
   removeImported,
+  type MovedFolder,
 } from "../features/imports/folder.js";
 import {
   fetchRemote,
@@ -30,6 +31,12 @@ import {
   type AddOptions,
   updateMode,
 } from "./add-asset.js";
+
+/** Why a moved folder is still there, after its path. */
+const leftInPlace: Record<Exclude<MovedFolder, "gone">, string> = {
+  "has-other-files": "has other files, so it was left in place.",
+  "current-folder": "is your current folder, so it was left in place, empty.",
+};
 
 /** Stops two copies of a Skill from claiming the same name, saying which folders hold them. */
 /** A plain folder is read in place; everything else is fetched with Git. */
@@ -191,12 +198,15 @@ export async function addSkills(
         skill.root,
       );
 
-      const gone = await removeImported(original, skill.entries);
+      const left = await removeImported(
+        original,
+        skill.entries,
+        context.runtime,
+      );
+
       context.write(`${ok("✔")} Moved ${bold(name)} into your workspace`);
-      if (!gone) {
-        context.write(
-          dim(`  ${original} has other files, so it was left in place.`),
-        );
+      if (left !== "gone") {
+        context.write(dim(`  ${original} ${leftInPlace[left]}`));
       }
     }
   });

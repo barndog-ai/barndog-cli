@@ -18,14 +18,15 @@ const timer = setTimeout(() => {
   process.exit(0);
 }, STARTUP_KNOWLEDGE_TIMEOUT_MS);
 
-const runtime = {
-  home: process.argv[3] ?? homedir(),
-  cwd: process.cwd(),
-  env: { ...process.env },
-  platform: process.platform,
-};
-
 try {
+  // Inside the try: reading the working directory fails when it was deleted.
+  const runtime = {
+    home: process.argv[3] ?? homedir(),
+    cwd: process.cwd(),
+    env: { ...process.env },
+    platform: process.platform,
+  };
+
   const text = knowledgeIndexText(await knowledgeList(true, runtime));
 
   const harness = process.argv[2];
