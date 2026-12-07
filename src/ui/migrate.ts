@@ -15,7 +15,7 @@ const actionStyles: Record<MigrationRow["action"], (text: string) => string> = {
 /** The plan `migrate` shows before it publishes anything, or as its dry run. */
 export function renderMigrationPlan(
   rows: readonly MigrationRow[],
-  dryRun: boolean,
+  { dryRun }: { dryRun: boolean },
 ): string[] {
   return [
     `\n${heading(dryRun ? "migrate --dry-run" : "migrate")}\n`,

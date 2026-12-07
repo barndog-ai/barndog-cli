@@ -279,7 +279,7 @@ function planAsset(
 function planKnowledge(
   model: WorkspaceModel,
   existing: readonly { name: string }[],
-  canPublish: boolean,
+  { canPublishToOrg }: { canPublishToOrg: boolean },
 ): { rows: MigrationRow[]; publish: RepoKnowledge[] } {
   const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => ({
     kind: "knowledge",
@@ -294,7 +294,7 @@ function planKnowledge(
     const base = { kind: "knowledge", name: doc.content.name, origin: "org" };
     if (existing.some((d) => d.name === doc.content.name)) {
       rows.push({ ...base, action: "exists" });
-    } else if (!canPublish) {
+    } else if (!canPublishToOrg) {
       rows.push({ ...base, action: "forbidden", detail: forbidden("org") });
     } else {
       rows.push({ ...base, action: "publish" });
@@ -481,11 +481,11 @@ export async function migrate(
     }
 
     // Knowledge is organization-wide, so publishing it takes the org's rights.
-    const knowledge = planKnowledge(
-      model,
-      existingDocs,
-      cloudScopes.some((scope) => scope.type === "org" && scope.canPublish),
-    );
+    const knowledge = planKnowledge(model, existingDocs, {
+      canPublishToOrg: cloudScopes.some(
+        (scope) => scope.type === "org" && scope.canPublish,
+      ),
+    });
 
     rows.push(...knowledge.rows);
     for (const doc of knowledge.publish) {

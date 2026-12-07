@@ -206,7 +206,9 @@ With --repo or --server this machine stays as it is, so the assets are always co
         dryRun: options.dryRun,
         ...(!asJson && {
           showPlan: (rows) => {
-            for (const line of renderMigrationPlan(rows, !!options.dryRun)) {
+            for (const line of renderMigrationPlan(rows, {
+              dryRun: !!options.dryRun,
+            })) {
               context.write(line);
             }
           },
