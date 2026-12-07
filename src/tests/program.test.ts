@@ -191,6 +191,30 @@ test("CLI returns correct exit codes for help and parsing errors", () => {
   expect(invalid.stdout).not.toMatch(/Sync complete/);
 });
 
+// Windows won't delete a folder a process is in, so this can't happen there.
+test.skipIf(process.platform === "win32")(
+  "CLI explains a deleted current folder instead of crashing",
+  async () => {
+    const gone = await mkdtemp(join(tmpdir(), "barndog-gone-"));
+    const result = spawnSync(
+      "/bin/sh",
+      [
+        "-c",
+        'cd "$1" && rmdir "$1" && exec "$2" "$3" --version',
+        "sh",
+        gone,
+        process.execPath,
+        built("cli.js"),
+      ],
+      { encoding: "utf8", timeout: 5000 },
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/folder you're in no longer exists/);
+    expect(result.stderr).not.toMatch(/uv_cwd/);
+  },
+);
+
 test("init forwards an explicit server through the confirmed setup workflow", async () => {
   const calls: unknown[] = [];
   const program = createProgram({

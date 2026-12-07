@@ -2385,6 +2385,25 @@ test("a plain folder can be copied or moved into the workspace", async (t) => {
   await addSkills(join(root, "plain/left"), { move: true }, quiet(home));
   expect(await readdir(join(root, "plain/left"))).toStrictEqual([".DS_Store"]);
 
+  // Deleting the folder the shell is in would break every later command there.
+  await write(root, "plain/here/SKILL.md", skill("here"));
+  await write(root, "plain/here/refs/note.md", "note");
+  const here = join(root, "plain/here");
+  const lines: string[] = [];
+  await addSkills(
+    here,
+    { move: true },
+    {
+      ...quiet(home),
+      runtime: testRuntime(home, { cwd: here }),
+      write: (line) => lines.push(line),
+    },
+  );
+
+  expect(await readdir(here)).toStrictEqual([]);
+  expect(await installed("here")).toMatch(/name: here/);
+  expect(lines.join("\n")).toMatch(/is your current folder, so it was left/);
+
   await write(root, "plain/stays/SKILL.md", skill("stays"));
   await addSkills(join(root, "plain/stays"), { copy: true }, quiet(home));
   const entries = await readdir(join(root, "plain/stays"));

@@ -1,10 +1,11 @@
-import { localPath } from "../../platform.js";
+import { localPath, pathsFor } from "../../platform.js";
 import type { RuntimeContext } from "../../runtime.js";
 import { existsSync } from "node:fs";
-import { rm, rmdir, stat } from "node:fs/promises";
+import { readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { dirname, join, parse } from "node:path";
 
 import { CliError } from "../../errors.js";
+import { isInside } from "../../shared/files.js";
 import { folderSnapshot, isBlob } from "../workspace/snapshot.js";
 import type { RemoteRepo } from "./remote.js";
 
@@ -98,14 +99,20 @@ export async function readFolder(
   return { url: path, ref: null, commit: "", path: "", snapshot, blobs };
 }
 
+/** What became of a moved folder once its imported files were deleted. */
+export type MovedFolder = "gone" | "has-other-files" | "current-folder";
+
 /**
  * Deletes only the files that were imported, so anything else in the folder survives.
- * Returns whether the folder itself is gone.
+ * A folder holding the current directory is kept even when empty: deleting it
+ * would leave the shell in a folder that no longer exists, where every later
+ * command fails.
  */
 export async function removeImported(
   root: string,
   entries: readonly { path: string }[],
-) {
+  runtime: RuntimeContext,
+): Promise<MovedFolder> {
   const folders = new Set<string>([root]);
   for (const entry of entries) {
     const file = join(root, entry.path);
@@ -115,10 +122,27 @@ export async function removeImported(
     }
   }
 
+  // Compared as real paths, so a folder named through a link still counts.
+  const paths = pathsFor(runtime.platform);
+  const real = (path: string) => realpath(path).catch(() => path);
+  const cwd = await real(runtime.cwd);
+  const holdsCwd = async (folder: string) =>
+    isInside(await real(folder), cwd, paths);
+
   const deepestFirst = [...folders].sort((a, b) => b.length - a.length);
   for (const folder of deepestFirst) {
-    await rmdir(folder).catch(() => {});
+    if (!(await holdsCwd(folder))) {
+      await rmdir(folder).catch(() => {});
+    }
   }
 
-  return !existsSync(root);
+  if (!existsSync(root)) {
+    return "gone";
+  }
+
+  const left = await readdir(root);
+
+  return !left.length && (await holdsCwd(root))
+    ? "current-folder"
+    : "has-other-files";
 }
