@@ -182,6 +182,52 @@ test("CLI help is noninteractive; explicit onboarding refuses piped input withou
   }
 });
 
+test("setup in a terminal names CI when CI is what turned questions off", async (t) => {
+  const home = await setup(t);
+  for (const stream of [process.stdin, process.stdout]) {
+    const original = Object.getOwnPropertyDescriptor(stream, "isTTY");
+    Object.defineProperty(stream, "isTTY", { value: true, configurable: true });
+    t.onTestFinished(() => {
+      if (original) {
+        Object.defineProperty(stream, "isTTY", original);
+      } else {
+        delete (stream as { isTTY?: boolean }).isTTY;
+      }
+    });
+  }
+
+  const withoutCI = { ...process.env };
+  delete withoutCI.CI;
+
+  await expect(
+    runSetup({
+      runtime: testRuntime(home, { env: { ...withoutCI, CI: "1" } }),
+      interactive: false,
+    }),
+  ).rejects.toThrow(/CI environment variable/);
+
+  await expect(
+    runSetup({
+      runtime: testRuntime(home, { env: withoutCI }),
+      interactive: false,
+    }),
+  ).rejects.toThrow(/interactive terminal/);
+});
+
+test("setup without a terminal keeps the terminal message even when CI is set", async (t) => {
+  const home = await setup(t);
+  const executable = built("cli.js");
+  const result = spawnSync(process.execPath, [executable, "init"], {
+    encoding: "utf8",
+    timeout: 5000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, CI: "1" },
+  });
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/interactive terminal/);
+  expect(result.stderr).not.toMatch(/CI environment variable/);
+});
+
 test("bare invocation reports existing configuration without prompting or rewriting it", async (t) => {
   const home = await setup(t);
   await saveSettings({ harnesses: ["codex"] }, home);

@@ -235,6 +235,21 @@ async function planLocalFolder(options: {
   };
 }
 
+/** Why setup can't ask its questions: with a terminal present, CI is what turned them off. */
+function noTerminalError(runtime: RuntimeContext) {
+  if (runtime.env.CI && interactiveTerminal()) {
+    return new CliError(
+      "Setup needs to ask you questions, and the CI environment variable turns questions off.",
+      "Unset CI, then run barndog init again.",
+    );
+  }
+
+  return new CliError(
+    "Setup needs an interactive terminal. Run it in your terminal, not from a script or pipe.",
+    "barndog init",
+  );
+}
+
 export async function runSetup(options: {
   restart?: boolean;
   server?: string;
@@ -289,10 +304,7 @@ export async function runSetup(options: {
   const interactive = options.interactive ?? interactiveTerminal();
 
   if (!interactive) {
-    throw new CliError(
-      "Setup needs an interactive terminal. Run it in your terminal, not from a script or pipe.",
-      "barndog init",
-    );
+    throw noTerminalError(runtime);
   }
 
   if (previous) {
