@@ -154,7 +154,7 @@ async function readDecisions(file: string, runtime: RuntimeContext) {
   const result = decisionsSchema.safeParse(value);
   if (!result.success) {
     throw new CliError(
-      `${file} isn't a decisions file: ${friendlyMessage(result.error)}.`,
+      `${file} isn't a decisions file: ${friendlyMessage(result.error)}`,
       DECISIONS_FORMAT,
       { cause: result.error },
     );

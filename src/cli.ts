@@ -14,11 +14,14 @@ import { CliError, NothingToDoError, promptCancelled } from "./errors.js";
 import { updateCheck } from "./features/update-check/index.js";
 import { renderUpdateNotice } from "./ui/update.js";
 import { cliVersion } from "./version.js";
+import { configureValidationMessages } from "./shared/validation-messages.js";
 
 // Parsing errors happen before any action runs, so read the flag directly.
 const words = process.argv.slice(2);
 const end = words.indexOf("--");
 const asJson = (end < 0 ? words : words.slice(0, end)).includes("--json");
+
+configureValidationMessages();
 
 let runtime: RuntimeContext;
 try {

@@ -318,9 +318,16 @@ export function friendlyMessage(error: unknown): string {
             ? "That isn't a valid ID. IDs look like 123e4567-e89b-42d3-a456-426614174000."
             : issue.message;
 
-        return issue.path.length ? `${issue.path.join(".")}: ${text}` : text;
+        const line = issue.path.length
+          ? `${issue.path.join(".")}: ${text}`
+          : text;
+
+        // Each issue reads as a sentence, whether or not its message ends one.
+        return [".", "!", "?"].some((end) => line.endsWith(end))
+          ? line
+          : `${line}.`;
       })
-      .join("; ");
+      .join(" ");
   }
 
   const packaged = packageError(error);
