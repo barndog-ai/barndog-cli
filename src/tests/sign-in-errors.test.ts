@@ -210,7 +210,7 @@ async function signedInOutput(t: TestContext, settings: Settings | undefined) {
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
 
 test("after signing in, a Git machine is pointed at migrate rather than init", async (t) => {
-  const { origin, next } = await signedInOutput(t, {
+  const { next } = await signedInOutput(t, {
     harnesses: [],
     gitWorkspace: {
       workspaceId: WORKSPACE_ID,
@@ -219,7 +219,7 @@ test("after signing in, a Git machine is pointed at migrate rather than init", a
     },
   });
 
-  expect(next).toBe(`Next: barndog migrate --to ${origin} --dry-run`);
+  expect(next).toBe("Next: barndog migrate --dry-run");
 });
 
 test("after signing in, a local-folder machine is pointed at local move", async (t) => {

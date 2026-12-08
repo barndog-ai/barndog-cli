@@ -54,7 +54,8 @@ async function nextStep(server: string, runtime: RuntimeContext) {
   }
 
   if (settings?.gitWorkspace) {
-    return `barndog migrate --to ${server} --dry-run`;
+    // Signing in made it the server `migrate` defaults to.
+    return "barndog migrate --dry-run";
   }
 
   if (settings?.localWorkspace) {
