@@ -431,7 +431,7 @@ async function migrationServer(
   const signedIn = await configuredServer(runtime);
   if (!signedIn) {
     throw new CliError(
-      "Sign in to the server to migrate to, or name it with --to.",
+      "There's no server to migrate to: you aren't signed in, and --to doesn't name one.",
       "barndog login --server <url>",
     );
   }
@@ -441,12 +441,12 @@ async function migrationServer(
 
 /**
  * `migrate [--to <server>]`: publishes every asset and knowledge document of
- * the Git workspace to Cloud (by default the server signed in to), then switches this machine's settings to the server,
- * translating the selection to Cloud IDs. Publishes nothing while any asset is
- * invalid, lacks its scope in Cloud or is in a scope the developer can't
- * publish to. Publications aren't atomic: if one fails, re-running continues,
- * since published ones then show as `exists` and retry keys stop duplicates.
- * Takes the sync lock.
+ * the Git workspace to Cloud (by default the server signed in to), then
+ * switches this machine's settings to the server, translating the selection to
+ * Cloud IDs. Publishes nothing while any asset is invalid, lacks its scope in
+ * Cloud or is in a scope the developer can't publish to. Publications aren't
+ * atomic: if one fails, re-running continues, since published ones then show
+ * as `exists` and retry keys stop duplicates. Takes the sync lock.
  */
 export async function migrate(
   options: MigrateOptions,

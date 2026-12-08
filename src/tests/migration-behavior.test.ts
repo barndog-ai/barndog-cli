@@ -415,7 +415,8 @@ test("without --to or a sign-in, migration says to sign in and changes nothing",
 
   expect(error).toBeInstanceOf(CliError);
   expect(error).toMatchObject({
-    message: "Sign in to the server to migrate to, or name it with --to.",
+    message:
+      "There's no server to migrate to: you aren't signed in, and --to doesn't name one.",
     hint: "barndog login --server <url>",
   });
 
