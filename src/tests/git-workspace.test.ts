@@ -1335,8 +1335,7 @@ test("review commands point to the Git host and cloud-only commands explain why"
 
   await expect(developers(undefined, testRuntime(member))).rejects.toSatisfy(
     (error: CliError) =>
-      /Cloud Workspace/.test(error.message) &&
-      error.hint === "barndog migrate --to <server>",
+      /Cloud Workspace/.test(error.message) && error.hint === "barndog migrate",
   );
 });
 

@@ -231,7 +231,11 @@ const dryRunMigration: MigrationReport = {
   ],
 };
 
-async function runMigrate(report: MigrationReport, args: string[]) {
+async function runMigrate(
+  report: MigrationReport,
+  args: string[],
+  to: string[] = ["--to", report.server],
+) {
   // Shows the plan before returning, as the real migrate does.
   const migrate = vi.fn((options: MigrateOptions) => {
     options.showPlan?.(report.rows);
@@ -241,7 +245,7 @@ async function runMigrate(report: MigrationReport, args: string[]) {
 
   const write = vi.fn();
   await createProgram({ migrate, write }).parseAsync(
-    ["migrate", "--to", report.server, ...args],
+    ["migrate", ...to, ...args],
     { from: "user" },
   );
 
@@ -287,6 +291,18 @@ test("migrate --dry-run shows problems and changes nothing", async () => {
     "",
     "Nothing was changed.",
   ]);
+});
+
+test("migrate without --to leaves the server for migrate to find", async () => {
+  const { migrate, output } = await runMigrate(migration, [], []);
+
+  expect(migrate).toHaveBeenCalledWith({
+    server: undefined,
+    dryRun: undefined,
+    showPlan: expect.any(Function),
+  });
+
+  expect(output.at(-1)).toContain("This machine now uses https://example.test");
 });
 
 test("migrate --json prints the report", async () => {

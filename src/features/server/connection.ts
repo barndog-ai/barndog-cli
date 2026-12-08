@@ -25,9 +25,7 @@ export async function connection(
   ) {
     throw new CliError(
       `This needs a BarnDog Cloud Workspace. This machine keeps its assets in ${settings.gitWorkspace ? "a Git repo" : "a local folder"}.`,
-      settings.gitWorkspace
-        ? "barndog migrate --to <server>"
-        : "barndog init --server <url>",
+      settings.gitWorkspace ? "barndog migrate" : "barndog init --server <url>",
     );
   }
 

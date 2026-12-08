@@ -195,9 +195,12 @@ With --repo or --server this machine stays as it is, so the assets are always co
     .description(
       "Move a Git repo or local workspace to a BarnDog Cloud Workspace",
     )
-    .requiredOption("--to <server>", "Cloud or self-hosted server URL")
+    .option(
+      "--to <server>",
+      "Cloud or self-hosted server URL. Defaults to the server you're signed in to",
+    )
     .option("--dry-run", "Show what would move without changing anything")
-    .action(async (options: { to: string; dryRun?: boolean }) => {
+    .action(async (options: { to?: string; dryRun?: boolean }) => {
       const { json: asJson, interactive } = context.mode;
       // The plan is shown before anything is published, so blocked rows are
       // seen in full before the error that lists them.
@@ -215,7 +218,7 @@ With --repo or --server this machine stays as it is, so the assets are always co
         }),
         ...(!asJson &&
           interactive && {
-            confirm: (rows) => confirmMigration(rows, options.to),
+            confirm: confirmMigration,
           }),
       });
 

@@ -18,7 +18,7 @@ const server = "https://example.test";
 async function runInTerminal(rows: MigrationRow[], args: string[] = []) {
   const migrate = vi.fn(async (options: MigrateOptions) => {
     options.showPlan?.(rows);
-    const agreed = !options.confirm || (await options.confirm(rows));
+    const agreed = !options.confirm || (await options.confirm(rows, server));
 
     return {
       server,

@@ -14,6 +14,7 @@ import {
   type Settings,
 } from "../config/settings.js";
 import { CliError } from "../errors.js";
+import { updateCredentials } from "../features/auth/credentials.js";
 import type { RepoSource } from "../features/workspace/repo-source.js";
 import type {
   WorkspaceModel,
@@ -380,6 +381,63 @@ test("migration without renames leaves no localNames behind", async (t) => {
   expect((await readSettings(server.home))!.localNames).toBeUndefined();
 });
 
+test("without --to, migration goes to the server signed in to", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+
+  const result = await migrate({}, testRuntime(server.home));
+
+  expect(result).toMatchObject({
+    server: "http://127.0.0.1:9",
+    migrated: true,
+  });
+
+  expect((await readSettings(server.home))!.connection?.server).toBe(
+    "http://127.0.0.1:9",
+  );
+});
+
+test("without --to or a sign-in, migration says to sign in and changes nothing", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  await updateCredentials(testRuntime(server.home), (credentials) => {
+    credentials.servers = {};
+    delete credentials.selectedServer;
+  });
+
+  const error: unknown = await migrate({}, testRuntime(server.home)).catch(
+    (caught: unknown) => caught,
+  );
+
+  expect(error).toBeInstanceOf(CliError);
+  expect(error).toMatchObject({
+    message: "Sign in to the server to migrate to, or name it with --to.",
+    hint: "barndog login --server <url>",
+  });
+
+  expect(server.requests).toEqual([]);
+  expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
+});
+
+test("a blocked migration run without --to suggests a dry run without it", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  model.invalidKnowledge = [
+    { path: "org/knowledge/broken.md", reason: "It has no name" },
+  ];
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+
+  await expect(migrate({}, testRuntime(server.home))).rejects.toMatchObject({
+    hint: "barndog migrate --dry-run",
+  });
+});
+
 test("a broken knowledge document blocks the migration like a broken asset, and nothing is published", async (t) => {
   const server = await cloud(t);
   const model = fixture();
@@ -551,7 +609,7 @@ test("declining the confirmation publishes nothing and keeps the machine on Git"
     testRuntime(server.home),
   );
 
-  expect(confirm).toHaveBeenCalledWith(result.rows);
+  expect(confirm).toHaveBeenCalledWith(result.rows, "http://127.0.0.1:9");
   expect(result).toMatchObject({ dryRun: false, migrated: false });
   expect(
     server.requests.filter((request) => request.startsWith("POST")),

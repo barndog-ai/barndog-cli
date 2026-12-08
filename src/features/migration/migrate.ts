@@ -36,7 +36,7 @@ import {
 } from "../environment/kept-values.js";
 import { locked } from "../environment/transaction.js";
 import { openRepoSource } from "../workspace/workspace-source.js";
-import { connectionContext } from "../auth/session.js";
+import { configuredServer, connectionContext } from "../auth/session.js";
 import type {
   RepoAsset,
   RepoKnowledge,
@@ -372,11 +372,12 @@ function keepLocalChoices(
  * published, and `confirm` is asked only when nothing blocks it.
  */
 export type MigrateOptions = {
-  server: string;
+  /** Defaults to the server this machine last signed in to. */
+  server?: string;
   dryRun?: boolean;
   showPlan?: (rows: readonly MigrationRow[]) => void;
   /** False publishes nothing and leaves this machine on Git. */
-  confirm?: (rows: readonly MigrationRow[]) => Promise<boolean>;
+  confirm?: (rows: readonly MigrationRow[], server: string) => Promise<boolean>;
 };
 
 /**
@@ -418,9 +419,29 @@ async function gitSource(runtime: RuntimeContext) {
   return { settings, source };
 }
 
+/** The server named with `--to`, else the one this machine last signed in to. */
+async function migrationServer(
+  server: string | undefined,
+  runtime: RuntimeContext,
+) {
+  if (server) {
+    return normalizeServer(server);
+  }
+
+  const signedIn = await configuredServer(runtime);
+  if (!signedIn) {
+    throw new CliError(
+      "Sign in to the server to migrate to, or name it with --to.",
+      "barndog login --server <url>",
+    );
+  }
+
+  return signedIn;
+}
+
 /**
- * `migrate --to <server>`: publishes every asset and knowledge document of the
- * Git workspace to Cloud, then switches this machine's settings to the server,
+ * `migrate [--to <server>]`: publishes every asset and knowledge document of
+ * the Git workspace to Cloud (by default the server signed in to), then switches this machine's settings to the server,
  * translating the selection to Cloud IDs. Publishes nothing while any asset is
  * invalid, lacks its scope in Cloud or is in a scope the developer can't
  * publish to. Publications aren't atomic: if one fails, re-running continues,
@@ -438,7 +459,7 @@ export async function migrate(
     const overlay = localOverlay(settings, runtime);
     const kept = overlay ? await overlay.model() : undefined;
     const model = await source.model();
-    const server = normalizeServer(options.server);
+    const server = await migrationServer(options.server, runtime);
     const conn = await connectionContext(server, runtime);
     const cloudScopes = await scopes(conn, runtime);
 
@@ -501,11 +522,14 @@ export async function migrate(
     if (blocked.length) {
       throw new CliError(
         `Nothing was published. Fix these first:\n${blocked.map((row) => `  ${row.origin}/${row.name}: ${row.detail}`).join("\n")}`,
-        `barndog migrate --to ${server} --dry-run`,
+        // Re-run as it was run: without --to, it still finds the same server.
+        options.server
+          ? `barndog migrate --to ${server} --dry-run`
+          : "barndog migrate --dry-run",
       );
     }
 
-    if (options.confirm && !(await options.confirm(rows))) {
+    if (options.confirm && !(await options.confirm(rows, server))) {
       return { server, dryRun: false, rows, migrated: false };
     }
 
