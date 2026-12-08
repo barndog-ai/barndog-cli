@@ -370,7 +370,7 @@ function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
 /** A failure as people read it: what happened, how to fix it, and the command that does. */
 type ErrorDescription = { message: string; fix?: string; command?: string };
 
-function describeError(error: unknown): ErrorDescription {
+export function describeError(error: unknown): ErrorDescription {
   if (error instanceof LoginRequiredError) {
     return { message: error.message, fix: error.fix };
   }

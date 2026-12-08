@@ -10,6 +10,7 @@ export const JSON_MEDIA_TYPE = "application/json";
 
 /** HTTP response status codes registered by IANA (RFC 9110). */
 export const HTTP_STATUS = {
+  ok: 200,
   badRequest: 400,
   unauthorized: 401,
   forbidden: 403,
@@ -17,6 +18,8 @@ export const HTTP_STATUS = {
   methodNotAllowed: 405,
   conflict: 409,
   payloadTooLarge: 413,
+  unsupportedMediaType: 415,
+  unprocessableContent: 422,
   internalServerError: 500,
 };
 
