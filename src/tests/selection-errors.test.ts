@@ -393,11 +393,7 @@ const FORMAT_FIX =
 
 for (const [damage, text, message] of [
   ["isn't JSON", "{", "decisions.json isn't valid JSON."],
-  [
-    "isn't a list",
-    "{}",
-    "decisions.json isn't a decisions file: Invalid input: expected array, received object.",
-  ],
+  ["isn't a list", "{}", "decisions.json isn't a decisions file: Use a list."],
 ] as const) {
   test(`a decisions file that ${damage} is named in the error, with the expected format`, async (t) => {
     const { server, runtime } = await overridden(t);

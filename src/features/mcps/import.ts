@@ -14,7 +14,7 @@ import { parse as parseToml } from "smol-toml";
 import { stringify } from "yaml";
 
 import { readSettings, SetupRequiredError } from "../../config/settings.js";
-import { CliError } from "../../errors.js";
+import { CliError, friendlyMessage } from "../../errors.js";
 import {
   adapters,
   harnesses,
@@ -388,7 +388,7 @@ export function convertServer(
   const parsed = mcpDefinitionSchema.safeParse(candidate);
   if (!parsed.success) {
     throw new CliError(
-      `${name} can't be added: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "server"}: ${issue.message}`).join("; ")}`,
+      `${name} can't be added: ${friendlyMessage(parsed.error)}`,
     );
   }
 

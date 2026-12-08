@@ -3,6 +3,11 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { afterAll } from "vitest";
+import { configureValidationMessages } from "../shared/validation-messages.js";
+
+// The built CLI applies plain-language validation messages at startup;
+// in-process tests see the same ones.
+configureValidationMessages();
 
 // Tests compare plain text, so output must not depend on the terminal running
 // them: some terminals set FORCE_COLOR, which would otherwise color everything

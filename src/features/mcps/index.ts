@@ -78,7 +78,7 @@ async function readDefinition(input: McpWriteInput, runtime: RuntimeContext) {
 
   if (!result.success) {
     throw new CliError(
-      `${file} isn't an MCP definition: ${friendlyMessage(result.error)}.`,
+      `${file} isn't an MCP definition: ${friendlyMessage(result.error)}`,
       "Check the fields against the MCP definition format at barndog.dev/docs",
       { cause: result.error },
     );

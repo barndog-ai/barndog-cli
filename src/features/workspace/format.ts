@@ -136,7 +136,7 @@ export function parseConfig(text: string): WorkspaceConfig {
   const parsed = configSchema.safeParse(value);
   if (!parsed.success) {
     throw new CliError(
-      `${CONFIG_FILE} is invalid: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "file"}: ${issue.message}`).join("; ")}`,
+      `${CONFIG_FILE} is invalid: ${friendlyMessage(parsed.error)}`,
     );
   }
 
