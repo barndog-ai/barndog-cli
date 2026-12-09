@@ -48,6 +48,10 @@ After a command in a terminal, the CLI says when npm has a newer version (`src/f
 
 Publishing has no npm token. The `barndog` package trusts `release.yml` in `barndog-ai/barndog-cli`, running in the `npm` GitHub environment (npmjs.com → `barndog` → Settings → Trusted publishing); renaming the workflow file or environment breaks publishing until that setting is updated.
 
+## Pull request screenshots
+
+When a pull request changes something visible, such as terminal output, publish screenshots as a gallery with [barndog-ai/pr-gallery](https://github.com/barndog-ai/pr-gallery) (attach it to the session with `add_repo` and follow its `AGENTS.md`). The description shows at most one cover screenshot that links to the gallery, plus the gallery link. Galleries are deleted when the pull request merges (`.github/workflows/pr-gallery-cleanup.yml`).
+
 ## Code style
 
 - Values defined by an outside format or protocol (Git modes, harness event names, HTTP headers, size limits) get a named constant with a comment saying where they come from.

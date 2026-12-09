@@ -1,0 +1,51 @@
+name: PR gallery cleanup
+
+# Deletes a merged PR's screenshot gallery from the pr-screenshots Vercel Blob
+# store. Galleries are published with barndog-ai/pr-gallery.
+#
+# pull_request_target so the secret is available for PRs from forks too. The job
+# never checks out or runs PR code; it only uses the PR number.
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete gallery
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.PR_GALLERY_BLOB_TOKEN }}
+          PREFIX: ${{ github.event.repository.name }}/pr-${{ github.event.pull_request.number }}-
+        run: |
+          if [ -z "$BLOB_READ_WRITE_TOKEN" ]; then
+            echo "::warning::PR_GALLERY_BLOB_TOKEN is not set; skipping gallery cleanup."
+            exit 0
+          fi
+
+          api=https://blob.vercel-storage.com
+          auth=(-H "authorization: Bearer $BLOB_READ_WRITE_TOKEN" -H "x-api-version: 11")
+          urls='[]'
+          cursor=''
+
+          while :; do
+            page=$(curl -fsS "${auth[@]}" -G "$api/" --data-urlencode "prefix=$PREFIX" --data-urlencode "limit=1000" ${cursor:+--data-urlencode "cursor=$cursor"})
+            urls=$(jq -c --argjson acc "$urls" '$acc + [.blobs[].url]' <<<"$page")
+            cursor=$(jq -r 'if .hasMore then .cursor else "" end' <<<"$page")
+            [ -n "$cursor" ] || break
+          done
+
+          count=$(jq length <<<"$urls")
+
+          if [ "$count" -eq 0 ]; then
+            echo "No gallery for $PREFIX"
+            exit 0
+          fi
+
+          curl -fsS "${auth[@]}" -H "content-type: application/json" -X POST "$api/delete" \
+            -d "$(jq -c '{urls: .}' <<<"$urls")" >/dev/null
+          echo "Deleted $count file(s) under $PREFIX"
