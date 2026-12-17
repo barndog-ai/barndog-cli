@@ -79,6 +79,18 @@ export function registerSets(program: Command, context: CommandContext) {
   const label = (scope: { type: string; slug?: string; id: string }) =>
     originLabel(scope);
 
+  // A disabled set says so even when empty: that is the choice you can change.
+  const isEmpty = (subscription: SetsList["subscriptions"][number]) =>
+    subscription.enabled && subscription.assetCount === 0;
+
+  const state = (subscription: SetsList["subscriptions"][number]) => {
+    if (!subscription.enabled) {
+      return off("disabled");
+    }
+
+    return isEmpty(subscription) ? dim("empty") : ok("enabled");
+  };
+
   assetListOptions(
     sets
       .command("list")
@@ -111,12 +123,26 @@ export function registerSets(program: Command, context: CommandContext) {
               ),
               scope?.name ?? dim("unavailable"),
               subscription.mode,
-              subscription.enabled ? ok("enabled") : off("disabled"),
+              state(subscription),
             ]),
             { header: ["Scope", "Name", "Mode", "State"] },
           ).join("\n")
         : dim("  None yet."),
     );
+
+    const empty = subscribed.filter(({ subscription }) =>
+      isEmpty(subscription),
+    );
+
+    if (empty.length) {
+      context.write(
+        dim(
+          empty.every(({ scope }) => scope && label(scope) === LOCAL_ORIGIN)
+            ? "  empty: nothing to install now. Assets you add to local install automatically."
+            : "  empty: nothing in the set to install right now.",
+        ),
+      );
+    }
 
     const terms = words(options.search?.toLowerCase() ?? "");
 

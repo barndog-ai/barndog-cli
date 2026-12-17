@@ -134,6 +134,7 @@ const subscribedTo = (ids: string[]): SetsList => ({
     scope: { type: "repo", id },
     mode: "all",
     enabled: true,
+    assetCount: 1,
   })),
   diagnostics: [],
 });
