@@ -3,7 +3,10 @@ import { Option, type Command } from "commander";
 import { type CommandContext } from "./context.js";
 import { assetListOptions, type ListOptions } from "../ui/asset-list.js";
 import { runSetInstall } from "../ui/scope-install.js";
-import { type SetsList } from "../features/environment/operations.js";
+import {
+  type ListedSubscription,
+  type SetsList,
+} from "../features/environment/operations.js";
 import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
 import { runSelection } from "../ui/selection.js";
 import { pickOne } from "../ui/pick.js";
@@ -27,14 +30,12 @@ const setDescriptions = {
   disable: "Pause a subscription without removing it",
 };
 
-type Subscription = SetsList["subscriptions"][number];
-
 /** What the picker offers when a `sets` command is run without a scope. */
 const setPickers: Record<
   keyof typeof setDescriptions,
   {
     message: string;
-    offers: (subscription: Subscription | undefined) => boolean;
+    offers: (subscription: ListedSubscription | undefined) => boolean;
     empty: string;
   }
 > = {
@@ -79,11 +80,11 @@ export function registerSets(program: Command, context: CommandContext) {
   const label = (scope: { type: string; slug?: string; id: string }) =>
     originLabel(scope);
 
-  // A disabled set says so even when empty: that is the choice you can change.
-  const isEmpty = (subscription: SetsList["subscriptions"][number]) =>
+  const isEmpty = (subscription: ListedSubscription) =>
     subscription.enabled && subscription.assetCount === 0;
 
-  const state = (subscription: SetsList["subscriptions"][number]) => {
+  // A disabled set says so even when empty: that is the choice you can change.
+  const state = (subscription: ListedSubscription) => {
     if (!subscription.enabled) {
       return off("disabled");
     }
@@ -210,7 +211,7 @@ export function registerSets(program: Command, context: CommandContext) {
     message: string,
     filter: (
       scope: SetsList["available"][number],
-      subscription: SetsList["subscriptions"][number] | undefined,
+      subscription: ListedSubscription | undefined,
     ) => boolean,
     empty: string,
   ) => {

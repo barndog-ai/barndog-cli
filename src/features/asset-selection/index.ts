@@ -15,6 +15,7 @@ import type {
   Scope,
   SelectionMode,
   SelectionState,
+  Subscription,
 } from "../../config/selection.js";
 import { defined } from "../../shared/lookup.js";
 import { UUID_V4 } from "../../shared/patterns.js";
@@ -209,6 +210,34 @@ export function resolveAssets(
     }));
 
   return { assets: effective, diagnostics };
+}
+
+/**
+ * How many of its set's assets a subscription takes in its mode, before any
+ * exclusions; `null` when the catalog has no such set. Zero is an empty set.
+ */
+export function subscribedAssetCount(
+  catalog: AssetCatalog,
+  subscription: Subscription,
+): number | null {
+  const { distributions, state } = prepare(catalog, {
+    subscriptions: [subscription],
+    individualAssetIds: [],
+    excludedAssetIds: [],
+    disabledAssetIds: [],
+  });
+
+  const [subscribed] = state.subscriptions;
+  const distribution =
+    subscribed && distributions.get(scopeKey(subscribed.scope));
+
+  if (!distribution) {
+    return null;
+  }
+
+  return distribution.assets.filter((entry) =>
+    matches(subscription.mode, entry.mode),
+  ).length;
 }
 
 /** Apply an explicit user action atomically; unresolved overrides never partially apply. */

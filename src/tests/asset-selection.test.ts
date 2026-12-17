@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   applySelectionAction,
   resolveAssets,
+  subscribedAssetCount,
   type AssetCatalog,
   type AssetReference,
   type OverrideResolution,
@@ -718,6 +719,20 @@ test("invalid explicit operations fail without modifying input", () => {
 
   expect(input).toStrictEqual(state({ excludedAssetIds: [a] }));
 });
+
+for (const [scope, mode, count] of [
+  [org, "all", 2],
+  [org, "recommended", 1],
+  [platform, "recommended", 0],
+  [{ type: "org", id: uuid(100).toUpperCase() }, "optional", 1],
+  [{ type: "team", id: uuid(199) }, "all", null],
+] as const) {
+  test(`a ${mode} subscription to ${scope.type}/${scope.id} takes ${count ?? "nothing, as an unknown set,"} of its assets`, () => {
+    expect(subscribedAssetCount(catalog(), subscription(scope, mode))).toBe(
+      count,
+    );
+  });
+}
 
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") {

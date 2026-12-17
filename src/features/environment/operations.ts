@@ -11,6 +11,7 @@ import {
   applySelectionAction,
   resolveAssets,
   ScopeNotSelectedError,
+  subscribedAssetCount,
 } from "../asset-selection/index.js";
 import type {
   AssetCatalog,
@@ -114,7 +115,7 @@ export type SelectionOutcome = Applied | DecisionRequired;
  * A subscription with how many assets its set offers in its mode; `null` when
  * the set can't be seen. Zero is an empty set: subscribing installs nothing now.
  */
-type ListedSubscription = Subscription & { assetCount: number | null };
+export type ListedSubscription = Subscription & { assetCount: number | null };
 
 /**
  * `sets list`: the scopes the developer can subscribe to (personal scopes
@@ -535,26 +536,10 @@ export function listSets(runtime: RuntimeContext): Promise<SetsList> {
     available: (await scopes()).filter((s) => s.type !== "dev"),
     subscriptions: current.subscriptions.map((subscription) => ({
       ...subscription,
-      assetCount: offeredCount(catalog, subscription),
+      assetCount: subscribedAssetCount(catalog, subscription),
     })),
     diagnostics: resolveAssets(catalog, current).diagnostics,
   }));
-}
-
-/** How many of a set's assets its subscription mode takes, or `null` when the set is gone. */
-function offeredCount(catalog: AssetCatalog, subscription: Subscription) {
-  const distribution = catalog.distributions.find(
-    (d) =>
-      d.scope.type === subscription.scope.type &&
-      d.scope.id === subscription.scope.id,
-  );
-
-  return distribution
-    ? distribution.assets.filter(
-        (entry) =>
-          subscription.mode === "all" || subscription.mode === entry.mode,
-      ).length
-    : null;
 }
 
 /** Removal also accepts the UUID of a scope you can no longer see, such as `team/<uuid>`. */
