@@ -18,6 +18,30 @@ const kindLabel: Record<SetupSource["scope"]["type"], string> = {
   dev: "personal",
 };
 
+/**
+ * The ways to take a source. An empty source has nothing to pick one by one,
+ * and its counts would all be zero, so it offers what follows publication.
+ */
+function modeChoices(
+  source: SetupSource,
+): { name: string; value: SetupMode }[] {
+  if (!source.assets.length) {
+    return [
+      { name: "All assets, as they're published", value: "all" },
+      { name: "Recommended only, as they're marked", value: "recommended" },
+    ];
+  }
+
+  return [
+    { name: `All assets (${source.assets.length})`, value: "all" },
+    {
+      name: `Recommended only (${source.recommendedIds.length})`,
+      value: "recommended",
+    },
+    { name: "Custom — choose assets", value: "custom" },
+  ];
+}
+
 /** Aligned name, type and asset-count columns for the source checklist. */
 function sourceLabels(
   sources: SetupSource[],
@@ -148,18 +172,33 @@ export function environmentChooser(
     const selections: SourceSelection[] = [];
     for (const source of chosen) {
       write("");
+      const empty = !source.assets.length;
+
+      // Personal assets are picked one by one, so an empty personal source has
+      // nothing to choose and nothing that would follow later additions.
+      if (empty && source.scope.type === "dev") {
+        write(
+          `${dim("You have no personal assets yet. Install ones you add later by name, such as")} ${bold("barndog skills install <name>")}`,
+        );
+
+        continue;
+      }
+
+      // Organization, team and repository subscriptions follow later additions,
+      // so for an empty source the choice still decides what installs then.
+      if (empty) {
+        write(
+          dim(
+            `${titled(source)} has no published assets yet. What you choose now applies to assets as they're published there.`,
+          ),
+        );
+      }
+
       const mode = await select<SetupMode>({
         loop: false,
         message: `What to include from ${titled(source)}?`,
-        default: source.mode,
-        choices: [
-          { name: `All assets (${source.assets.length})`, value: "all" },
-          {
-            name: `Recommended only (${source.recommendedIds.length})`,
-            value: "recommended",
-          },
-          { name: "Custom — choose assets", value: "custom" },
-        ],
+        default: empty && source.mode === "custom" ? "all" : source.mode,
+        choices: modeChoices(source),
         theme: promptTheme,
       });
 
@@ -184,10 +223,6 @@ export function environmentChooser(
               theme: checkboxTheme,
             })
           : [];
-      }
-
-      if (!source.assets.length) {
-        write(dim(`No published assets in ${titled(source)} yet.`));
       }
 
       if (
