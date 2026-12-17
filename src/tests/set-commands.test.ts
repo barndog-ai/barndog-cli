@@ -23,8 +23,18 @@ const applied: Applied = { status: "applied", events: [] };
 const subscribed: SetsList = {
   available,
   subscriptions: [
-    { scope: { type: "org", id: "org" }, mode: "all", enabled: true },
-    { scope: { type: "team", id: "team" }, mode: "all", enabled: false },
+    {
+      scope: { type: "org", id: "org" },
+      mode: "all",
+      enabled: true,
+      assetCount: 3,
+    },
+    {
+      scope: { type: "team", id: "team" },
+      mode: "all",
+      enabled: false,
+      assetCount: 2,
+    },
   ],
   diagnostics: [],
 };
@@ -128,8 +138,18 @@ function availableScopes(output: string) {
 const listed: SetsList = {
   available,
   subscriptions: [
-    { scope: { type: "team", id: "missing" }, mode: "all", enabled: false },
-    { scope: { type: "org", id: "org" }, mode: "recommended", enabled: true },
+    {
+      scope: { type: "team", id: "missing" },
+      mode: "all",
+      enabled: false,
+      assetCount: null,
+    },
+    {
+      scope: { type: "org", id: "org" },
+      mode: "recommended",
+      enabled: true,
+      assetCount: 3,
+    },
   ],
   diagnostics: [],
 };
@@ -186,7 +206,12 @@ test("sets list with only the local folder says why there's nothing else, and ho
     listSets: async () => ({
       available: [local],
       subscriptions: [
-        { scope: { type: "org", id: "w1" }, mode: "all", enabled: true },
+        {
+          scope: { type: "org", id: "w1" },
+          mode: "all",
+          enabled: true,
+          assetCount: 2,
+        },
       ],
       diagnostics: [],
     }),
@@ -200,6 +225,90 @@ test("sets list with only the local folder says why there's nothing else, and ho
 
   expect(output).not.toMatch(/Available|barndog sets install/);
 });
+
+/** `sets list` for these subscriptions, without colour. */
+async function listOutput(subscriptions: SetsList["subscriptions"]) {
+  const write = vi.fn();
+  await createProgram({
+    write,
+    listSets: async () => ({
+      available: [
+        ...available,
+        {
+          type: "org",
+          id: "w1",
+          slug: "local",
+          name: "My workspace",
+          canPublish: true,
+          localOnly: true,
+        },
+      ],
+      subscriptions,
+      diagnostics: [],
+    }),
+  }).parseAsync(["sets", "list"], { from: "user" });
+
+  return stripVTControlCharacters(write.mock.calls.flat().join("\n"));
+}
+
+const LOCAL_EMPTY = "Assets you add to local install automatically.";
+const SET_EMPTY = "nothing in the set to install right now";
+
+for (const [description, subscriptions, row, note] of [
+  [
+    "an enabled set with no assets",
+    [{ id: "org", enabled: true, assetCount: 0 }],
+    /org\s+Acme\s+all\s+empty/,
+    SET_EMPTY,
+  ],
+  [
+    "an empty local folder",
+    [{ id: "w1", enabled: true, assetCount: 0 }],
+    /local\s+My workspace\s+all\s+empty/,
+    LOCAL_EMPTY,
+  ],
+  [
+    "an empty local folder beside another empty set",
+    [
+      { id: "w1", enabled: true, assetCount: 0 },
+      { id: "org", enabled: true, assetCount: 0 },
+    ],
+    /local\s+My workspace\s+all\s+empty/,
+    SET_EMPTY,
+  ],
+  [
+    "a disabled set with no assets",
+    [{ id: "org", enabled: false, assetCount: 0 }],
+    /org\s+Acme\s+all\s+disabled/,
+    undefined,
+  ],
+  [
+    "a set with assets",
+    [{ id: "org", enabled: true, assetCount: 3 }],
+    /org\s+Acme\s+all\s+enabled/,
+    undefined,
+  ],
+] as const) {
+  test(`sets list shows ${description} as ${note ? "empty, and says what that means" : "its own state"}`, async () => {
+    const output = await listOutput(
+      subscriptions.map(({ id, enabled, assetCount }) => ({
+        scope: { type: "org" as const, id },
+        mode: "all" as const,
+        enabled,
+        assetCount,
+      })),
+    );
+
+    expect(output).toMatch(row);
+    for (const text of [LOCAL_EMPTY, SET_EMPTY]) {
+      if (text === note) {
+        expect(output).toContain(text);
+      } else {
+        expect(output).not.toContain(text);
+      }
+    }
+  });
+}
 
 test("sets list offers sets install only when there is something to subscribe to", async () => {
   const output = async (search: string) => {

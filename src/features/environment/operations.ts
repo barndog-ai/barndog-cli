@@ -11,6 +11,7 @@ import {
   applySelectionAction,
   resolveAssets,
   ScopeNotSelectedError,
+  subscribedAssetCount,
 } from "../asset-selection/index.js";
 import type {
   AssetCatalog,
@@ -111,13 +112,19 @@ type DecisionRequired = {
 export type SelectionOutcome = Applied | DecisionRequired;
 
 /**
+ * A subscription with how many assets its set offers in its mode; `null` when
+ * the set can't be seen. Zero is an empty set: subscribing installs nothing now.
+ */
+export type ListedSubscription = Subscription & { assetCount: number | null };
+
+/**
  * `sets list`: the scopes the developer can subscribe to (personal scopes
  * aside), current subscriptions, and problems such as a subscribed scope that
  * no longer exists.
  */
 export type SetsList = {
   available: ApiScope[];
-  subscriptions: readonly Subscription[];
+  subscriptions: readonly ListedSubscription[];
   diagnostics: readonly SelectionDiagnostic[];
 };
 
@@ -223,6 +230,20 @@ async function workspaceAccess(settings: Settings, runtime: RuntimeContext) {
   const merge = (catalog: AssetCatalog) =>
     overlay ? mergeLocalCatalog(catalog, overlay) : catalog;
 
+  // The kept folder's own scope, so its subscription shows and is named as `local`.
+  const withLocalScope = async (list: ApiScope[]): Promise<ApiScope[]> => {
+    if (!overlay) {
+      return list;
+    }
+
+    const local = await overlay.model();
+
+    return [
+      ...list,
+      ...local.scopes.filter((scope) => scope.id === local.organizationId),
+    ];
+  };
+
   const source = openRepoSource(settings, runtime);
   if (source) {
     const model = await source.model();
@@ -231,7 +252,7 @@ async function workspaceAccess(settings: Settings, runtime: RuntimeContext) {
       identity: model,
       catalog: await merge(model.catalog),
       source: overlay ? withOverlay(source, overlay) : source,
-      scopes: () => Promise.resolve(model.scopes),
+      scopes: () => withLocalScope(model.scopes),
     };
   }
 
@@ -240,7 +261,7 @@ async function workspaceAccess(settings: Settings, runtime: RuntimeContext) {
   return {
     identity: conn,
     catalog: await merge(catalog),
-    scopes: () => scopes(conn, runtime),
+    scopes: async () => withLocalScope(await scopes(conn, runtime)),
   };
 }
 
@@ -513,7 +534,10 @@ export async function renameAsset(
 export function listSets(runtime: RuntimeContext): Promise<SetsList> {
   return withLockedWorkspace(runtime, async ({ scopes, current, catalog }) => ({
     available: (await scopes()).filter((s) => s.type !== "dev"),
-    subscriptions: current.subscriptions,
+    subscriptions: current.subscriptions.map((subscription) => ({
+      ...subscription,
+      assetCount: subscribedAssetCount(catalog, subscription),
+    })),
     diagnostics: resolveAssets(catalog, current).diagnostics,
   }));
 }
