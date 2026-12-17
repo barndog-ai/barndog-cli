@@ -9,14 +9,5 @@
     "src/entry/opencode-plugin.ts!",
     "scripts/*.mjs!"
   ],
-  "project": [
-    "src/**/*.ts!",
-    "web/src/**/*.{ts,tsx,css}!",
-    "!src/tests/**!",
-    "scripts/**/*.mjs!"
-  ],
-  "ignore": ["web/src/components/ui/**"],
-  "vite": {
-    "config": ["web/vite.config.ts"]
-  }
+  "project": ["src/**/*.ts!", "!src/tests/**!", "scripts/**/*.mjs!"]
 }
