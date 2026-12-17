@@ -1,0 +1,286 @@
+/**
+ * The contract between `barndog ui`'s server and its browser client: each
+ * operation's request body, validated by a Zod schema, and the type of what
+ * comes back. The client imports `Api` as a type only, so a route that changes
+ * shape fails to compile on both sides.
+ */
+import { z } from "zod";
+import { assetKindList } from "../../features/asset-kinds/index.js";
+import { harnesses, hookHarnesses } from "../../harnesses/registry.js";
+import type { Harness } from "../../harnesses/types.js";
+import type { AssetKind } from "../../config/selection.js";
+import type { InventoryState } from "../../features/inventory/index.js";
+import type {
+  Applied,
+  SelectionOutcome,
+  SetPreview,
+  SetsList,
+} from "../../features/environment/operations.js";
+import type {
+  HarnessesApplied,
+  HarnessStatus,
+} from "../../features/environment/harnesses.js";
+import type { SyncEvent } from "../../features/environment/events.js";
+import type { DoctorReport } from "../../features/doctor/check.js";
+import type { PackageDetails } from "../../features/inventory/show.js";
+import type { ShownMcp } from "../../features/mcps/index.js";
+import type { HookCompatibilityRow } from "../../features/inventory/hook-matrix.js";
+import type { Adaptation } from "../../features/hooks/adapt.js";
+import type { HookTestResult } from "../../features/hooks/test.js";
+import type { NativeScan } from "../../features/adoption/scan.js";
+import type { AdoptionResult } from "../../features/adoption/adopt.js";
+import type { AdoptionSummary } from "../../features/adoption/record.js";
+import type { UndoResult } from "../../features/adoption/undo.js";
+import type {
+  KeptValueChange,
+  KeptVariable,
+} from "../../features/mcps/values.js";
+import type { McpServerRecord } from "../../config/state.js";
+import type { ImportUpdate } from "../../features/imports/local.js";
+import type {
+  KnowledgeDocument,
+  KnowledgeListing,
+} from "../../features/knowledge/index.js";
+
+/** Where assets come from, as the header names it. */
+export type WorkspaceMode = "local" | "git" | "cloud";
+
+/** An asset as the UI lists it: on this machine, or one the catalog offers. */
+export type WebAsset = {
+  id: string;
+  kind: AssetKind;
+  name: string;
+  installedName: string;
+  /** The origin selector, such as `org`, `team/web` or `local`; `—` for a leftover. */
+  origin: string;
+  /** The sets and choices that select it. */
+  via: string[];
+  state: InventoryState | "available";
+  harnesses: Harness[];
+  paths: string[];
+  description: string;
+  unsetVariables?: string[];
+  variables?: string[];
+};
+
+/** Everything the app shows on first paint, loaded in one request. */
+export type AppState = {
+  workspace: {
+    mode: WorkspaceMode;
+    /** The server or repository; null for a local folder alone. */
+    label: string | null;
+    /** A local folder active beside a Git or Cloud workspace. */
+    localFolder: string | null;
+  };
+  home: string;
+  harnesses: HarnessStatus[];
+  knowledge: boolean;
+  /** Why the workspace couldn't be read; the list then shows local state only. */
+  offline: string | null;
+  /** Why the catalog of assets to install couldn't be loaded. */
+  catalogProblem: string | null;
+  assets: WebAsset[];
+  moving: { kind: string; name: string; to: string }[];
+};
+
+/** What a source offers, and whether it's a plain folder (copied or moved) or a repo (followed). */
+export type AddPreview = {
+  candidates: AddCandidate[];
+  skipped: string[];
+  folder: boolean;
+};
+
+/** Lines an add command printed, without terminal styling. */
+export type AddReport = { lines: string[] };
+
+/** One asset a source offers before anything is added. */
+type AddCandidate = {
+  name: string;
+  /** The folder inside the source; empty for its root. */
+  root: string;
+  description: string;
+};
+
+const kind = z.enum(assetKindList);
+const packageKind = z.enum(["skill", "hook"]);
+const harness = z.enum(harnesses);
+const hookHarness = z.enum(hookHarnesses);
+
+const overrides = z.object({
+  overrides: z.enum(["preserve", "clear"]).optional(),
+  resolution: z
+    .object({
+      type: z.literal("per-asset"),
+      decisions: z.array(
+        z.object({
+          assetId: z.string(),
+          choice: z.enum(["preserve", "clear"]),
+        }),
+      ),
+    })
+    .optional(),
+});
+
+const named = z.object({ name: z.string().min(1), origin: z.string().min(1) });
+const serverVariable = z.object({
+  server: z.string().min(1),
+  variable: z.string().min(1),
+});
+
+/** Request bodies, one per route. */
+export const inputs = {
+  state: z.object({}),
+  sync: z.object({}),
+  changeAssets: z
+    .object({
+      change: z.enum(["install", "remove", "enable", "disable"]),
+      kind,
+      ids: z.array(z.string()).min(1),
+    })
+    .extend(overrides.shape),
+  renameAsset: z.object({
+    kind,
+    name: z.string().min(1),
+    origin: z.string().optional(),
+    as: z.string().min(1).optional(),
+    reset: z.boolean().optional(),
+  }),
+  showPackage: named.extend({ kind: packageKind }),
+  showMcp: named,
+  listSets: z.object({}),
+  previewSet: z.object({ origin: z.string().min(1) }),
+  installSet: z
+    .object({
+      origin: z.string().min(1),
+      mode: z.enum(["recommended", "optional", "all"]).optional(),
+    })
+    .extend(overrides.shape),
+  installSetAssets: z.object({
+    origin: z.string().min(1),
+    assetIds: z.array(z.string()).min(1),
+  }),
+  changeSet: z
+    .object({
+      change: z.enum(["remove", "enable", "disable"]),
+      origin: z.string().min(1),
+    })
+    .extend(overrides.shape),
+  setKnowledge: z.object({ enabled: z.boolean() }),
+  changeHarnesses: z.object({
+    change: z.enum(["enable", "disable"]),
+    harnesses: z.array(harness).min(1),
+  }),
+  doctor: z.object({}),
+  scanNative: z.object({}),
+  adoptNative: z.object({
+    keys: z.array(z.string()).min(1),
+    keep: z.array(serverVariable),
+  }),
+  listAdoptions: z.object({}),
+  undoAdoption: z.object({
+    id: z.string().optional(),
+    only: z.array(z.string()).optional(),
+    force: z.boolean().optional(),
+  }),
+  mcpValues: z.object({}),
+  keepMcpValue: serverVariable.extend({
+    kept: z.union([
+      z.object({ value: z.string() }),
+      z.object({ from: z.string().min(1) }),
+    ]),
+  }),
+  forgetMcpValue: serverVariable,
+  assignKeptValue: serverVariable,
+  forgetUnassignedValue: z.object({ variable: z.string().min(1) }),
+  hookMatrix: z.object({}),
+  adaptHook: named.extend({ targets: z.array(hookHarness).optional() }),
+  testHook: named.extend({
+    harness: hookHarness,
+    input: z.string(),
+    event: z.string().optional(),
+    handler: z.number().int().nonnegative().optional(),
+    timeout: z.number().int().positive().optional(),
+  }),
+  updateImported: z.object({
+    kind: packageKind,
+    name: z.string().optional(),
+    force: z.boolean().optional(),
+    dryRun: z.boolean().optional(),
+  }),
+  knowledgeList: z.object({}),
+  knowledgeGet: z.object({ name: z.string().min(1) }),
+  previewAdd: z.object({ kind: packageKind, source: z.string().min(1) }),
+  addPackages: z.object({
+    kind: packageKind,
+    source: z.string().min(1),
+    only: z.array(z.string()).min(1),
+    as: z.string().min(1).optional(),
+    updates: z.enum(["manual", "fork", "auto"]).optional(),
+    transfer: z.enum(["copy", "move"]).optional(),
+  }),
+  addMcp: z.object({
+    json: z.string().min(1),
+    as: z.string().min(1).optional(),
+    /** The server signs in through a browser in each coding tool. */
+    oauth: z.boolean().optional(),
+    /** Replace entries the coding tools already have under the same name. */
+    replace: z.boolean().optional(),
+  }),
+} as const;
+
+type Input<K extends keyof typeof inputs> = z.infer<(typeof inputs)[K]>;
+
+/** The value each route answers with. */
+type Outputs = {
+  state: AppState;
+  sync: { events: SyncEvent[] };
+  changeAssets: SelectionOutcome;
+  renameAsset: Applied;
+  showPackage: PackageDetails;
+  showMcp: ShownMcp;
+  listSets: SetsList;
+  previewSet: SetPreview;
+  installSet: SelectionOutcome;
+  installSetAssets: Applied;
+  changeSet: SelectionOutcome;
+  setKnowledge: Applied;
+  changeHarnesses: HarnessesApplied;
+  doctor: DoctorReport;
+  scanNative: NativeScan;
+  adoptNative: AdoptionResult;
+  listAdoptions: AdoptionSummary[];
+  undoAdoption: UndoResult;
+  mcpValues: { servers: McpServerRecord[]; kept: KeptVariable[] };
+  keepMcpValue: KeptValueChange;
+  forgetMcpValue: KeptValueChange;
+  assignKeptValue: KeptValueChange;
+  forgetUnassignedValue: KeptValueChange;
+  hookMatrix: HookCompatibilityRow[];
+  adaptHook: Adaptation;
+  testHook: HookTestResult;
+  updateImported: ImportUpdate[];
+  knowledgeList: KnowledgeListing[];
+  knowledgeGet: KnowledgeDocument;
+  previewAdd: AddPreview;
+  addPackages: AddReport;
+  addMcp: AddReport;
+};
+
+export type RouteName = keyof typeof inputs & keyof Outputs;
+
+/** Every route, what it takes and what it answers. */
+export type Api = {
+  [K in RouteName]: { input: Input<K>; output: Outputs[K] };
+};
+
+/**
+ * The body of a failed request, shaped like `--json` errors: what happened,
+ * and the command or step that fixes it when one is known.
+ */
+export type ApiFailure = {
+  error: {
+    message: string;
+    fix?: string;
+    command?: string;
+  };
+};

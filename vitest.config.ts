@@ -15,10 +15,10 @@ export default defineConfig({
       // Just below the measured numbers so coverage can't drop. Raise them as
       // gaps are filled. Code run only in child processes isn't counted.
       thresholds: {
-        statements: 95.1,
+        statements: 95.2,
         branches: 90.8,
-        functions: 95.3,
-        lines: 95.2,
+        functions: 95.4,
+        lines: 95.3,
       },
     },
   },
