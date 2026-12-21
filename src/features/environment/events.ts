@@ -14,6 +14,29 @@ export type KeptValuesEvent = {
   files: string[];
 };
 
+/** One coding tool's own Skill folder or MCP entry, where BarnDog wanted to install. */
+export type ForeignPlace = {
+  harness: Harness;
+  /** The Skill folder, or the settings file holding the MCP entry. */
+  location: string;
+};
+
+/**
+ * BarnDog's copy was left out of this run because a coding tool already has
+ * one of the developer's own under `name`, at each of `places`. `keys` name
+ * those for `barndog adopt --only`; `rename` is a name BarnDog's could take
+ * instead, when one is free.
+ */
+export type ForeignEvent = {
+  type: "foreign";
+  kind: "skill" | "mcp";
+  name: string;
+  origin: string;
+  places: ForeignPlace[];
+  keys: string[];
+  rename?: string;
+};
+
 /** One thing a sync did or noticed, reported to the user in order. */
 export type SyncEvent =
   | {
@@ -59,6 +82,7 @@ export type SyncEvent =
       installed: { name: string; origin: string };
       skipped: { name: string; origin: string; rename: string };
     }
+  | ForeignEvent
   | { type: "installed" | "updated" | "removed" | "unchanged"; link: Link };
 
 /** What an `unset-variable` event means, as one sentence. */

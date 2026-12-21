@@ -12,6 +12,7 @@ import { type ClashResolver } from "./names.js";
 import { selectionState, withSelection } from "../../config/environment.js";
 import type { SyncEvent } from "./events.js";
 import { heldName, settleNames } from "./settle-names.js";
+import { settleForeignNames, type ForeignResolver } from "./foreign-names.js";
 import { stageAssets } from "./stage.js";
 import { mcpRecords } from "./mcp-records.js";
 import { assertSupportedConfigHomes, startupEntries } from "./own-entries.js";
@@ -59,13 +60,33 @@ export type SyncOptions = {
   /** false never prompts, even when a terminal resolver is registered. */
   prompt?: boolean;
   resolveClash?: ClashResolver;
+  /** Settles a clash with a Skill or MCP server of the developer's own. */
+  resolveForeign?: ForeignResolver;
   /** How a repo-backed workspace looks for new commits. */
   refresh?: RefreshPolicy;
   source?: WorkspaceSource;
 };
 
-/** The CLI registers a terminal prompt here; library callers default to skipping. */
-export const clashPrompt: { resolver?: ClashResolver } = {};
+/** The CLI registers terminal prompts here; library callers default to skipping. */
+export const clashPrompt: {
+  resolver?: ClashResolver;
+  foreign?: ForeignResolver;
+} = {};
+
+/** Who settles name clashes this run; nobody for a dry run or `prompt: false`. */
+function resolvers(options: SyncOptions): {
+  clash?: ClashResolver;
+  foreign?: ForeignResolver;
+} {
+  if (options.prompt === false || options.dryRun) {
+    return {};
+  }
+
+  return {
+    clash: options.resolveClash ?? clashPrompt.resolver,
+    foreign: options.resolveForeign ?? clashPrompt.foreign,
+  };
+}
 
 /**
  * Locks the environment, plans harness updates and applies journaled writes;
@@ -170,28 +191,43 @@ export async function synchronize(
       message,
     }));
 
+    const ask = resolvers(options);
+    const savedNames = settings.localNames ?? {};
     const settled = await settleNames(
       {
         assets: effective.assets,
         invalid,
         state: before,
-        savedNames: settings.localNames ?? {},
-        resolver:
-          options.prompt === false || options.dryRun
-            ? undefined
-            : (options.resolveClash ?? clashPrompt.resolver),
+        savedNames,
+        resolver: ask.clash,
       },
       runtime,
     );
 
-    const { vanished, localNames, skipped } = settled;
-    events.push(...settled.events);
+    const foreign = await settleForeignNames(
+      {
+        assets: effective.assets,
+        skipped: settled.skipped,
+        invalid,
+        state: before,
+        localNames: settled.localNames,
+        savedNames,
+        harnesses: settings.harnesses,
+        resolver: ask.foreign,
+      },
+      runtime,
+    );
+
+    const { vanished } = settled;
+    const { localNames, skipped } = foreign;
+    events.push(...settled.events, ...foreign.events);
     selection = {
       ...selection,
       disabledAssetIds: [
         ...new Set([
           ...selection.disabledAssetIds,
           ...settled.disabledAssetIds,
+          ...foreign.disabledAssetIds,
         ]),
       ],
     };

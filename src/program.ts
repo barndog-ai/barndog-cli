@@ -134,7 +134,8 @@ import {
 } from "./commands/availability.js";
 import { runSetup } from "./ui/onboarding.js";
 import { interactiveTerminal } from "./ui/pick.js";
-import { promptClash } from "./ui/clash.js";
+import { foreignPrompt, promptClash } from "./ui/clash.js";
+import { adoptAfterSync } from "./ui/adopt.js";
 import { argument, primary } from "./ui/theme.js";
 import { versionReport } from "./version.js";
 import { defined } from "./shared/lookup.js";
@@ -416,6 +417,8 @@ export function captureRuntime(
 /** Construct a fresh parser for every invocation or test; command behavior is independently injectable. */
 export function createProgram(options: ProgramOptions = {}): Command {
   const write = options.write ?? console.log;
+  /** `barndog adopt` keys a sync's clash prompt chose to adopt once that sync is done. */
+  const adoptions: string[] = [];
   // The one place the real home directory is read; everything below takes it.
   const runtime = options.runtime ?? captureRuntime(options);
   const { home } = runtime;
@@ -722,8 +725,20 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
     if (!options.synchronize && mode.interactive) {
       clashPrompt.resolver = promptClash;
+      clashPrompt.foreign = foreignPrompt({
+        // A scan that fails only means adopting isn't offered; the sync goes on.
+        adoptable: async () =>
+          new Set(
+            await context.scanNative().then(
+              (scan) => scan.assets.map((asset) => asset.key),
+              () => [],
+            ),
+          ),
+        adopt: (keys) => adoptions.push(...keys),
+      });
     } else if (!mode.interactive) {
       clashPrompt.resolver = undefined;
+      clashPrompt.foreign = undefined;
     }
 
     const path: string[] = [];
@@ -732,6 +747,19 @@ export function createProgram(options: ProgramOptions = {}): Command {
     }
 
     await options.guard?.(path, action.opts());
+  });
+
+  // Adopting runs a sync of its own, so what a sync's clash prompt chose to adopt waits until it's done.
+  program.hook("postAction", async () => {
+    const keys = adoptions.splice(0);
+    if (keys.length) {
+      await adoptAfterSync(keys, {
+        scanNative: context.scanNative,
+        adoptNative: context.adoptNative,
+        write,
+        runtime,
+      });
+    }
   });
 
   registerAuth(program, context);

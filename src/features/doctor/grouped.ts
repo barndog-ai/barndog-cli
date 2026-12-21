@@ -3,6 +3,7 @@
  * grouped into one check per message with the names listed under it.
  */
 import { adapters } from "../../harnesses/registry.js";
+import { assetKinds } from "../asset-kinds/index.js";
 import { only } from "../../shared/lookup.js";
 import { requirementFix, requirementMessage } from "../native/requirements.js";
 import {
@@ -176,4 +177,29 @@ export function hooksMissingTools(events: readonly SyncEvent[]): number {
         : [],
     ),
   ).size;
+}
+
+/**
+ * One check per Skill or MCP server a sync left out because a coding tool
+ * already has one of the developer's own under its name.
+ */
+export function foreignChecks(events: readonly SyncEvent[]): Check[] {
+  return events.flatMap((event): Check[] => {
+    if (event.type !== "foreign") {
+      return [];
+    }
+
+    const kind = assetKinds[event.kind];
+
+    return [
+      {
+        name: "Name clash",
+        status: "warn",
+        detail: `${event.origin} ${event.name} is skipped: you already have ${kind.a} with that name in ${event.places.map((place) => place.location).join(", ")}.`,
+        fix: event.rename
+          ? `barndog ${kind.command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
+          : `barndog adopt --only ${event.keys.join(" ")}`,
+      },
+    ];
+  });
 }

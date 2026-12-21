@@ -1402,7 +1402,7 @@ test("local mode delivers every kind from a folder and needs no Git", async (t) 
   ).rejects.toThrow(/Edit them directly/);
 });
 
-test("sync unlinks removed Skills and refuses to replace a link it doesn't own", async (t) => {
+test("sync unlinks removed Skills and skips one whose name a link it doesn't own holds", async (t) => {
   const root = await temp(t);
   const home = join(root, "home");
   await runSetup({
@@ -1428,8 +1428,15 @@ test("sync unlinks removed Skills and refuses to replace a link it doesn't own",
   await expect(lstat(link)).rejects.toMatchObject({ code: "ENOENT" });
   await write(folder, "org/skills/example/SKILL.md", skill("example"));
   await symlink(root, link, directoryLinkType(process.platform));
-  await expect(synchronize(undefined, testRuntime(home))).rejects.toThrow(
-    /didn't install/,
+  // Without anyone to ask, BarnDog's copy waits and the developer's link stays.
+  expect(await synchronize(undefined, testRuntime(home))).toContainEqual(
+    expect.objectContaining({
+      type: "foreign",
+      kind: "skill",
+      name: "example",
+      keys: ["claude/skill/example"],
+      places: [{ harness: "claude", location: link }],
+    }),
   );
 
   expect(await readlink(link)).toBe(root);

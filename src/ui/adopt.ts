@@ -384,6 +384,21 @@ export async function offerAdoption(scan: NativeScan, prompt: AdoptionPrompt) {
     return;
   }
 
+  await adoptKeys(scan, keys, prompt, { confirm: true });
+}
+
+/**
+ * Shows the plan for `keys`, asks which MCP values to keep, and adopts them;
+ * with `confirm`, asks first whether to go ahead.
+ */
+async function adoptKeys(
+  scan: NativeScan,
+  keys: readonly string[],
+  prompt: AdoptionPrompt,
+  options: { confirm: boolean },
+) {
+  const { write } = prompt;
+
   const plan = adoptionPlan(scan, keys);
   write("");
   for (const line of renderPlan(plan)) {
@@ -391,7 +406,7 @@ export async function offerAdoption(scan: NativeScan, prompt: AdoptionPrompt) {
   }
 
   write("");
-  if (!(await (prompt.confirm ?? confirmAdoption)(plan))) {
+  if (options.confirm && !(await (prompt.confirm ?? confirmAdoption)(plan))) {
     write(dim("Nothing adopted."));
 
     return;
@@ -419,6 +434,39 @@ export async function offerAdoption(scan: NativeScan, prompt: AdoptionPrompt) {
   const result = await prompt.adoptNative(keys, keep);
   for (const line of renderAdoption(result, prompt.runtime)) {
     write(line);
+  }
+}
+
+/**
+ * Adopts what the developer chose to let BarnDog manage when a sync found it
+ * under a name BarnDog wanted. The sync is done by then, so a failure here is
+ * reported rather than failing the command; what's already adopted is left out.
+ */
+export async function adoptAfterSync(
+  keys: readonly string[],
+  prompt: Omit<AdoptionPrompt, "choose" | "confirm"> & {
+    scanNative: () => Promise<NativeScan>;
+  },
+) {
+  try {
+    const scan = await prompt.scanNative();
+    const found = new Set(scan.assets.map((asset) => asset.key));
+    const open = [...new Set(keys)].filter((key) => found.has(key));
+    if (open.length) {
+      prompt.write(`\n${heading("adopt")}`);
+      await adoptKeys(scan, open, prompt, { confirm: false });
+    }
+  } catch (error) {
+    if (promptCancelled(error)) {
+      prompt.write(
+        `${dim("Adoption cancelled; nothing was adopted. Run")} ${bold(`barndog adopt --only ${keys.join(" ")}`)} ${dim("any time.")}`,
+      );
+
+      return;
+    }
+
+    prompt.write(`${warn("!")} Nothing was adopted: ${friendlyMessage(error)}`);
+    prompt.write(hint(`barndog adopt --only ${keys.join(" ")}`, "Fix"));
   }
 }
 

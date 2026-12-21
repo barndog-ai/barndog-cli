@@ -9,6 +9,7 @@ import { isInside } from "../shared/files.js";
 import { SetupRequiredError } from "../config/settings.js";
 import {
   keptValuesMessage,
+  type ForeignEvent,
   type SyncEvent,
 } from "../features/environment/events.js";
 import type { HookSkip } from "../features/native/requirements.js";
@@ -168,6 +169,13 @@ function rows(events: SyncEvent[]): Row[] {
         kind: event.kind,
         name: event.name,
         note: event.reason,
+      });
+    } else if (event.type === "foreign") {
+      add({
+        action: "skipped",
+        kind: event.kind,
+        name: event.name,
+        note: `${event.origin}: name taken by one of yours`,
       });
     } else if (event.type === "clash") {
       add({
@@ -338,6 +346,7 @@ export const keptValueFiles = (
 /** Events that mean the installation isn't fully working yet. */
 const problemTypes = new Set<SyncEvent["type"]>([
   "notice",
+  "foreign",
   "unset-variable",
   "unassigned-value",
 ]);
@@ -356,6 +365,24 @@ function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
     ];
   }
 
+  if (event.type === "foreign") {
+    const kind = assetKinds[event.kind];
+    const fixes = foreignFixes(event);
+
+    return [
+      "",
+      `${warn("!")} ${kind.one} ${bold(event.name)} from ${event.origin} was skipped: you already have one with that name in ${event.places.map((place) => displayPath(place.location, runtime)).join(", ")}.`,
+      ...(fixes.rename
+        ? [
+            `  ${hint(fixes.rename, "Fix")}`,
+            `  ${dim("or, to let BarnDog manage yours:")} ${bold(fixes.adopt)}`,
+          ]
+        : [
+            `  ${hint(fixes.adopt, "Fix")}${dim("  to let BarnDog manage yours")}`,
+          ]),
+    ];
+  }
+
   if (event.type === "clash") {
     return [
       "",
@@ -365,6 +392,21 @@ function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
   }
 
   return [];
+}
+
+/**
+ * The commands that settle a `foreign` event: install BarnDog's copy under a
+ * free name, or let BarnDog adopt the developer's own.
+ */
+function foreignFixes(event: ForeignEvent) {
+  const kind = assetKinds[event.kind];
+
+  return {
+    rename: event.rename
+      ? `barndog ${kind.command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
+      : undefined,
+    adopt: `barndog adopt --only ${event.keys.join(" ")}`,
+  };
 }
 
 /** A failure as people read it: what happened, how to fix it, and the command that does. */
