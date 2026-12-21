@@ -13,6 +13,7 @@ import type { AssetKind, PackageKind } from "../../config/selection.js";
 import type { Harness, HookHarness } from "../../harnesses/types.js";
 import type {
   Inventory,
+  InventoryItem,
   InventoryOptions,
 } from "../../features/inventory/index.js";
 import type { SyncEvent } from "../../features/environment/events.js";
@@ -63,6 +64,7 @@ import type {
   KnowledgeListing,
 } from "../../features/knowledge/index.js";
 import { assetListing } from "../assets.js";
+import { clean, originLabel } from "../format.js";
 import { addMcpJson, addPackages, previewAdd } from "./add.js";
 import {
   inputs,
@@ -192,6 +194,29 @@ async function catalogs(ops: WebOperations) {
   };
 }
 
+/** Catalog assets not on this machine, by name: the UI lists them after installed and disabled ones. */
+function availableAssets(
+  items: readonly InventoryItem[],
+  rows: readonly CatalogAsset[],
+): Omit<WebAsset, "description">[] {
+  const onMachine = new Set(items.map((item) => item.id));
+
+  return rows
+    .filter((row) => !onMachine.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      name: clean(row.name),
+      installedName: clean(row.name),
+      origin: originLabel(row.origin),
+      via: [],
+      state: "available" as const,
+      harnesses: [],
+      paths: [],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** What the app shows first: the workspace, tools, and every asset with its state. */
 async function appState(ops: WebOperations): Promise<AppState> {
   const { runtime } = ops;
@@ -211,11 +236,12 @@ async function appState(ops: WebOperations): Promise<AppState> {
     catalog.rows.map((row) => [row.id, row.version.description]),
   );
 
-  const assets: WebAsset[] = assetListing(
-    inventory.items,
-    catalog.rows,
-    {},
-  ).map((asset) => ({
+  const listed: Omit<WebAsset, "description">[] = [
+    ...assetListing(inventory.items, {}),
+    ...availableAssets(inventory.items, catalog.rows),
+  ];
+
+  const assets: WebAsset[] = listed.map((asset) => ({
     ...asset,
     description: descriptions.get(asset.id) ?? "",
   }));

@@ -281,6 +281,40 @@ test("state names the workspace and lists what the catalog offers, with descript
   ).toContainEqual(["review", "available", "Reviews diffs"]);
 });
 
+test("state lists what's on this machine first, and offers only the rest of the catalog", async () => {
+  await saveSettings({ harnesses: ["claude"] }, home);
+
+  const otherId = "8f2c3d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+  const { ops } = recorder({
+    inventory: {
+      ...emptyInventory,
+      items: [
+        {
+          id,
+          kind: "skill",
+          name: "review",
+          installedName: "review",
+          origin: "org",
+          via: ["org"],
+          state: "installed",
+          harnesses: ["claude"],
+          paths: [],
+        },
+      ],
+    },
+    listHarnesses: [],
+    searchCatalog: [
+      catalogSkill,
+      { ...catalogSkill, id: otherId, name: "lint" },
+    ],
+  });
+
+  const state = await handlers.state({}, ops);
+  const listed = [...new Set(state.assets.map((a) => `${a.name} ${a.state}`))];
+
+  expect(listed).toStrictEqual(["review installed", "lint available"]);
+});
+
 test("state still loads when a catalog can't, and says why", async () => {
   await saveSettings({ harnesses: ["claude"] }, home);
   const { ops } = recorder({
