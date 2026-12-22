@@ -165,7 +165,11 @@ test("a BarnDog server's own JSON 404 stays the server's answer", async (t) => {
 });
 
 /** Signs in through `runLogin` against a fake server and returns what it printed. */
-async function signedInOutput(t: TestContext, settings: Settings | undefined) {
+async function signedInOutput(
+  t: TestContext,
+  settings: Settings | ((origin: string) => Settings) | undefined,
+  options: { duringSetup?: boolean } = {},
+) {
   const { origin, runtime } = await serving(t, (response, path) => {
     response.setHeader("Content-Type", "application/json");
     if (path === "/v1/auth/cli/start") {
@@ -195,12 +199,15 @@ async function signedInOutput(t: TestContext, settings: Settings | undefined) {
   });
 
   if (settings) {
-    await saveSettings(settings, runtime.home);
+    await saveSettings(
+      typeof settings === "function" ? settings(origin) : settings,
+      runtime.home,
+    );
   }
 
   const lines: string[] = [];
   await runLogin(
-    { server: origin, browser: false, runtime, force: true },
+    { server: origin, browser: false, runtime, force: true, ...options },
     (line) => lines.push(stripVTControlCharacters(line)),
   );
 
@@ -239,4 +246,31 @@ test("after signing in, a machine with no setup is pointed at init", async (t) =
   const { next } = await signedInOutput(t, undefined);
 
   expect(next).toBe("Next: barndog init");
+});
+
+const connectedTo = (server: string): Settings => ({
+  harnesses: [],
+  connection: {
+    server,
+    organizationId: WORKSPACE_ID,
+    developerId: WORKSPACE_ID,
+  },
+});
+
+test("after signing in, a machine already set up with that server is pointed at status", async (t) => {
+  const { next } = await signedInOutput(t, connectedTo);
+
+  expect(next).toBe("Next: barndog status");
+});
+
+test("after signing in to another server, a connected machine is pointed at init", async (t) => {
+  const { next } = await signedInOutput(t, connectedTo(OTHER));
+
+  expect(next).toBe("Next: barndog init");
+});
+
+test("signing in during setup suggests no next command", async (t) => {
+  const { next } = await signedInOutput(t, undefined, { duringSetup: true });
+
+  expect(next).toMatch(/^✔ Signed in as /);
 });

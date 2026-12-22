@@ -44,13 +44,16 @@ function describeIdentity(context: {
 }
 
 /**
- * What to run after signing in. A machine on a Git repo or local folder signed
- * in to move its assets there; `init` would set it up from scratch instead.
+ * What to run after signing in. A machine already connected to this server is
+ * ready to use. One on a Git repo or local folder signed in to move its assets
+ * there; `init` would set it up from scratch instead.
  */
 async function nextStep(server: string, runtime: RuntimeContext) {
   const settings = await readSettings(runtime.home).catch(() => null);
   if (settings?.connection) {
-    return "barndog init";
+    return settings.connection.server === server
+      ? "barndog status"
+      : "barndog init";
   }
 
   if (settings?.gitWorkspace) {
@@ -77,6 +80,8 @@ export async function runLogin(
     force?: boolean;
     /** Whether a missing server may be asked for; false under `--no-interactive` or `CI`. */
     interactive?: boolean;
+    /** Setup carries on by itself after signing in, so it suggests no next command. */
+    duringSetup?: boolean;
   },
   write: (message: string) => void,
 ) {
@@ -136,7 +141,9 @@ export async function runLogin(
 
     write("");
     write(`${ok("✔")} Signed in as ${describeIdentity(result.context)}`);
-    write(hint(await nextStep(result.server, options.runtime)));
+    if (!options.duringSetup) {
+      write(hint(await nextStep(result.server, options.runtime)));
+    }
   } catch (error) {
     if (controller.signal.aborted) {
       throw new CliError("Sign-in cancelled.", "barndog login", {
