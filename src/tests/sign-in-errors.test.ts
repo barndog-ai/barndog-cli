@@ -164,6 +164,9 @@ test("a BarnDog server's own JSON 404 stays the server's answer", async (t) => {
   ).rejects.toBeInstanceOf(ApiError);
 });
 
+/** Who the fake server says signed in. */
+const account = sample(contextSchema);
+
 /** Signs in through `runLogin` against a fake server and returns what it printed. */
 async function signedInOutput(
   t: TestContext,
@@ -193,7 +196,7 @@ async function signedInOutput(
         status: "complete",
         token: TOKEN,
         expiresAt: new Date(Date.now() + HOUR).toISOString(),
-        context: sample(contextSchema),
+        context: account,
       }),
     );
   });
@@ -248,26 +251,43 @@ test("after signing in, a machine with no setup is pointed at init", async (t) =
   expect(next).toBe("Next: barndog init");
 });
 
-const connectedTo = (server: string): Settings => ({
+type SavedConnection = NonNullable<Settings["connection"]>;
+
+/** A machine set up with the account that signs in, apart from `changes`. */
+const connectedTo = (
+  server: string,
+  changes: Partial<SavedConnection> = {},
+): Settings => ({
   harnesses: [],
   connection: {
     server,
-    organizationId: WORKSPACE_ID,
-    developerId: WORKSPACE_ID,
+    organizationId: account.organization.id,
+    developerId: account.developer.id,
+    ...changes,
   },
 });
 
-test("after signing in, a machine already set up with that server is pointed at status", async (t) => {
+test("after signing in, a machine already set up with that account is pointed at status", async (t) => {
   const { next } = await signedInOutput(t, connectedTo);
 
   expect(next).toBe("Next: barndog status");
 });
 
-test("after signing in to another server, a connected machine is pointed at init", async (t) => {
-  const { next } = await signedInOutput(t, connectedTo(OTHER));
+const OTHER_ID = "99999999-9999-4999-8999-999999999999";
 
-  expect(next).toBe("Next: barndog init");
-});
+for (const [what, changes] of [
+  ["server", { server: OTHER }],
+  ["organization", { organizationId: OTHER_ID }],
+  ["developer", { developerId: OTHER_ID }],
+] as const) {
+  test(`after signing in, a machine set up with another ${what} is pointed at init`, async (t) => {
+    const { next } = await signedInOutput(t, (origin) =>
+      connectedTo(origin, changes),
+    );
+
+    expect(next).toBe("Next: barndog init");
+  });
+}
 
 test("signing in during setup suggests no next command", async (t) => {
   const { next } = await signedInOutput(t, undefined, { duringSetup: true });
