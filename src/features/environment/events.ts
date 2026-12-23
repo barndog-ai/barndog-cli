@@ -1,6 +1,8 @@
 import type { Link } from "../../config/state.js";
 import type { Harness } from "../../harnesses/types.js";
+import { assetKinds } from "../asset-kinds/index.js";
 import type { HookSkip } from "../native/requirements.js";
+import type { NamedKind } from "./names.js";
 
 /**
  * Kept MCP values sync wrote into, or took out of, the settings `files`.
@@ -29,7 +31,7 @@ export type ForeignPlace = {
  */
 export type ForeignEvent = {
   type: "foreign";
-  kind: "skill" | "mcp";
+  kind: NamedKind;
   name: string;
   origin: string;
   places: ForeignPlace[];
@@ -77,7 +79,7 @@ export type SyncEvent =
     }
   | {
       type: "clash";
-      kind: "skill" | "mcp";
+      kind: NamedKind;
       name: string;
       installed: { name: string; origin: string };
       skipped: { name: string; origin: string; rename: string };
@@ -113,3 +115,22 @@ export function keptValuesMessage(event: KeptValuesEvent): string {
 /** What an `unassigned-value` event means, as one sentence. */
 export const unassignedValueMessage = (variable: string) =>
   `BarnDog keeps a value for ${variable} from before each value belonged to one MCP server, and no server has it yet.`;
+
+/** The commands that settle a `foreign` event. */
+export type ForeignFixes = {
+  /** Installs BarnDog's copy under a free name; undefined when none is free. */
+  rename?: string;
+  /** Lets BarnDog take over the developer's own. */
+  adopt: string;
+};
+
+export function foreignFixes(event: ForeignEvent): ForeignFixes {
+  const { command } = assetKinds[event.kind];
+
+  return {
+    rename: event.rename
+      ? `barndog ${command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
+      : undefined,
+    adopt: `barndog adopt --only ${event.keys.join(" ")}`,
+  };
+}

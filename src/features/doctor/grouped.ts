@@ -7,6 +7,7 @@ import { assetKinds } from "../asset-kinds/index.js";
 import { only } from "../../shared/lookup.js";
 import { requirementFix, requirementMessage } from "../native/requirements.js";
 import {
+  foreignFixes,
   unassignedValueMessage,
   unsetValueMessage,
   type SyncEvent,
@@ -190,15 +191,14 @@ export function foreignChecks(events: readonly SyncEvent[]): Check[] {
     }
 
     const kind = assetKinds[event.kind];
+    const fixes = foreignFixes(event);
 
     return [
       {
         name: "Name clash",
         status: "warn",
         detail: `${event.origin} ${event.name} is skipped: you already have ${kind.a} with that name in ${event.places.map((place) => place.location).join(", ")}.`,
-        fix: event.rename
-          ? `barndog ${kind.command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
-          : `barndog adopt --only ${event.keys.join(" ")}`,
+        fix: fixes.rename ?? fixes.adopt,
       },
     ];
   });

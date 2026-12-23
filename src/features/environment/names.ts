@@ -12,7 +12,7 @@ const UNKNOWN_ORIGIN_RANK = 9;
 const NAME_RESOLUTION_PASSES_PER_ASSET = 4;
 
 /** Kinds whose installed name is a shared native namespace (Skill folders, MCP server keys). */
-type NamedKind = "skill" | "mcp";
+export type NamedKind = "skill" | "mcp";
 
 /**
  * An asset competing for an installed name. Clashes are resolved separately for

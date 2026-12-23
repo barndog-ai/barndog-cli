@@ -8,8 +8,8 @@ import { basename } from "node:path";
 import { isInside } from "../shared/files.js";
 import { SetupRequiredError } from "../config/settings.js";
 import {
+  foreignFixes,
   keptValuesMessage,
-  type ForeignEvent,
   type SyncEvent,
 } from "../features/environment/events.js";
 import type { HookSkip } from "../features/native/requirements.js";
@@ -392,21 +392,6 @@ function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
   }
 
   return [];
-}
-
-/**
- * The commands that settle a `foreign` event: install BarnDog's copy under a
- * free name, or let BarnDog adopt the developer's own.
- */
-function foreignFixes(event: ForeignEvent) {
-  const kind = assetKinds[event.kind];
-
-  return {
-    rename: event.rename
-      ? `barndog ${kind.command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
-      : undefined,
-    adopt: `barndog adopt --only ${event.keys.join(" ")}`,
-  };
 }
 
 /** A failure as people read it: what happened, how to fix it, and the command that does. */

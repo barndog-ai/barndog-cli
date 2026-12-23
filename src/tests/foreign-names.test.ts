@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { assert, expect, test, type TestContext } from "vitest";
 
@@ -302,8 +302,10 @@ test("sync output says what was skipped and how to settle it", () => {
     renderSyncOutput([event], testRuntime("/home/test")).join("\n"),
   );
 
+  // Paths show with the platform's own separator, as displayPath() writes them.
+  const shown = ["~", ".claude", "skills", "apple-design"].join(sep);
   expect(text).toContain(
-    "Skill apple-design from org was skipped: you already have one with that name in ~/.claude/skills/apple-design.",
+    `Skill apple-design from org was skipped: you already have one with that name in ${shown}.`,
   );
 
   expect(text).toContain(

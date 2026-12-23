@@ -18,11 +18,16 @@ import { mcpServerNames } from "../native/configuration.js";
 import { originLabel } from "../server/origin.js";
 import { nativeAssetKey } from "../native/asset-key.js";
 import type { ForeignPlace, SyncEvent } from "./events.js";
-import { installedName, prefixedName, type NamedAsset } from "./names.js";
+import {
+  installedName,
+  prefixedName,
+  type NamedAsset,
+  type NamedKind,
+} from "./names.js";
 
 /** A BarnDog asset whose installed name a coding tool already uses for something of the developer's. */
 export type ForeignClash = {
-  kind: "skill" | "mcp";
+  kind: NamedKind;
   name: string;
   asset: Pick<NamedAsset, "id" | "name" | "origin">;
   places: ForeignPlace[];
@@ -86,7 +91,7 @@ function serverNames(runtime: RuntimeContext): ServerNames {
  */
 async function foreignPlaces(
   input: {
-    kind: "skill" | "mcp";
+    kind: NamedKind;
     name: string;
     harnesses: readonly Harness[];
     state: State;
@@ -166,7 +171,7 @@ export async function settleForeignNames(
       : [],
   );
 
-  const barnDogInstalls = (kind: "skill" | "mcp", name: string, id: string) =>
+  const barnDogInstalls = (kind: NamedKind, name: string, id: string) =>
     candidates.some(
       (other) =>
         other.id !== id &&
@@ -177,7 +182,7 @@ export async function settleForeignNames(
 
   /** Whether `asset` can install as `name`: valid, and neither BarnDog nor the developer has it. */
   const nameIsFree = async (
-    asset: { id: string; kind: "skill" | "mcp" },
+    asset: { id: string; kind: NamedKind },
     name: string,
   ) =>
     assetKinds[asset.kind].validName(name) &&
