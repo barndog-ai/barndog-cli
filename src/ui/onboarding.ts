@@ -455,6 +455,7 @@ export async function runSetup(options: {
           runtime,
           force: true,
           interactive,
+          duringSetup: true,
         },
         write,
       );
