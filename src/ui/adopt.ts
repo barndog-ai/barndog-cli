@@ -6,7 +6,9 @@ import {
   adoptionPlan,
   type AdoptionResult,
   type PlannedAsset,
+  type ReplacedAsset,
 } from "../features/adoption/adopt.js";
+import { assetKinds } from "../features/asset-kinds/index.js";
 import type { AdoptionSummary } from "../features/adoption/record.js";
 import type { UndoResult } from "../features/adoption/undo.js";
 import {
@@ -337,6 +339,7 @@ export type AdoptionPrompt = {
   adoptNative: (
     keys: readonly string[],
     keep: readonly KeptChoice[],
+    options?: { replaces?: readonly ReplacedAsset[] },
   ) => Promise<AdoptionResult>;
   write: (message: string) => void;
   runtime: RuntimeContext;
@@ -439,22 +442,45 @@ async function adoptKeys(
 
 /**
  * Adopts what the developer chose to let BarnDog manage when a sync found it
- * under a name BarnDog wanted. The sync is done by then, so a failure here is
+ * under a name BarnDog wanted, and disables the workspace's. The sync is done by then, so a failure here is
  * reported rather than failing the command; what's already adopted is left out.
  */
 export async function adoptAfterSync(
-  keys: readonly string[],
+  replaced: readonly ReplacedAsset[],
   prompt: Omit<AdoptionPrompt, "choose" | "confirm"> & {
     scanNative: () => Promise<NativeScan>;
   },
 ) {
+  const keys = [...new Set(replaced.flatMap((asset) => asset.keys))];
+
   try {
     const scan = await prompt.scanNative();
     const found = new Set(scan.assets.map((asset) => asset.key));
-    const open = [...new Set(keys)].filter((key) => found.has(key));
-    if (open.length) {
-      prompt.write(`\n${heading("adopt")}`);
-      await adoptKeys(scan, open, prompt, { confirm: false });
+    const open = keys.filter((key) => found.has(key));
+    if (!open.length) {
+      return;
+    }
+
+    const replaces = replaced.filter((asset) =>
+      asset.keys.some((key) => found.has(key)),
+    );
+
+    prompt.write(`\n${heading("adopt")}`);
+    await adoptKeys(
+      scan,
+      open,
+      {
+        ...prompt,
+        adoptNative: (chosen, keep) =>
+          prompt.adoptNative(chosen, keep, { replaces }),
+      },
+      { confirm: false },
+    );
+
+    for (const { kind, name, origin } of replaces) {
+      prompt.write(
+        `${dim(`${origin}'s ${name} is disabled. Bring it back with`)} ${bold(`barndog ${assetKinds[kind].command} enable ${name} --origin ${origin}`)}`,
+      );
     }
   } catch (error) {
     if (promptCancelled(error)) {

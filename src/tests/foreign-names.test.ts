@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   lstat,
   mkdir,
@@ -19,11 +20,14 @@ import type {
   ForeignClash,
   ForeignResolver,
 } from "../features/environment/foreign-names.js";
+import { adoptNative, type ReplacedAsset } from "../features/adoption/adopt.js";
+import { undoAdoption } from "../features/adoption/undo.js";
 import type { SyncEvent } from "../features/environment/events.js";
 import { synchronize } from "../features/environment/sync.js";
 import type { Harness } from "../harnesses/registry.js";
 import { foreignChecks } from "../features/doctor/grouped.js";
 import { inventory } from "../features/inventory/index.js";
+import { createProgram } from "../program.js";
 import { adoptAfterSync } from "../ui/adopt.js";
 import { renderSyncOutput } from "../ui/output.js";
 import { runSetup } from "../ui/onboarding.js";
@@ -345,6 +349,15 @@ test("doctor names each skipped copy with the command that settles it", () => {
   ]);
 });
 
+/** The org's Skill `name`, turned down for Claude's own. */
+const replaced = (name: string): ReplacedAsset => ({
+  id: `org-${name}`,
+  kind: "skill",
+  name,
+  origin: "org",
+  keys: [`claude/skill/${name}`],
+});
+
 test("adopting after the sync adopts only what is still there to adopt", async () => {
   const adopted: (readonly string[])[] = [];
   const lines: string[] = [];
@@ -369,7 +382,7 @@ test("adopting after the sync adopts only what is still there to adopt", async (
     skipped: [],
   });
 
-  await adoptAfterSync(["claude/skill/notes", "claude/skill/gone"], {
+  await adoptAfterSync([replaced("notes"), replaced("gone")], {
     scanNative: async () => native(["claude/skill/notes"]),
     adoptNative: async (keys) => {
       adopted.push(keys);
@@ -390,8 +403,11 @@ test("adopting after the sync adopts only what is still there to adopt", async (
   });
 
   expect(adopted).toStrictEqual([["claude/skill/notes"]]);
+  const said = stripVTControlCharacters(lines.join("\n"));
+  expect(said).toContain("barndog skills enable notes --origin org");
+  expect(said).not.toContain("enable gone");
 
-  await adoptAfterSync(["claude/skill/gone"], {
+  await adoptAfterSync([replaced("gone")], {
     scanNative: async () => native([]),
     adoptNative: async () => {
       throw new Error("Nothing should be adopted");
@@ -401,7 +417,7 @@ test("adopting after the sync adopts only what is still there to adopt", async (
   });
 
   lines.length = 0;
-  await adoptAfterSync(["claude/skill/notes"], {
+  await adoptAfterSync([replaced("notes")], {
     scanNative: async () => {
       throw new Error("scan failed");
     },
@@ -415,4 +431,138 @@ test("adopting after the sync adopts only what is still there to adopt", async (
   expect(stripVTControlCharacters(lines.join("\n"))).toContain(
     "Nothing was adopted",
   );
+});
+
+/** A Git workspace whose org has a Skill `notes`, on a machine where Claude has its own. */
+async function gitMachine(t: TestContext) {
+  const root = await temp(t);
+  const home = join(root, "home");
+  const repo = join(root, "repo");
+  const runtime = testRuntime(home);
+  const commit = () => {
+    for (const args of [
+      ["add", "."],
+      ["commit", "-qm", "Update"],
+    ]) {
+      execFileSync("git", [
+        "-C",
+        repo,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        ...args,
+      ]);
+    }
+  };
+
+  await write(
+    repo,
+    "barndog.yaml",
+    "version: 1\nworkspaceId: 11111111-1111-4111-8111-111111111111\nname: Acme\n",
+  );
+
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  commit();
+  await runSetup({
+    runtime,
+    repo,
+    restart: true,
+    interactive: true,
+    browser: false,
+    detected: [],
+    write: () => {},
+    confirmRestart: async () => true,
+    confirmApply: async () => true,
+    choose: async () => ["claude", "cursor"],
+    chooseEnvironment: async (choices) => ({
+      subscriptions: choices.scopes.flatMap(({ type, id }) =>
+        type === "dev"
+          ? []
+          : [{ scope: { type, id }, mode: "all" as const, enabled: true }],
+      ),
+      individualAssetIds: [],
+      excludedAssetIds: [],
+      disabledAssetIds: [],
+    }),
+  });
+
+  await write(repo, "org/skills/notes/SKILL.md", skill("notes", "Shared."));
+  commit();
+  await write(home, ".claude/skills/notes/SKILL.md", skill("notes", "Mine."));
+
+  const { asked, resolver } = answer("adopt-existing");
+  await synchronize(undefined, runtime, undefined, {
+    refresh: "always",
+    resolveForeign: resolver,
+  });
+
+  const [clash] = asked;
+  assert(clash);
+
+  return { home, runtime, org: { ...replaced("notes"), id: clash.asset.id } };
+}
+
+const claudeNotes = (home: string) =>
+  readFile(join(home, ".claude/skills/notes/SKILL.md"), "utf8");
+
+test("adopting yours disables the workspace's copy, and undoing brings both back", async (t) => {
+  const { home, runtime, org } = await gitMachine(t);
+
+  const { id, events } = await adoptNative(org.keys, [], runtime, {
+    replaces: [org],
+  });
+
+  expect(await disabled(home)).toStrictEqual([org.id]);
+  expect(events.filter((event) => event.type === "clash")).toStrictEqual([]);
+  expect(
+    await readFile(join(home, ".cursor/skills/notes/SKILL.md"), "utf8"),
+  ).toMatch(/Mine/);
+
+  // It's settled, so later syncs neither ask nor warn.
+  const later = await synchronize(undefined, runtime, undefined, {
+    resolveClash: async () => {
+      throw new Error("Asked again");
+    },
+    resolveForeign: never,
+  });
+
+  expect(later.filter((event) => event.type === "clash")).toStrictEqual([]);
+
+  await undoAdoption({ id }, runtime);
+  expect(await disabled(home)).toStrictEqual([]);
+  expect(await claudeNotes(home)).toMatch(/Mine/);
+  expect((await lstat(join(home, ".claude/skills/notes"))).isDirectory()).toBe(
+    true,
+  );
+});
+
+test("an adoption that fails leaves the workspace's copy enabled and yours in place", async (t) => {
+  const { home, runtime, org } = await gitMachine(t);
+  // Without the repository the adoption's own sync can't run.
+  await rm(join(home, ".barndog/git"), { recursive: true });
+  await rm(join(home, "../repo"), { recursive: true });
+
+  await expect(
+    adoptNative(org.keys, [], runtime, { replaces: [org] }),
+  ).rejects.toThrow();
+
+  expect(await disabled(home)).toStrictEqual([]);
+  expect(await claudeNotes(home)).toMatch(/Mine/);
+});
+
+test("the command shown after adopting enables the workspace's copy again", async (t) => {
+  const { home, runtime, org } = await gitMachine(t);
+  await adoptNative(org.keys, [], runtime, { replaces: [org] });
+
+  await createProgram({
+    runtime,
+    interactive: false,
+    write: () => {},
+  }).parseAsync(["skills", "enable", "notes", "--origin", "org"], {
+    from: "user",
+  });
+
+  expect(await disabled(home)).toStrictEqual([]);
+  expect(await claudeNotes(home)).toMatch(/Mine/);
 });

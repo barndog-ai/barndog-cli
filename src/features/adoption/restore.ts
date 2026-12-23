@@ -5,6 +5,7 @@ import type { RuntimeContext } from "../../runtime.js";
 import { synchronize } from "../environment/sync.js";
 import { installed } from "./copies.js";
 import { putBack } from "./originals.js";
+import { enableReplaced } from "./replaced.js";
 import { writeAdoption, type AdoptedItem, type Adoption } from "./record.js";
 
 /**
@@ -31,6 +32,9 @@ export async function restore(
     await putBack(item.harness, item.original, item.backup, runtime);
     item.undone = true;
   }
+
+  // Only now: the sync above would have installed it where an original goes back.
+  await enableReplaced(record, items, home);
 
   record.status = record.items.every((item) => item.undone)
     ? "undone"

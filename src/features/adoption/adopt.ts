@@ -35,6 +35,7 @@ import { writePackage } from "../workspace/directory.js";
 import { localRepoSource } from "../workspace/repo-source.js";
 import { copyFingerprint, installed } from "./copies.js";
 import { takeOut } from "./originals.js";
+import { disableReplaced } from "./replaced.js";
 import { restore } from "./restore.js";
 import {
   readAdoptions,
@@ -106,6 +107,16 @@ export function adoptionPlan(
 
   return [...planned.values()];
 }
+
+/** A workspace asset the developer turned down for their own of the same name. */
+export type ReplacedAsset = {
+  id: string;
+  kind: "skill" | "mcp";
+  name: string;
+  origin: string;
+  /** The developer's own, as `--only` names them. */
+  keys: readonly string[];
+};
 
 /** Something to do for one adopted asset. */
 type AdoptionNote = {
@@ -190,6 +201,8 @@ export async function adoptNative(
   /** The MCP values BarnDog keeps on this machine (see `mcp env`). */
   keep: readonly KeptChoice[],
   runtime: RuntimeContext,
+  /** `replaces` is disabled along with the adoption, until it's undone. */
+  options: { replaces?: readonly ReplacedAsset[] } = {},
 ): Promise<AdoptionResult> {
   const { home } = runtime;
 
@@ -249,6 +262,16 @@ export async function adoptNative(
         };
       }),
     };
+
+    record.replaced = options.replaces?.flatMap(
+      ({ id: assetId, keys: own }) => {
+        const item = record.items.find((candidate) =>
+          own.includes(candidate.key),
+        );
+
+        return item ? [{ assetId, copy: item.copy }] : [];
+      },
+    );
 
     // Undo removes every copy, so none may be there already.
     for (const item of record.items) {
@@ -397,6 +420,7 @@ async function apply(
     await takeOut(item.harness, item.original, item.backup);
   }
 
+  await disableReplaced(record, home);
   const events = await synchronize(undefined, runtime, undefined, {
     prompt: false,
   });

@@ -9,6 +9,7 @@ import type {
   ForeignChoice,
   ForeignClash,
 } from "../features/environment/foreign-names.js";
+import type { ReplacedAsset } from "../features/adoption/adopt.js";
 import type { NativeScan } from "../features/adoption/scan.js";
 import { createProgram } from "../program.js";
 import { foreignPrompt } from "../ui/clash.js";
@@ -45,10 +46,10 @@ async function offered(
   options: { clash?: ForeignClash; adoptable?: string[] } = {},
 ) {
   vi.mocked(select).mockResolvedValue(answer);
-  const adopted: string[] = [];
+  const adopted: ReplacedAsset[] = [];
   const choice = await foreignPrompt({
     adoptable: async () => new Set(options.adoptable ?? []),
-    adopt: (keys) => adopted.push(...keys),
+    adopt: (asset) => adopted.push(asset),
   })(options.clash ?? clash);
 
   const choices = (
@@ -73,7 +74,15 @@ test("the prompt offers rename, adopt and skip, in that order", async () => {
   ]);
 
   expect(choice).toBe("adopt-existing");
-  expect(adopted).toStrictEqual(["claude/skill/apple-design"]);
+  expect(adopted).toStrictEqual([
+    {
+      id: "a1",
+      kind: "skill",
+      name: "apple-design",
+      origin: "org",
+      keys: ["claude/skill/apple-design"],
+    },
+  ]);
 });
 
 test("the prompt leaves out a rename that's taken and an adoption BarnDog can't do", async () => {

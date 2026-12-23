@@ -60,7 +60,7 @@ import { repoStatus, workspaceUrl } from "./features/inspection/index.js";
 import { validateFolder } from "./features/workspace/assets.js";
 import { migrate } from "./features/migration/migrate.js";
 import { listLocalAssets, moveLocalAssets } from "./features/migration/move.js";
-import { adoptNative } from "./features/adoption/adopt.js";
+import { adoptNative, type ReplacedAsset } from "./features/adoption/adopt.js";
 import { undoAdoption } from "./features/adoption/undo.js";
 import { listAdoptions } from "./features/adoption/record.js";
 import { scanNative } from "./features/adoption/scan.js";
@@ -417,8 +417,8 @@ export function captureRuntime(
 /** Construct a fresh parser for every invocation or test; command behavior is independently injectable. */
 export function createProgram(options: ProgramOptions = {}): Command {
   const write = options.write ?? console.log;
-  /** `barndog adopt` keys a sync's clash prompt chose to adopt once that sync is done. */
-  const adoptions: string[] = [];
+  /** What a sync's clash prompt chose to replace with the developer's own once that sync is done. */
+  const replaced: ReplacedAsset[] = [];
   // The one place the real home directory is read; everything below takes it.
   const runtime = options.runtime ?? captureRuntime(options);
   const { home } = runtime;
@@ -524,7 +524,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
       options.uninstallSurvey ?? (() => uninstallSurvey(runtime)),
     uninstall: options.uninstall ?? ((choices) => uninstall(choices, runtime)),
     adoptNative:
-      options.adoptNative ?? ((keys, keep) => adoptNative(keys, keep, runtime)),
+      options.adoptNative ??
+      ((keys, keep, choices) => adoptNative(keys, keep, runtime, choices)),
     listAdoptions: options.listAdoptions ?? (() => listAdoptions(home)),
     undoAdoption:
       options.undoAdoption ?? ((target) => undoAdoption(target, runtime)),
@@ -734,7 +735,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
               () => [],
             ),
           ),
-        adopt: (keys) => adoptions.push(...keys),
+        adopt: (asset) => replaced.push(asset),
       });
     } else if (!mode.interactive) {
       clashPrompt.resolver = undefined;
@@ -751,9 +752,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   // Adopting runs a sync of its own, so what a sync's clash prompt chose to adopt waits until it's done.
   program.hook("postAction", async () => {
-    const keys = adoptions.splice(0);
-    if (keys.length) {
-      await adoptAfterSync(keys, {
+    const assets = replaced.splice(0);
+    if (assets.length) {
+      await adoptAfterSync(assets, {
         scanNative: context.scanNative,
         adoptNative: context.adoptNative,
         write,

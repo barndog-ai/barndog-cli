@@ -5,6 +5,7 @@ import type {
   ForeignClash,
   ForeignResolver,
 } from "../features/environment/foreign-names.js";
+import type { ReplacedAsset } from "../features/adoption/adopt.js";
 import { adapters } from "../harnesses/registry.js";
 import { originLabel } from "../features/server/origin.js";
 import { bold, dim, fields, warn } from "./format.js";
@@ -80,8 +81,8 @@ export async function promptClash(clash: Clash): Promise<ClashChoice> {
 export type ForeignPrompt = {
   /** The tool/kind/name keys `barndog adopt` can take over right now. */
   adoptable: () => Promise<ReadonlySet<string>>;
-  /** Receives the keys to adopt once the sync is done. */
-  adopt: (keys: readonly string[]) => void;
+  /** Receives what to replace with the developer's own once the sync is done. */
+  adopt: (asset: ReplacedAsset) => void;
 };
 
 /** Asks what to do when a coding tool already has its own asset under the name BarnDog wants. */
@@ -126,7 +127,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
       choices.push({
         name: "Let BarnDog manage yours",
         value: "adopt-existing",
-        description: `Yours moves into BarnDog's local folder; ${bold("barndog adopt undo")} puts it back. ${origin}'s waits until you choose between them.`,
+        description: `Yours moves into BarnDog's local folder and ${origin}'s is disabled; ${bold("barndog adopt undo")} reverses both.`,
       });
     }
 
@@ -144,7 +145,13 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
     });
 
     if (choice === "adopt-existing") {
-      prompt.adopt(keys);
+      prompt.adopt({
+        id: clash.asset.id,
+        kind: clash.kind,
+        name: clash.asset.name,
+        origin,
+        keys,
+      });
     } else {
       console.log(
         `  ${dim("Saved. Change it later with")} ${bold(`barndog ${kind.command} rename`)}${dim(",")} ${bold("enable")} ${dim("or")} ${bold("disable")}${dim(".")}`,
