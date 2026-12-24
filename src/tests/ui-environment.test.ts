@@ -132,7 +132,7 @@ function emptyCloudWorkspace() {
   return choices;
 }
 
-test("empty cloud workspace with recommended mode subscribes to the org and teams and explains the missing personal assets", async () => {
+test("empty cloud workspace explains that the chosen mode applies to later assets, subscribes to the org and teams and skips personal assets", async () => {
   const choices = emptyCloudWorkspace();
   vi.mocked(select).mockResolvedValue("recommended");
   const write = vi.fn();
@@ -144,8 +144,24 @@ test("empty cloud workspace with recommended mode subscribes to the org and team
   );
 
   expect(output).toContain(
-    "None of your personal assets are marked recommended in an organization or team set.",
+    "No published assets are available yet. Add assets in the web workspace when you're ready.",
   );
+
+  expect(output).toContain(
+    "has no published assets yet. What you choose now applies to assets as they're published there.",
+  );
+
+  expect(output).toContain("You have no personal assets yet.");
+  // The personal source has nothing to choose, so only the shared ones prompt.
+  expect(select).toHaveBeenCalledTimes(3);
+  const offered = vi
+    .mocked(select)
+    .mock.calls[0]![0].choices.map((c) => (c as { name: string }).name);
+
+  expect(offered).toEqual([
+    "All assets, as they're published",
+    "Recommended only, as they're marked",
+  ]);
 
   expect(result).toEqual({
     subscriptions: choices.scopes.slice(0, 3).map((scope) => ({
@@ -159,23 +175,38 @@ test("empty cloud workspace with recommended mode subscribes to the org and team
   });
 });
 
-test("empty cloud workspace with custom mode says nothing is published and selects nothing", async () => {
+test("an empty source saved as custom starts on all assets", async () => {
   const choices = emptyCloudWorkspace();
-  vi.mocked(select).mockResolvedValue("custom");
-  const write = vi.fn();
-  const result = await environmentChooser(write)(choices);
-  const output = write.mock.calls.flat().join("\n");
+  const org = choices.scopes[0]!;
+  choices.previous = {
+    ...choices.previous,
+    subscriptions: [
+      { scope: { type: "org", id: org.id }, mode: "optional", enabled: true },
+    ],
+  };
 
-  expect(output).toContain(
-    "No published assets are available yet. Add assets in the web workspace when you're ready.",
+  vi.mocked(select).mockResolvedValue("all");
+  await environmentChooser(vi.fn())(choices);
+
+  expect(vi.mocked(select).mock.calls[0]![0].default).toBe("all");
+});
+
+test("recommended personal assets explains when none are marked recommended", async () => {
+  const choices = fixture();
+  choices.catalog.distributions = [];
+  vi.mocked(checkbox).mockImplementation(async (options) =>
+    options.choices.map((c) => (c as { value: unknown }).value),
   );
 
-  expect(result).toEqual({
-    subscriptions: [],
-    individualAssetIds: [],
-    excludedAssetIds: [],
-    disabledAssetIds: [],
-  });
+  vi.mocked(select).mockResolvedValue("recommended");
+  const write = vi.fn();
+  const result = await environmentChooser(write)(choices);
+
+  expect(write.mock.calls.flat().join("\n")).toContain(
+    "None of your personal assets are marked recommended in an organization or team set.",
+  );
+
+  expect(result.individualAssetIds).toEqual([]);
 });
 
 test("empty git workspace keeps checked subscriptions without prompting", async () => {
