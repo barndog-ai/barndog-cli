@@ -18,13 +18,13 @@ const kindLabel: Record<SetupSource["scope"]["type"], string> = {
   dev: "personal",
 };
 
+type ModeChoice = { name: string; value: SetupMode };
+
 /**
  * The ways to take a source. An empty source has nothing to pick one by one,
  * and its counts would all be zero, so it offers what follows publication.
  */
-function modeChoices(
-  source: SetupSource,
-): { name: string; value: SetupMode }[] {
+function modeChoices(source: SetupSource): ModeChoice[] {
   if (!source.assets.length) {
     return [
       { name: "All assets, as they're published", value: "all" },
@@ -205,24 +205,19 @@ export function environmentChooser(
       let assetIds: string[] | undefined;
       if (mode === "custom") {
         const width = Math.max(0, ...source.assets.map((a) => a.name.length));
-        if (source.assets.length) {
-          write("");
-        }
-
-        assetIds = source.assets.length
-          ? await checkbox({
-              loop: false,
-              message: `Choose assets from ${titled(source)}`,
-              choices: source.assets.map((asset) => ({
-                name: `${asset.name.padEnd(width)}  ${dim(asset.kind)}`,
-                short: asset.name,
-                value: asset.id,
-                checked: source.selectedIds.includes(asset.id),
-              })),
-              pageSize: 10,
-              theme: checkboxTheme,
-            })
-          : [];
+        write("");
+        assetIds = await checkbox({
+          loop: false,
+          message: `Choose assets from ${titled(source)}`,
+          choices: source.assets.map((asset) => ({
+            name: `${asset.name.padEnd(width)}  ${dim(asset.kind)}`,
+            short: asset.name,
+            value: asset.id,
+            checked: source.selectedIds.includes(asset.id),
+          })),
+          pageSize: 10,
+          theme: checkboxTheme,
+        });
       }
 
       if (

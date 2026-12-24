@@ -175,6 +175,40 @@ test("empty cloud workspace explains that the chosen mode applies to later asset
   });
 });
 
+test("an empty source saved as custom starts on all assets", async () => {
+  const choices = emptyCloudWorkspace();
+  const org = choices.scopes[0]!;
+  choices.previous = {
+    ...choices.previous,
+    subscriptions: [
+      { scope: { type: "org", id: org.id }, mode: "optional", enabled: true },
+    ],
+  };
+
+  vi.mocked(select).mockResolvedValue("all");
+  await environmentChooser(vi.fn())(choices);
+
+  expect(vi.mocked(select).mock.calls[0]![0].default).toBe("all");
+});
+
+test("recommended personal assets explains when none are marked recommended", async () => {
+  const choices = fixture();
+  choices.catalog.distributions = [];
+  vi.mocked(checkbox).mockImplementation(async (options) =>
+    options.choices.map((c) => (c as { value: unknown }).value),
+  );
+
+  vi.mocked(select).mockResolvedValue("recommended");
+  const write = vi.fn();
+  const result = await environmentChooser(write)(choices);
+
+  expect(write.mock.calls.flat().join("\n")).toContain(
+    "None of your personal assets are marked recommended in an organization or team set.",
+  );
+
+  expect(result.individualAssetIds).toEqual([]);
+});
+
 test("empty git workspace keeps checked subscriptions without prompting", async () => {
   const choices = fixture();
   choices.developerId = null;
