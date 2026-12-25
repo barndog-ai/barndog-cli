@@ -42,6 +42,8 @@ npm version patch      # or minor, or prerelease --preid rc; commits and tags
 git push --follow-tags
 ```
 
+The release commit is `chore: release X.Y.Z`: `message` in `.npmrc` sets it for `npm version`, so don't pass `-m`.
+
 The workflow checks that the tag matches `package.json`, runs the full checks, publishes with npm trusted publishing and provenance, and creates a GitHub release with generated notes. A version with a prerelease suffix (`0.2.0-rc.0`) goes to the `next` dist-tag and is marked as a prerelease; everything else goes to `latest`. While the version is 0.x, a minor version marks a large batch of features; everything else, breaking changes included, may go in a patch. Whatever the bump, state every breaking change to the public surface (commands, options, `--json` output, files under `~/.barndog/`): when you finish a change, and in the release notes. Docs describe the latest `main` and don't name a version.
 
 After a command in a terminal, the CLI says when npm has a newer version (`src/features/update-check/`). It only reads a cache that a detached process refreshes at most once a day, and stays quiet with `--json`, in CI, with `BARNDOG_NO_UPDATE_CHECK`, or while BarnDog isn't set up.
