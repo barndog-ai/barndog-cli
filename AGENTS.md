@@ -35,14 +35,23 @@ The command reference at [barndog.dev/docs/cli](https://barndog.dev/docs/cli) is
 
 ## Releases
 
-The version lives only in `package.json`; `barndog --version` reads it at runtime. Every npm version has a matching `vX.Y.Z` Git tag and GitHub release, all created by `.github/workflows/release.yml`. Never run `npm publish` by hand. To release from a clean, up-to-date `main`:
+The version lives only in `package.json`; `barndog --version` reads it at runtime. Every npm version has a matching `vX.Y.Z` Git tag, a `CHANGELOG.md` section and a GitHub release. The tag and the release commit are made by hand; publishing and the GitHub release are done by `.github/workflows/release.yml`. Never run `npm publish` by hand. To release from a clean, up-to-date `main`:
 
 ```sh
-npm version patch      # or minor, or prerelease --preid rc; commits and tags
+npm version patch --no-git-tag-version   # or minor, or prerelease --preid rc; bumps package.json only
+# write the new version's section at the top of CHANGELOG.md
+version=$(node -p "require('./package.json').version")
+git add package.json CHANGELOG.md
+git commit -m "chore: release $version"
+git tag -a "v$version" -m "v$version"
 git push --follow-tags
 ```
 
-The workflow checks that the tag matches `package.json`, runs the full checks, publishes with npm trusted publishing and provenance, and creates a GitHub release with generated notes. A version with a prerelease suffix (`0.2.0-rc.0`) goes to the `next` dist-tag and is marked as a prerelease; everything else goes to `latest`. While the version is 0.x, a minor version marks a large batch of features; everything else, breaking changes included, may go in a patch. Whatever the bump, state every breaking change to the public surface (commands, options, `--json` output, files under `~/.barndog/`): when you finish a change, and in the release notes. Docs describe the latest `main` and don't name a version.
+`npm version` refuses a working tree with changes, so it only bumps the version, and the changelog goes into the same commit by hand. The release commit is always `chore: release X.Y.Z`. The tag must be annotated (`-a`): `--follow-tags` pushes no other kind.
+
+`CHANGELOG.md` is written by hand, newest version first. Each version is a `## X.Y.Z` heading with any of these sections, in this order, leaving out the empty ones: `### Breaking changes`, `### Features`, `### Fixes`, `### Performance`. An entry is one line saying what changed for the person using the CLI, ending with its PR link (`([#21](https://github.com/barndog-ai/barndog-cli/pull/21))`). Leave out changes nobody using the CLI would notice (`chore`, `refactor`, `test`, `ci`, docs inside the repository). Go through every PR merged since the last tag, so none is missed.
+
+The workflow checks that the tag matches `package.json`, runs the full checks, publishes with npm trusted publishing and provenance, and creates a GitHub release whose notes are that version's `CHANGELOG.md` section; it fails if the section is missing. A version with a prerelease suffix (`0.2.0-rc.0`) goes to the `next` dist-tag and is marked as a prerelease; everything else goes to `latest`. While the version is 0.x, a minor version marks a large batch of features; everything else, breaking changes included, may go in a patch. Whatever the bump, state every breaking change to the public surface (commands, options, `--json` output, files under `~/.barndog/`): when you finish a change, and under `### Breaking changes` in `CHANGELOG.md`, saying what to do instead. Docs describe the latest `main` and don't name a version.
 
 After a command in a terminal, the CLI says when npm has a newer version (`src/features/update-check/`). It only reads a cache that a detached process refreshes at most once a day, and stays quiet with `--json`, in CI, with `BARNDOG_NO_UPDATE_CHECK`, or while BarnDog isn't set up.
 
