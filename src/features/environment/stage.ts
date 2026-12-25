@@ -82,6 +82,8 @@ export async function stageAssets(input: {
   vanished: ReadonlySet<string>;
   /** Assets a name clash leaves out of this run. */
   skipped: ReadonlySet<string>;
+  /** Assets a name clash keeps to the tools that have them, by asset ID. */
+  keptIn: ReadonlyMap<string, readonly Harness[]>;
   localNames: Record<string, string>;
   state: State;
   /** Absent when no workspace is connected; the catalog is then empty. */
@@ -91,8 +93,7 @@ export async function stageAssets(input: {
   kept: Secrets;
   runtime: RuntimeContext;
 }): Promise<StagedAssets> {
-  const { invalid, vanished, skipped, localNames, source, harnesses, runtime } =
-    input;
+  const { invalid, vanished, skipped, localNames, source, runtime } = input;
 
   const { home } = runtime;
 
@@ -112,7 +113,14 @@ export async function stageAssets(input: {
     values: ServerValues;
   }[] = [];
 
-  const addSkill = (id: string, source: string, name: string) => {
+  const toolsOf = (id: string) => input.keptIn.get(id) ?? input.harnesses;
+
+  const addSkill = (
+    id: string,
+    source: string,
+    name: string,
+    harnesses: readonly Harness[],
+  ) => {
     if (names.has(name)) {
       throw new CliError(
         `Two enabled Skills are named ${name}`,
@@ -205,6 +213,8 @@ export async function stageAssets(input: {
       continue;
     }
 
+    const harnesses = toolsOf(ref.id);
+
     const reason = invalid.get(ref.id);
     if (reason) {
       // Nothing validates a repo before merge, so a bad change must not uninstall what works.
@@ -260,6 +270,7 @@ export async function stageAssets(input: {
           versionId: ref.publishedVersion,
         }),
         name,
+        harnesses,
       );
     } else if (ref.kind === "mcp") {
       const definition = await source.mcpDefinition(ref);

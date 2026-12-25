@@ -53,10 +53,10 @@ export type ClashChoice =
   | "replace-installed";
 
 /**
- * Callback for deciding a name clash. Without a resolver, the newcomer is
- * skipped for the current run.
+ * Callback for deciding a name clash. Without a resolver, or when it leaves the
+ * clash undecided (undefined), the newcomer is skipped for the current run.
  */
-export type ClashResolver = (clash: Clash) => Promise<ClashChoice>;
+export type ClashResolver = (clash: Clash) => Promise<ClashChoice | undefined>;
 
 const rank: Record<string, number> = {
   local: 0,
@@ -257,8 +257,9 @@ export type ClashOutcome = {
 };
 
 /**
- * Resolves every clash. With a resolver each decision is persisted; without one,
- * the installed asset keeps its name and the newcomer is skipped for this run.
+ * Resolves every clash. Each decision a resolver makes is persisted; without
+ * one, the installed asset keeps its name and the newcomer is skipped for this
+ * run.
  */
 export async function resolveClashes(
   assets: readonly NamedAsset[],
@@ -281,7 +282,8 @@ export async function resolveClashes(
       return { localNames: names, disabledAssetIds: disabled, skipped };
     }
 
-    let choice = resolver ? await resolver(clash) : "skip-incoming";
+    const decided = await resolver?.(clash);
+    let choice = decided ?? "skip-incoming";
     const renames: Partial<Record<ClashChoice, NamedAsset>> = {
       "rename-incoming": clash.incoming,
       "rename-installed": clash.installed,
@@ -312,7 +314,7 @@ export async function resolveClashes(
       choice === "replace-installed" ? clash.installed : clash.incoming;
 
     active = active.filter((asset) => asset.id !== removed.id);
-    if (resolver) {
+    if (decided) {
       disabled.push(removed.id);
     } else {
       skipped.push(clash);

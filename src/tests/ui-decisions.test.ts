@@ -51,7 +51,7 @@ describe("name clash prompt", () => {
   async function offered(overrides: Partial<Clash>) {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(select).mockResolvedValue("skip-incoming");
-    await promptClash({ ...clash, ...overrides });
+    await promptClash({ ...clash, ...overrides }, { saved: true });
 
     return (
       vi.mocked(select).mock.lastCall![0].choices as {
@@ -128,7 +128,7 @@ describe("name clash prompt", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(select).mockResolvedValue("rename-installed");
 
-    expect(await promptClash(clash)).toBe("rename-installed");
+    expect(await promptClash(clash, { saved: true })).toBe("rename-installed");
     expect(vi.mocked(select).mock.lastCall![0].message).toBe(
       "What should BarnDog do?",
     );

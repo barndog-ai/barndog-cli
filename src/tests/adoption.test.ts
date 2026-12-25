@@ -536,6 +536,7 @@ test("adopt passes its options to the adoption functions", async () => {
         return {
           id: "i",
           adopted: [],
+          replaced: [],
           backup: "/b",
           notes: [],
           signIn: [],

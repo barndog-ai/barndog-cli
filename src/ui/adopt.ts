@@ -6,7 +6,6 @@ import {
   adoptionPlan,
   type AdoptionResult,
   type PlannedAsset,
-  type ReplacedAsset,
 } from "../features/adoption/adopt.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 import type { AdoptionSummary } from "../features/adoption/record.js";
@@ -16,7 +15,7 @@ import {
   type NativeAsset,
   type NativeScan,
 } from "../features/adoption/scan.js";
-import { friendlyMessage, promptCancelled } from "../errors.js";
+import { promptCancelled } from "../errors.js";
 import { harnesses, adapters, type Harness } from "../harnesses/registry.js";
 import type { RuntimeContext } from "../runtime.js";
 import {
@@ -31,7 +30,7 @@ import {
   table,
   warn,
 } from "./format.js";
-import { displayPath } from "./output.js";
+import { describeError, displayPath } from "./output.js";
 import { variableProblemLines } from "./variable-problems.js";
 import type { KeptChoice } from "../features/mcps/import.js";
 import {
@@ -270,6 +269,13 @@ export function renderAdoption(
     dim(`Originals are saved in ${displayPath(result.backup, runtime)}`),
   ];
 
+  for (const { kind, name, origin } of result.replaced) {
+    output.push(
+      `${warn("!")} ${assetKinds[kind].one} ${bold(name)} from ${origin} is disabled, because yours has its name now.`,
+      `  ${dim("To bring it back:")} ${bold(`barndog ${assetKinds[kind].command} enable ${name} --origin ${origin}`)}`,
+    );
+  }
+
   for (const note of result.notes) {
     output.push(
       `${warn("!")} ${kindLabels[note.kind]} ${bold(note.name)}: ${note.text}`,
@@ -339,7 +345,6 @@ export type AdoptionPrompt = {
   adoptNative: (
     keys: readonly string[],
     keep: readonly KeptChoice[],
-    options?: { replaces?: readonly ReplacedAsset[] },
   ) => Promise<AdoptionResult>;
   write: (message: string) => void;
   runtime: RuntimeContext;
@@ -440,18 +445,30 @@ async function adoptKeys(
   }
 }
 
+/** Why an adoption failed, with its own fix; `retry` when it names none. */
+function renderAdoptionFailure(error: unknown, retry: string): string[] {
+  const { message, fix, command } = describeError(error);
+  const repair = command ?? fix;
+
+  return [
+    `${warn("!")} Nothing was adopted: ${message}`,
+    ...(command && fix ? [`  ${fix}`] : []),
+    hint(repair ?? retry, "Fix"),
+  ];
+}
+
 /**
  * Adopts what the developer chose to let BarnDog manage when a sync found it
- * under a name BarnDog wanted, and disables the workspace's. The sync is done by then, so a failure here is
+ * under a name BarnDog wanted. The sync is done by then, so a failure here is
  * reported rather than failing the command; what's already adopted is left out.
  */
 export async function adoptAfterSync(
-  replaced: readonly ReplacedAsset[],
+  keys: readonly string[],
   prompt: Omit<AdoptionPrompt, "choose" | "confirm"> & {
     scanNative: () => Promise<NativeScan>;
   },
 ) {
-  const keys = [...new Set(replaced.flatMap((asset) => asset.keys))];
+  const again = `barndog adopt --only ${keys.join(" ")}`;
 
   try {
     const scan = await prompt.scanNative();
@@ -461,38 +478,20 @@ export async function adoptAfterSync(
       return;
     }
 
-    const replaces = replaced.filter((asset) =>
-      asset.keys.some((key) => found.has(key)),
-    );
-
     prompt.write(`\n${heading("adopt")}`);
-    await adoptKeys(
-      scan,
-      open,
-      {
-        ...prompt,
-        adoptNative: (chosen, keep) =>
-          prompt.adoptNative(chosen, keep, { replaces }),
-      },
-      { confirm: false },
-    );
-
-    for (const { kind, name, origin } of replaces) {
-      prompt.write(
-        `${dim(`${origin}'s ${name} is disabled. Bring it back with`)} ${bold(`barndog ${assetKinds[kind].command} enable ${name} --origin ${origin}`)}`,
-      );
-    }
+    await adoptKeys(scan, open, prompt, { confirm: false });
   } catch (error) {
     if (promptCancelled(error)) {
       prompt.write(
-        `${dim("Adoption cancelled; nothing was adopted. Run")} ${bold(`barndog adopt --only ${keys.join(" ")}`)} ${dim("any time.")}`,
+        `${dim("Adoption cancelled; nothing was adopted. Run")} ${bold(again)} ${dim("any time.")}`,
       );
 
       return;
     }
 
-    prompt.write(`${warn("!")} Nothing was adopted: ${friendlyMessage(error)}`);
-    prompt.write(hint(`barndog adopt --only ${keys.join(" ")}`, "Fix"));
+    for (const line of renderAdoptionFailure(error, again)) {
+      prompt.write(line);
+    }
   }
 }
 
@@ -522,7 +521,8 @@ export async function offerAdoptionAtSetup(
       return;
     }
 
-    prompt.write(`${warn("!")} Nothing was adopted: ${friendlyMessage(error)}`);
-    prompt.write(hint("barndog adopt", "Tip") + dim("  try again later"));
+    for (const line of renderAdoptionFailure(error, "barndog adopt")) {
+      prompt.write(line);
+    }
   }
 }

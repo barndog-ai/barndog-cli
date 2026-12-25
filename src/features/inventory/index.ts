@@ -27,7 +27,10 @@ import { missingValues, type Secrets } from "../secrets/index.js";
 import { keptValues } from "../environment/kept-values.js";
 import { resolveAssets } from "../asset-selection/index.js";
 import { installedName, resolveClashes } from "../environment/names.js";
-import { settleForeignNames } from "../environment/foreign-names.js";
+import {
+  linksStillOurs,
+  settleForeignNames,
+} from "../environment/foreign-names.js";
 import { originLabel, scopes } from "../server/origin.js";
 import type { Harness } from "../../harnesses/types.js";
 import type { AssetKind } from "../../config/selection.js";
@@ -204,7 +207,8 @@ export async function inventory(
     throw new SetupRequiredError();
   }
 
-  const state = await readState(home);
+  const recorded = await readState(home);
+  const state = { ...recorded, links: await linksStillOurs(recorded.links) };
   const { native, installed } = state;
   const conn = settings.connection;
   const localNames = settings.localNames ?? {};
@@ -303,7 +307,7 @@ export async function inventory(
         runtime,
       );
 
-      const clashed = foreign.skipped;
+      const clashed = new Set([...foreign.skipped, ...foreign.keptIn.keys()]);
       for (const entry of effective.assets) {
         const { asset } = entry;
         seen.add(asset.id);

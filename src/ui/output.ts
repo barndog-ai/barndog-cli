@@ -10,6 +10,7 @@ import { SetupRequiredError } from "../config/settings.js";
 import {
   foreignFixes,
   keptValuesMessage,
+  staysMessage,
   type SyncEvent,
 } from "../features/environment/events.js";
 import type { HookSkip } from "../features/native/requirements.js";
@@ -371,7 +372,7 @@ function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
 
     return [
       "",
-      `${warn("!")} ${kind.one} ${bold(event.name)} from ${event.origin} was skipped: you already have one with that name in ${event.places.map((place) => displayPath(place.location, runtime)).join(", ")}.`,
+      `${warn("!")} ${kind.one} ${bold(event.name)} from ${event.origin} was skipped: you already have one with that name in ${event.places.map((place) => displayPath(place.location, runtime)).join(", ")}. ${staysMessage(event)}`.trimEnd(),
       ...(fixes.rename
         ? [
             `  ${hint(fixes.rename, "Fix")}`,
@@ -397,7 +398,7 @@ function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
 /** A failure as people read it: what happened, how to fix it, and the command that does. */
 type ErrorDescription = { message: string; fix?: string; command?: string };
 
-function describeError(error: unknown): ErrorDescription {
+export function describeError(error: unknown): ErrorDescription {
   if (error instanceof LoginRequiredError) {
     return { message: error.message, fix: error.fix };
   }

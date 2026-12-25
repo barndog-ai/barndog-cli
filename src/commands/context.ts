@@ -86,10 +86,7 @@ import type {
   MoveResult,
 } from "../features/migration/move.js";
 import type { ImportUpdate } from "../features/imports/local.js";
-import type {
-  AdoptionResult,
-  ReplacedAsset,
-} from "../features/adoption/adopt.js";
+import type { AdoptionResult } from "../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../features/adoption/record.js";
 import type { UndoResult, UndoTarget } from "../features/adoption/undo.js";
 import type { NativeScan } from "../features/adoption/scan.js";
@@ -218,11 +215,10 @@ type FeatureFunctions = {
   validateFolder: (directory: string) => Promise<FolderSummary>;
   migrate: (options: MigrateOptions) => Promise<MigrationReport>;
 
-  scanNative: () => Promise<NativeScan>;
+  scanNative: (harnesses?: readonly Harness[]) => Promise<NativeScan>;
   adoptNative: (
     keys: readonly string[],
     keep: readonly KeptChoice[],
-    options?: { replaces?: readonly ReplacedAsset[] },
   ) => Promise<AdoptionResult>;
   listAdoptions: () => Promise<AdoptionSummary[]>;
   undoAdoption: (target: UndoTarget) => Promise<UndoResult>;

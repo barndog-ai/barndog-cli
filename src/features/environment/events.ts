@@ -1,4 +1,5 @@
 import type { Link } from "../../config/state.js";
+import { adapters } from "../../harnesses/registry.js";
 import type { Harness } from "../../harnesses/types.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import type { HookSkip } from "../native/requirements.js";
@@ -25,9 +26,10 @@ export type ForeignPlace = {
 
 /**
  * BarnDog's copy was left out of this run because a coding tool already has
- * one of the developer's own under `name`, at each of `places`. `keys` name
- * those for `barndog adopt --only`; `rename` is a name BarnDog's could take
- * instead, when one is free.
+ * one of the developer's own under `name`, at each of `places`. `keptIn` are
+ * the tools where BarnDog's copy was already installed, which keep it. `keys`
+ * name the developer's for `barndog adopt --only`; `rename` is a name BarnDog's
+ * could take instead, when one is free.
  */
 export type ForeignEvent = {
   type: "foreign";
@@ -35,6 +37,7 @@ export type ForeignEvent = {
   name: string;
   origin: string;
   places: ForeignPlace[];
+  keptIn: Harness[];
   keys: string[];
   rename?: string;
 };
@@ -115,6 +118,12 @@ export function keptValuesMessage(event: KeptValuesEvent): string {
 /** What an `unassigned-value` event means, as one sentence. */
 export const unassignedValueMessage = (variable: string) =>
   `BarnDog keeps a value for ${variable} from before each value belonged to one MCP server, and no server has it yet.`;
+
+/** Where a `foreign` event's asset goes on working, as a sentence; empty when nowhere. */
+export const staysMessage = ({ keptIn }: ForeignEvent) =>
+  keptIn.length
+    ? `It stays in ${keptIn.map((harness) => adapters[harness].name).join(", ")}.`
+    : "";
 
 /** The commands that settle a `foreign` event. */
 export type ForeignFixes = {

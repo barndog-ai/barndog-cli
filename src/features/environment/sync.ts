@@ -12,7 +12,12 @@ import { type ClashResolver } from "./names.js";
 import { selectionState, withSelection } from "../../config/environment.js";
 import type { SyncEvent } from "./events.js";
 import { heldName, settleNames } from "./settle-names.js";
-import { settleForeignNames, type ForeignResolver } from "./foreign-names.js";
+import {
+  linksStillOurs,
+  settleForeignNames,
+  type ForeignResolver,
+  type ReservedName,
+} from "./foreign-names.js";
 import { stageAssets } from "./stage.js";
 import { mcpRecords } from "./mcp-records.js";
 import { assertSupportedConfigHomes, startupEntries } from "./own-entries.js";
@@ -57,11 +62,13 @@ export type SyncOptions = {
   checkpoint?: (index: number) => Promise<void>;
   catalog?: AssetCatalog;
   dryRun?: boolean;
-  /** false never prompts, even when a terminal resolver is registered. */
+  /** false never prompts, even when a terminal resolver is registered; a resolver given here still decides. */
   prompt?: boolean;
   resolveClash?: ClashResolver;
   /** Settles a clash with a Skill or MCP server of the developer's own. */
   resolveForeign?: ForeignResolver;
+  /** Names the developer's own assets are about to take back. */
+  reserved?: readonly ReservedName[];
   /** How a repo-backed workspace looks for new commits. */
   refresh?: RefreshPolicy;
   source?: WorkspaceSource;
@@ -73,18 +80,20 @@ export const clashPrompt: {
   foreign?: ForeignResolver;
 } = {};
 
-/** Who settles name clashes this run; nobody for a dry run or `prompt: false`. */
+/** Who settles name clashes this run; nobody for a dry run, and no prompt for `prompt: false`. */
 function resolvers(options: SyncOptions): {
   clash?: ClashResolver;
   foreign?: ForeignResolver;
 } {
-  if (options.prompt === false || options.dryRun) {
+  if (options.dryRun) {
     return {};
   }
 
+  const prompts = options.prompt === false ? {} : clashPrompt;
+
   return {
-    clash: options.resolveClash ?? clashPrompt.resolver,
-    foreign: options.resolveForeign ?? clashPrompt.foreign,
+    clash: options.resolveClash ?? prompts.resolver,
+    foreign: options.resolveForeign ?? prompts.foreign,
   };
 }
 
@@ -117,7 +126,12 @@ export async function synchronize(
     const stateFile = barndogPaths(home).state;
     const rawState = await fileText(stateFile);
 
-    const before = await readState(home);
+    const recorded = await readState(home);
+    const before = {
+      ...recorded,
+      links: await linksStillOurs(recorded.links),
+    };
+
     const { native: oldNative, installed: installedState } = before;
 
     let selection = selectionState(settings);
@@ -207,12 +221,14 @@ export async function synchronize(
     const foreign = await settleForeignNames(
       {
         assets: effective.assets,
-        skipped: settled.skipped,
+        // Whatever was just turned down isn't asked about again.
+        skipped: new Set([...settled.skipped, ...settled.disabledAssetIds]),
         invalid,
         state: before,
         localNames: settled.localNames,
         savedNames,
         harnesses: settings.harnesses,
+        reserved: options.reserved,
         resolver: ask.foreign,
       },
       runtime,
@@ -239,6 +255,7 @@ export async function synchronize(
       invalid,
       vanished,
       skipped,
+      keptIn: foreign.keptIn,
       localNames,
       state: before,
       source,

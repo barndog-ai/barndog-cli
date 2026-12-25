@@ -19,6 +19,7 @@ import { ifExists, writeAtomic } from "../../shared/files.js";
 import { defined } from "../../shared/lookup.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import type { SyncEvent } from "../environment/events.js";
+import type { ClashResolver, NamedKind } from "../environment/names.js";
 import { synchronize } from "../environment/sync.js";
 import { locked } from "../environment/transaction.js";
 import { ensureLocalWorkspace } from "../imports/local.js";
@@ -33,9 +34,9 @@ import {
 } from "../mcps/import.js";
 import { writePackage } from "../workspace/directory.js";
 import { localRepoSource } from "../workspace/repo-source.js";
+import { originLabel } from "../server/origin.js";
 import { copyFingerprint, installed } from "./copies.js";
 import { takeOut } from "./originals.js";
-import { disableReplaced } from "./replaced.js";
 import { restore } from "./restore.js";
 import {
   readAdoptions,
@@ -108,14 +109,12 @@ export function adoptionPlan(
   return [...planned.values()];
 }
 
-/** A workspace asset the developer turned down for their own of the same name. */
-export type ReplacedAsset = {
+/** A workspace asset an adoption disabled, because an adopted one took its name. */
+type ReplacedAsset = {
   id: string;
-  kind: "skill" | "mcp";
+  kind: NamedKind;
   name: string;
   origin: string;
-  /** The developer's own, as `--only` names them. */
-  keys: readonly string[];
 };
 
 /** Something to do for one adopted asset. */
@@ -129,6 +128,8 @@ type AdoptionNote = {
 export type AdoptionResult = {
   id: string;
   adopted: PlannedAsset[];
+  /** Workspace assets disabled for the adopted ones, until undo. */
+  replaced: ReplacedAsset[];
   /** Where the originals wait until undo. */
   backup: string;
   /** What to do before an adopted asset works. */
@@ -201,8 +202,6 @@ export async function adoptNative(
   /** The MCP values BarnDog keeps on this machine (see `mcp env`). */
   keep: readonly KeptChoice[],
   runtime: RuntimeContext,
-  /** `replaces` is disabled along with the adoption, until it's undone. */
-  options: { replaces?: readonly ReplacedAsset[] } = {},
 ): Promise<AdoptionResult> {
   const { home } = runtime;
 
@@ -263,16 +262,6 @@ export async function adoptNative(
       }),
     };
 
-    record.replaced = options.replaces?.flatMap(
-      ({ id: assetId, keys: own }) => {
-        const item = record.items.find((candidate) =>
-          own.includes(candidate.key),
-        );
-
-        return item ? [{ assetId, copy: item.copy }] : [];
-      },
-    );
-
     // Undo removes every copy, so none may be there already.
     for (const item of record.items) {
       if ((await ifExists(lstat(item.copy))) !== null) {
@@ -288,7 +277,7 @@ export async function adoptNative(
     const values = { forget: async () => {} };
 
     try {
-      const events = await apply(
+      const { events, replaced } = await apply(
         { record, plan, sourceOf, workspace, keep, values },
         runtime,
       );
@@ -296,6 +285,7 @@ export async function adoptNative(
       return {
         id,
         adopted: plan,
+        replaced,
         backup: paths.folder,
         ...adoptionNotes(plan, sourceOf, keep),
         signIn: await signInTools(
@@ -323,6 +313,46 @@ export async function adoptNative(
   });
 }
 
+/**
+ * Settles each clash between an adopted asset and a workspace asset for the
+ * adopted one, which the developer chose, and lists what that disables. Other
+ * clashes stay undecided. The record names each asset before the sync disables
+ * it, so undo can always enable it again.
+ */
+function preferAdopted(record: Adoption, home: string) {
+  const replaced: ReplacedAsset[] = [];
+  const itemOf = (id: string) =>
+    record.items.find((item) => item.assetId === id);
+
+  const resolver: ClashResolver = async ({ kind, installed, incoming }) => {
+    const [item, other] = itemOf(installed.id)
+      ? [itemOf(installed.id), incoming]
+      : [itemOf(incoming.id), installed];
+
+    if (!item) {
+      return undefined;
+    }
+
+    replaced.push({
+      id: other.id,
+      kind,
+      name: other.name,
+      origin: originLabel(other.origin),
+    });
+
+    record.replaced = [
+      ...(record.replaced ?? []),
+      { assetId: other.id, copy: item.copy },
+    ];
+
+    await writeAdoption(record, home);
+
+    return other === incoming ? "skip-incoming" : "replace-installed";
+  };
+
+  return { replaced, resolver };
+}
+
 async function apply(
   input: {
     record: Adoption;
@@ -334,7 +364,7 @@ async function apply(
     values: { forget: () => Promise<void> };
   },
   runtime: RuntimeContext,
-): Promise<SyncEvent[]> {
+): Promise<Pick<AdoptionResult, "events" | "replaced">> {
   const { home } = runtime;
   const { record, plan, sourceOf, workspace } = input;
 
@@ -420,35 +450,23 @@ async function apply(
     await takeOut(item.harness, item.original, item.backup);
   }
 
-  await disableReplaced(record, home);
+  const { replaced, resolver } = preferAdopted(record, home);
   const events = await synchronize(undefined, runtime, undefined, {
     prompt: false,
+    resolveClash: resolver,
   });
 
   const state = await readState(home);
   const missing = record.items.filter((item) => !installed(item, state));
   if (missing.length) {
-    const clashes = events.flatMap((event) => {
-      if (
-        event.type === "clash" &&
-        missing.some((item) => item.name === event.skipped.name)
-      ) {
-        return [
-          `BarnDog already installs ${assetKinds[event.kind].a} named ${event.installed.name} from ${event.installed.origin}.`,
-        ];
-      }
-
-      if (
-        event.type === "foreign" &&
-        missing.some((item) => item.name === event.name)
-      ) {
-        return [
-          `Something else named ${event.name} is already in ${event.places.map((place) => place.location).join(", ")}.`,
-        ];
-      }
-
-      return [];
-    });
+    const clashes = events.flatMap((event) =>
+      event.type === "foreign" &&
+      missing.some((item) => item.name === event.name)
+        ? [
+            `Something else named ${event.name} is already in ${event.places.map((place) => place.location).join(", ")}.`,
+          ]
+        : [],
+    );
 
     throw new CliError(
       `BarnDog couldn't install ${missing.map((item) => item.key).join(", ")}, so nothing was adopted. ${clashes.join(" ")}`.trim(),
@@ -459,7 +477,7 @@ async function apply(
   record.status = "applied";
   await writeAdoption(record, home);
 
-  return events;
+  return { events, replaced };
 }
 
 async function writeCopy(

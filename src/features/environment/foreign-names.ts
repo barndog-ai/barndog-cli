@@ -7,7 +7,7 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { State } from "../../config/state.js";
+import type { Link, State } from "../../config/state.js";
 import { nativeFile, skillDirectory } from "../../harnesses/registry.js";
 import type { Harness } from "../../harnesses/types.js";
 import type { RuntimeContext } from "../../runtime.js";
@@ -30,7 +30,11 @@ export type ForeignClash = {
   kind: NamedKind;
   name: string;
   asset: Pick<NamedAsset, "id" | "name" | "origin">;
+  /** The tools this sync installs into. */
+  harnesses: readonly Harness[];
   places: ForeignPlace[];
+  /** The tools without a clash where BarnDog's copy is installed already. */
+  keptIn: Harness[];
   /** The developer's copies as `barndog adopt --only` names them, one per place. */
   keys: string[];
   /** The name BarnDog's copy would take instead; undefined when that name is taken too. */
@@ -41,7 +45,7 @@ export type ForeignClash = {
  * How the developer settles a clash with something of their own: install
  * BarnDog's under another name, leave BarnDog's out, or let BarnDog adopt
  * theirs. Rename and skip are saved; adopting is done by the caller after the
- * sync, which leaves BarnDog's copy out for this run.
+ * sync, which installs BarnDog's copy nowhere new in this run.
  */
 export type ForeignChoice =
   "rename-incoming" | "skip-incoming" | "adopt-existing";
@@ -52,10 +56,38 @@ export type ForeignResolver = (clash: ForeignClash) => Promise<ForeignChoice>;
 export type SettledForeignNames = {
   localNames: Record<string, string>;
   disabledAssetIds: string[];
-  /** Left out of this run only, whether skipped or waiting to be adopted. */
+  /** Installed nowhere in this run only, whether skipped or waiting to be adopted. */
   skipped: Set<string>;
+  /**
+   * Assets installed nowhere new in this run, by asset ID, and the tools that
+   * have them already. Those keep them, so a clash in one tool never takes an
+   * asset out of another.
+   */
+  keptIn: Map<string, readonly Harness[]>;
   events: SyncEvent[];
 };
+
+/**
+ * A name in one tool that the developer's own asset is about to take back, so
+ * a sync leaves it free even where BarnDog's copy holds it now.
+ */
+export type ReservedName = { harness: Harness; kind: NamedKind; name: string };
+
+/**
+ * The Skill links that are still BarnDog's. A folder or file at a link's path
+ * was put there by the developer since, so it's theirs, not a changed link.
+ */
+export async function linksStillOurs(links: readonly Link[]): Promise<Link[]> {
+  const ours: Link[] = [];
+  for (const link of links) {
+    const info = await ifExists(lstat(link.target));
+    if (!info || info.isSymbolicLink()) {
+      ours.push(link);
+    }
+  }
+
+  return ours;
+}
 
 /** A tool's MCP settings file and the server names it already holds. */
 type ServerNames = (harness: Harness) => {
@@ -86,8 +118,9 @@ function serverNames(runtime: RuntimeContext): ServerNames {
 }
 
 /**
- * Where each tool already has something of the developer's under `name`.
- * BarnDog's own links and entries, recorded in `state.json`, don't count.
+ * Where each tool already has something of the developer's under `name`, or is
+ * about to get it back. BarnDog's own links and entries, recorded in
+ * `state.json`, don't count.
  */
 async function foreignPlaces(
   input: {
@@ -95,6 +128,7 @@ async function foreignPlaces(
     name: string;
     harnesses: readonly Harness[];
     state: State;
+    reserved: readonly ReservedName[] | undefined;
     servers: ServerNames;
   },
   runtime: RuntimeContext,
@@ -104,11 +138,17 @@ async function foreignPlaces(
 
   const places: ForeignPlace[] = [];
   for (const harness of harnesses) {
+    const reserved = input.reserved?.some(
+      (own) =>
+        own.harness === harness && own.kind === kind && own.name === name,
+    );
+
     if (kind === "skill") {
       const path = join(skillDirectory(harness, home), name);
       if (
-        !state.links.some((link) => link.target === path) &&
-        (await ifExists(lstat(path))) !== null
+        reserved ||
+        (!state.links.some((link) => link.target === path) &&
+          (await ifExists(lstat(path))) !== null)
       ) {
         places.push({ harness, location: path });
       }
@@ -118,11 +158,12 @@ async function foreignPlaces(
 
     const { file, names } = servers(harness);
     if (
-      (await names).has(name) &&
-      !state.native.some(
-        (entry) =>
-          entry.kind === "mcp" && entry.file === file && entry.key === name,
-      )
+      reserved ||
+      ((await names).has(name) &&
+        !state.native.some(
+          (entry) =>
+            entry.kind === "mcp" && entry.file === file && entry.key === name,
+        ))
     ) {
       places.push({ harness, location: file });
     }
@@ -131,10 +172,24 @@ async function foreignPlaces(
   return places;
 }
 
+/** The tools without a clash that `state.json` says have the asset, under any name. */
+const worksIn = (
+  id: string,
+  places: readonly ForeignPlace[],
+  harnesses: readonly Harness[],
+  state: State,
+): Harness[] =>
+  harnesses.filter(
+    (harness) =>
+      [...state.links, ...state.native].some(
+        (entry) => entry.id === id && entry.harness === harness,
+      ) && !places.some((place) => place.harness === harness),
+  );
+
 /**
  * Settles every clash with the developer's own Skills and MCP servers. With a
- * resolver each rename or skip is saved; without one, BarnDog's copy is left
- * out of this run and an event says how to fix it.
+ * resolver each rename or skip is saved; without one, BarnDog's copy is
+ * installed nowhere new in this run and an event says how to fix it.
  */
 export async function settleForeignNames(
   input: {
@@ -149,15 +204,20 @@ export async function settleForeignNames(
     /** `localNames` as `config.yaml` has them, before this sync. */
     savedNames: Record<string, string>;
     harnesses: readonly Harness[];
+    reserved?: readonly ReservedName[];
     resolver: ForeignResolver | undefined;
   },
   runtime: RuntimeContext,
 ): Promise<SettledForeignNames> {
-  const { assets, invalid, state, harnesses, resolver } = input;
+  const { assets, invalid, state, harnesses, reserved, resolver } = input;
 
   const servers = serverNames(runtime);
+  const placesOf = (kind: NamedKind, name: string) =>
+    foreignPlaces({ kind, name, harnesses, state, reserved, servers }, runtime);
+
   let localNames = { ...input.localNames };
   const skipped = new Set(input.skipped);
+  const keptIn = new Map<string, readonly Harness[]>();
   const disabled: string[] = [];
   const events: SyncEvent[] = [];
 
@@ -187,21 +247,12 @@ export async function settleForeignNames(
   ) =>
     assetKinds[asset.kind].validName(name) &&
     !barnDogInstalls(asset.kind, name, asset.id) &&
-    !(
-      await foreignPlaces(
-        { kind: asset.kind, name, harnesses, state, servers },
-        runtime,
-      )
-    ).length;
+    !(await placesOf(asset.kind, name)).length;
 
   for (const asset of candidates) {
     const { kind } = asset;
     const name = installedName(asset, localNames);
-    const places = await foreignPlaces(
-      { kind, name, harnesses, state, servers },
-      runtime,
-    );
-
+    const places = await placesOf(kind, name);
     if (!places.length) {
       continue;
     }
@@ -222,46 +273,53 @@ export async function settleForeignNames(
       kind,
       name,
       asset: { id: asset.id, name: asset.name, origin: asset.origin },
+      harnesses,
       places,
+      keptIn: worksIn(asset.id, places, harnesses, state),
       keys: places.map((place) =>
         nativeAssetKey({ harness: place.harness, kind, name }),
       ),
       rename: renameFree ? candidate : undefined,
     };
 
-    let choice: ForeignChoice = resolver
-      ? await resolver(clash)
-      : "skip-incoming";
-
-    if (choice === "rename-incoming" && !clash.rename) {
-      choice = "skip-incoming";
-    }
-
+    const choice = await resolver?.(clash);
     if (choice === "rename-incoming" && clash.rename) {
       localNames = { ...localNames, [asset.id]: clash.rename };
       continue;
     }
 
-    skipped.add(asset.id);
-    if (choice === "adopt-existing") {
-      continue;
-    }
-
-    if (resolver) {
+    // A rename answered when no name is free leaves BarnDog's copy out instead.
+    if (choice === "rename-incoming" || choice === "skip-incoming") {
+      skipped.add(asset.id);
       disabled.push(asset.id);
       continue;
     }
 
-    events.push({
-      type: "foreign",
-      kind,
-      name,
-      origin: originLabel(asset.origin),
-      places,
-      keys: clash.keys,
-      rename: clash.rename,
-    });
+    if (clash.keptIn.length) {
+      keptIn.set(asset.id, clash.keptIn);
+    } else {
+      skipped.add(asset.id);
+    }
+
+    if (!choice) {
+      events.push({
+        type: "foreign",
+        kind,
+        name,
+        origin: originLabel(asset.origin),
+        places,
+        keptIn: clash.keptIn,
+        keys: clash.keys,
+        rename: clash.rename,
+      });
+    }
   }
 
-  return { localNames, disabledAssetIds: disabled, skipped, events };
+  return {
+    localNames,
+    disabledAssetIds: disabled,
+    skipped,
+    keptIn,
+    events,
+  };
 }

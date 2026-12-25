@@ -70,7 +70,7 @@ const recordSchema = z.looseObject({
   /** Copies of each settings file taken before BarnDog first changed it. */
   files: z.array(z.strictObject({ file: z.string(), backup: z.string() })),
   items: z.array(itemSchema),
-  /** Workspace assets disabled because the developer kept their own, by the copy that took the name. */
+  /** Workspace assets this adoption disabled, by the copy that took the name. */
   replaced: z
     .array(z.strictObject({ assetId: z.string(), copy: z.string() }))
     .optional(),

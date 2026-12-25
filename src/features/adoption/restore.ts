@@ -1,16 +1,31 @@
 import { rm } from "node:fs/promises";
 
-import { readState } from "../../config/state.js";
+import { readState, type State } from "../../config/state.js";
 import type { RuntimeContext } from "../../runtime.js";
+import type { ReservedName } from "../environment/foreign-names.js";
 import { synchronize } from "../environment/sync.js";
 import { installed } from "./copies.js";
 import { putBack } from "./originals.js";
 import { enableReplaced } from "./replaced.js";
 import { writeAdoption, type AdoptedItem, type Adoption } from "./record.js";
 
+/** Whether BarnDog has something installed right where an original goes back. */
+function placeTaken({ original }: AdoptedItem, state: State) {
+  return original.type === "entry"
+    ? original.kind === "mcp" &&
+        state.native.some(
+          (entry) =>
+            entry.kind === "mcp" &&
+            entry.file === original.file &&
+            entry.key === original.key,
+        )
+    : state.links.some((link) => link.target === original.path);
+}
+
 /**
- * Removes BarnDog's copies of `items`, syncs so its installations go, and puts
- * the originals back. Safe to run again: each step checks what is still to do.
+ * Removes BarnDog's copies of `items`, syncs so its installations go and no
+ * workspace asset takes an original's place, and puts the originals back. Safe
+ * to run again: each step checks what is still to do.
  */
 export async function restore(
   record: Adoption,
@@ -24,8 +39,13 @@ export async function restore(
   }
 
   const state = await readState(home);
-  if (items.some((item) => installed(item, state))) {
-    await synchronize(undefined, runtime, undefined, { prompt: false });
+  if (items.some((item) => installed(item, state) || placeTaken(item, state))) {
+    await synchronize(undefined, runtime, undefined, {
+      prompt: false,
+      reserved: items.flatMap(({ harness, kind, name }): ReservedName[] =>
+        kind === "hook" ? [] : [{ harness, kind, name }],
+      ),
+    });
   }
 
   for (const item of items) {
@@ -33,7 +53,6 @@ export async function restore(
     item.undone = true;
   }
 
-  // Only now: the sync above would have installed it where an original goes back.
   await enableReplaced(record, items, home);
 
   record.status = record.items.every((item) => item.undone)

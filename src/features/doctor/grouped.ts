@@ -8,6 +8,7 @@ import { only } from "../../shared/lookup.js";
 import { requirementFix, requirementMessage } from "../native/requirements.js";
 import {
   foreignFixes,
+  staysMessage,
   unassignedValueMessage,
   unsetValueMessage,
   type SyncEvent,
@@ -197,7 +198,8 @@ export function foreignChecks(events: readonly SyncEvent[]): Check[] {
       {
         name: "Name clash",
         status: "warn",
-        detail: `${event.origin} ${event.name} is skipped: you already have ${kind.a} with that name in ${event.places.map((place) => place.location).join(", ")}.`,
+        detail:
+          `${event.origin} ${event.name} is skipped: you already have ${kind.a} with that name in ${event.places.map((place) => place.location).join(", ")}. ${staysMessage(event)}`.trim(),
         fix: fixes.rename ?? fixes.adopt,
       },
     ];

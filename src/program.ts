@@ -60,7 +60,7 @@ import { repoStatus, workspaceUrl } from "./features/inspection/index.js";
 import { validateFolder } from "./features/workspace/assets.js";
 import { migrate } from "./features/migration/migrate.js";
 import { listLocalAssets, moveLocalAssets } from "./features/migration/move.js";
-import { adoptNative, type ReplacedAsset } from "./features/adoption/adopt.js";
+import { adoptNative } from "./features/adoption/adopt.js";
 import { undoAdoption } from "./features/adoption/undo.js";
 import { listAdoptions } from "./features/adoption/record.js";
 import { scanNative } from "./features/adoption/scan.js";
@@ -417,8 +417,8 @@ export function captureRuntime(
 /** Construct a fresh parser for every invocation or test; command behavior is independently injectable. */
 export function createProgram(options: ProgramOptions = {}): Command {
   const write = options.write ?? console.log;
-  /** What a sync's clash prompt chose to replace with the developer's own once that sync is done. */
-  const replaced: ReplacedAsset[] = [];
+  /** What a sync's clash prompt chose to adopt once that sync is done, as `adopt --only` names it. */
+  const toAdopt: string[] = [];
   // The one place the real home directory is read; everything below takes it.
   const runtime = options.runtime ?? captureRuntime(options);
   const { home } = runtime;
@@ -519,13 +519,13 @@ export function createProgram(options: ProgramOptions = {}): Command {
     doctor: options.doctor ?? (() => doctor(runtime)),
     workspaceUrl: options.workspaceUrl ?? (() => workspaceUrl(runtime)),
     repoStatus: options.repoStatus ?? (() => repoStatus(runtime)),
-    scanNative: options.scanNative ?? (() => scanNative(runtime)),
+    scanNative:
+      options.scanNative ?? ((harnesses) => scanNative(runtime, harnesses)),
     uninstallSurvey:
       options.uninstallSurvey ?? (() => uninstallSurvey(runtime)),
     uninstall: options.uninstall ?? ((choices) => uninstall(choices, runtime)),
     adoptNative:
-      options.adoptNative ??
-      ((keys, keep, choices) => adoptNative(keys, keep, runtime, choices)),
+      options.adoptNative ?? ((keys, keep) => adoptNative(keys, keep, runtime)),
     listAdoptions: options.listAdoptions ?? (() => listAdoptions(home)),
     undoAdoption:
       options.undoAdoption ?? ((target) => undoAdoption(target, runtime)),
@@ -717,6 +717,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
       interactive?: boolean;
     }>();
 
+    // `sync --config` applies a prompt's answer to that run and saves nothing.
+    const { config } = action.opts<{ config?: string }>();
+    const saved = config === undefined;
+
     mode.json = !!flags.json;
     mode.interactive =
       mode.interactive &&
@@ -725,17 +729,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
       !runtime.env.CI;
 
     if (!options.synchronize && mode.interactive) {
-      clashPrompt.resolver = promptClash;
+      clashPrompt.resolver = (clash) => promptClash(clash, { saved });
       clashPrompt.foreign = foreignPrompt({
-        // A scan that fails only means adopting isn't offered; the sync goes on.
-        adoptable: async () =>
-          new Set(
-            await context.scanNative().then(
-              (scan) => scan.assets.map((asset) => asset.key),
-              () => [],
-            ),
-          ),
-        adopt: (asset) => replaced.push(asset),
+        saved,
+        scanNative: context.scanNative,
+        adopt: (keys) => toAdopt.push(...keys),
       });
     } else if (!mode.interactive) {
       clashPrompt.resolver = undefined;
@@ -752,9 +750,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   // Adopting runs a sync of its own, so what a sync's clash prompt chose to adopt waits until it's done.
   program.hook("postAction", async () => {
-    const assets = replaced.splice(0);
-    if (assets.length) {
-      await adoptAfterSync(assets, {
+    const keys = toAdopt.splice(0);
+    if (keys.length) {
+      await adoptAfterSync(keys, {
         scanNative: context.scanNative,
         adoptNative: context.adoptNative,
         write,
