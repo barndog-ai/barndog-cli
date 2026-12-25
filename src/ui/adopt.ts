@@ -7,6 +7,7 @@ import {
   type AdoptionResult,
   type PlannedAsset,
 } from "../features/adoption/adopt.js";
+import { assetKinds } from "../features/asset-kinds/index.js";
 import type { AdoptionSummary } from "../features/adoption/record.js";
 import type { UndoResult } from "../features/adoption/undo.js";
 import {
@@ -14,7 +15,7 @@ import {
   type NativeAsset,
   type NativeScan,
 } from "../features/adoption/scan.js";
-import { friendlyMessage, promptCancelled } from "../errors.js";
+import { promptCancelled } from "../errors.js";
 import { harnesses, adapters, type Harness } from "../harnesses/registry.js";
 import type { RuntimeContext } from "../runtime.js";
 import {
@@ -29,7 +30,7 @@ import {
   table,
   warn,
 } from "./format.js";
-import { displayPath } from "./output.js";
+import { describeError, displayPath } from "./output.js";
 import { variableProblemLines } from "./variable-problems.js";
 import type { KeptChoice } from "../features/mcps/import.js";
 import {
@@ -268,6 +269,13 @@ export function renderAdoption(
     dim(`Originals are saved in ${displayPath(result.backup, runtime)}`),
   ];
 
+  for (const { kind, name, origin } of result.replaced) {
+    output.push(
+      `${warn("!")} ${assetKinds[kind].one} ${bold(name)} from ${origin} is disabled, because yours has its name now.`,
+      `  ${dim("To bring it back:")} ${bold(`barndog ${assetKinds[kind].command} enable ${name} --origin ${origin}`)}`,
+    );
+  }
+
   for (const note of result.notes) {
     output.push(
       `${warn("!")} ${kindLabels[note.kind]} ${bold(note.name)}: ${note.text}`,
@@ -384,6 +392,21 @@ export async function offerAdoption(scan: NativeScan, prompt: AdoptionPrompt) {
     return;
   }
 
+  await adoptKeys(scan, keys, prompt, { confirm: true });
+}
+
+/**
+ * Shows the plan for `keys`, asks which MCP values to keep, and adopts them;
+ * with `confirm`, asks first whether to go ahead.
+ */
+async function adoptKeys(
+  scan: NativeScan,
+  keys: readonly string[],
+  prompt: AdoptionPrompt,
+  options: { confirm: boolean },
+) {
+  const { write } = prompt;
+
   const plan = adoptionPlan(scan, keys);
   write("");
   for (const line of renderPlan(plan)) {
@@ -391,7 +414,7 @@ export async function offerAdoption(scan: NativeScan, prompt: AdoptionPrompt) {
   }
 
   write("");
-  if (!(await (prompt.confirm ?? confirmAdoption)(plan))) {
+  if (options.confirm && !(await (prompt.confirm ?? confirmAdoption)(plan))) {
     write(dim("Nothing adopted."));
 
     return;
@@ -422,6 +445,60 @@ export async function offerAdoption(scan: NativeScan, prompt: AdoptionPrompt) {
   }
 }
 
+/** Why an adoption failed, with its own fix; `retry` when it names none. */
+export function renderAdoptionFailure(
+  error: unknown,
+  retry: string,
+  outcome = "Nothing was adopted",
+): string[] {
+  const { message, fix, command } = describeError(error);
+  const repair = command ?? fix;
+
+  return [
+    `${warn("!")} ${outcome}: ${message}`,
+    ...(command && fix ? [`  ${fix}`] : []),
+    hint(repair ?? retry, "Fix"),
+  ];
+}
+
+/**
+ * Adopts what the developer chose to let BarnDog manage when a sync found it
+ * under a name BarnDog wanted. The sync is done by then, so a failure here is
+ * reported rather than failing the command; what's already adopted is left out.
+ */
+export async function adoptAfterSync(
+  keys: readonly string[],
+  prompt: Omit<AdoptionPrompt, "choose" | "confirm"> & {
+    scanNative: () => Promise<NativeScan>;
+  },
+) {
+  const again = `barndog adopt --only ${keys.join(" ")}`;
+
+  try {
+    const scan = await prompt.scanNative();
+    const found = new Set(scan.assets.map((asset) => asset.key));
+    const open = keys.filter((key) => found.has(key));
+    if (!open.length) {
+      return;
+    }
+
+    prompt.write(`\n${heading("adopt")}`);
+    await adoptKeys(scan, open, prompt, { confirm: false });
+  } catch (error) {
+    if (promptCancelled(error)) {
+      prompt.write(
+        `${dim("Adoption cancelled; nothing was adopted. Run")} ${bold(again)} ${dim("any time.")}`,
+      );
+
+      return;
+    }
+
+    for (const line of renderAdoptionFailure(error, again)) {
+      prompt.write(line);
+    }
+  }
+}
+
 /**
  * First-time setup offers to adopt what the tools already have. Setup is saved
  * by then, so a failure here is reported rather than failing setup.
@@ -448,7 +525,8 @@ export async function offerAdoptionAtSetup(
       return;
     }
 
-    prompt.write(`${warn("!")} Nothing was adopted: ${friendlyMessage(error)}`);
-    prompt.write(hint("barndog adopt", "Tip") + dim("  try again later"));
+    for (const line of renderAdoptionFailure(error, "barndog adopt")) {
+      prompt.write(line);
+    }
   }
 }

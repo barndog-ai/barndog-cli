@@ -11,7 +11,7 @@ import { treeFingerprint } from "../workspace/tree.js";
 import type { SelectionResult } from "../asset-selection/types.js";
 import { originLabel } from "../server/origin.js";
 import type { SyncEvent } from "./events.js";
-import { resolveClashes, type ClashResolver } from "./names.js";
+import { resolveClashes, type ClashResolver, type TakenIn } from "./names.js";
 
 /** The name an asset is installed under right now, whatever settings say it should be. */
 export function heldName(
@@ -48,6 +48,7 @@ export async function settleNames(
     savedNames: Record<string, string>;
     /** Asks the developer; without one a newcomer is skipped for this run. */
     resolver: ClashResolver | undefined;
+    takenIn: TakenIn;
   },
   runtime: RuntimeContext,
 ): Promise<SettledNames> {
@@ -116,6 +117,7 @@ export async function settleNames(
     ],
     { ...savedNames, ...Object.fromEntries(heldNames) },
     resolver,
+    input.takenIn,
   );
 
   // A held name is for this run; settings keep whatever the developer saved.

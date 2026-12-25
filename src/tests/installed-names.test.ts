@@ -89,7 +89,16 @@ const asset = (
   installed,
 });
 
-test("prefixed names use single hyphens and the origin type and slug", () => {
+test("prefixed names say where an asset comes from, with single hyphens", () => {
+  expect(prefixedName(asset("notes", "org", "acme"))).toBe("org-notes");
+  expect(
+    prefixedName({
+      kind: "skill",
+      name: "notes",
+      origin: { type: "dev", slug: "local", localOnly: true },
+    }),
+  ).toBe("local-notes");
+
   expect(prefixedName(asset("review-checklist", "team", "super-team"))).toBe(
     "team-super-team-review-checklist",
   );
@@ -135,13 +144,15 @@ test("each clash choice persists as a rename or a disable", async () => {
   const run = (choice: ClashResolver) =>
     resolveClashes([kept, incoming], {}, choice);
 
-  expect((await run(async () => "rename-incoming")).localNames).toStrictEqual({
-    [incoming.id]: "team-web-review",
-  });
+  expect(
+    (await run(async () => ({ rename: "incoming", as: "web-review" })))
+      .localNames,
+  ).toStrictEqual({ [incoming.id]: "web-review" });
 
-  expect((await run(async () => "rename-installed")).localNames).toStrictEqual({
-    [kept.id]: "dev-john-review",
-  });
+  expect(
+    (await run(async () => ({ rename: "installed", as: "my-review" })))
+      .localNames,
+  ).toStrictEqual({ [kept.id]: "my-review" });
 
   expect(
     (await run(async () => "skip-incoming")).disabledAssetIds,
@@ -155,13 +166,54 @@ test("each clash choice persists as a rename or a disable", async () => {
   const local = { ...kept, renamable: false };
   expect(
     (
-      await resolveClashes(
-        [local, incoming],
-        {},
-        async () => "rename-installed",
-      )
+      await resolveClashes([local, incoming], {}, async () => ({
+        rename: "installed",
+        as: "my-review",
+      }))
     ).disabledAssetIds,
   ).toStrictEqual([incoming.id]);
+});
+
+test("a new name must be valid and free, in BarnDog and in the coding tools", async () => {
+  const kept = asset("review", "dev", "john", true);
+  const incoming = asset("review", "team", "web");
+  const other = asset("taken", "org", "acme", true);
+  const problems: (string | undefined)[] = [];
+  const outcome = await resolveClashes(
+    [kept, incoming, other],
+    {},
+    async ({ nameProblem }) => {
+      for (const name of ["Bad Name", "taken", "review", "mine", "fine"]) {
+        problems.push(await nameProblem(name));
+      }
+
+      return { rename: "incoming", as: "mine" };
+    },
+    async (_, name) => (name === "mine" ? [{ harness: "cursor" }] : []),
+  );
+
+  expect(problems).toStrictEqual([
+    expect.stringMatching(/lowercase/i),
+    "BarnDog already installs a Skill named taken.",
+    "BarnDog already installs a Skill named review.",
+    "You already have a Skill named mine in Cursor.",
+    undefined,
+  ]);
+
+  // A resolver that answers with such a name anyway leaves the newcomer out.
+  expect(outcome.disabledAssetIds).toStrictEqual([incoming.id]);
+});
+
+test("the suggested name falls back to the longer one when it's taken", async () => {
+  const kept = asset("review", "dev", "john", true);
+  const incoming = asset("review", "org", "acme");
+  const suggested = async (assets: NamedAsset[]) =>
+    (await resolveClashes(assets, {})).skipped[0]?.incomingRename;
+
+  expect(await suggested([kept, incoming])).toBe("org-review");
+  expect(
+    await suggested([kept, incoming, asset("org-review", "team", "web")]),
+  ).toBe("org-acme-review");
 });
 
 test("automatic renames are restored once the clash is gone; explicit names stay", async () => {
@@ -500,17 +552,18 @@ test("sync resolves MCP name clashes, persists renames and restores the plain na
     renderSyncOutput(skipped, uiRuntime).join("\n"),
   );
 
-  expect(text).toMatch(
-    /barndog mcp rename docs --origin org --as org-acme-docs/,
-  );
+  expect(text).toMatch(/barndog mcp rename docs --origin org --as org-docs/);
 
   await synchronize(undefined, testRuntime(home), undefined, {
-    resolveClash: async () => "rename-incoming",
+    resolveClash: async ({ incomingRename }) => ({
+      rename: "incoming",
+      as: incomingRename,
+    }),
   });
 
-  expect((await servers()).sort()).toStrictEqual(["docs", "org-acme-docs"]);
+  expect((await servers()).sort()).toStrictEqual(["docs", "org-docs"]);
   expect(((await readSettings(home)) as Settings).localNames).toStrictEqual({
-    [orgDocs.id]: "org-acme-docs",
+    [orgDocs.id]: "org-docs",
   });
 
   // The team server goes away; the organization server gets its plain name back.

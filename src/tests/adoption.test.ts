@@ -375,7 +375,9 @@ test("a failed adoption puts everything back", async (t) => {
 
   await expect(
     adoptNative(["claude/skill/notes"], [], runtime),
-  ).rejects.toThrow(/didn't install/);
+  ).rejects.toThrow(
+    /couldn't install claude\/skill\/notes.*Something else named notes is already in .*\.cursor/,
+  );
 
   expect(
     await readFile(join(home, ".claude/skills/notes/SKILL.md"), "utf8"),
@@ -534,6 +536,7 @@ test("adopt passes its options to the adoption functions", async () => {
         return {
           id: "i",
           adopted: [],
+          replaced: [],
           backup: "/b",
           notes: [],
           signIn: [],

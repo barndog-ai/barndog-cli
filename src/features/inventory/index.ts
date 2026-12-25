@@ -27,6 +27,11 @@ import { missingValues, type Secrets } from "../secrets/index.js";
 import { keptValues } from "../environment/kept-values.js";
 import { resolveAssets } from "../asset-selection/index.js";
 import { installedName, resolveClashes } from "../environment/names.js";
+import {
+  linksStillOurs,
+  placeFinder,
+  settleForeignNames,
+} from "../environment/foreign-names.js";
 import { originLabel, scopes } from "../server/origin.js";
 import type { Harness } from "../../harnesses/types.js";
 import type { AssetKind } from "../../config/selection.js";
@@ -203,7 +208,8 @@ export async function inventory(
     throw new SetupRequiredError();
   }
 
-  const state = await readState(home);
+  const recorded = await readState(home);
+  const state = { ...recorded, links: await linksStillOurs(recorded.links) };
   const { native, installed } = state;
   const conn = settings.connection;
   const localNames = settings.localNames ?? {};
@@ -287,7 +293,24 @@ export async function inventory(
         localNames,
       );
 
-      const clashed = new Set(outcome.skipped.map((c) => c.incoming.id));
+      // A sync skips what clashes with BarnDog's own or with the developer's own copy.
+      const { harnesses } = settings;
+      const foreign = await settleForeignNames({
+        assets: effective.assets,
+        skipped: new Set(outcome.skipped.map((c) => c.incoming.id)),
+        invalid: new Map(),
+        state,
+        localNames: outcome.localNames,
+        savedNames: localNames,
+        harnesses,
+        placesOf: placeFinder(
+          { harnesses, state, reserved: undefined },
+          runtime,
+        ),
+        resolver: undefined,
+      });
+
+      const clashed = new Set([...foreign.skipped, ...foreign.keptIn.keys()]);
       for (const entry of effective.assets) {
         const { asset } = entry;
         seen.add(asset.id);
@@ -317,7 +340,7 @@ export async function inventory(
           id: asset.id,
           kind: asset.kind,
           name: asset.name,
-          installedName: installedName(asset, outcome.localNames),
+          installedName: installedName(asset, foreign.localNames),
           origin: originLabel(asset.origin),
           via: entry.contributions.map((c) =>
             c.type === "individual"

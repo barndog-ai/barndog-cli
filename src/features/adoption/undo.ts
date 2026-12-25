@@ -2,7 +2,7 @@
 import { CliError } from "../../errors.js";
 import type { RuntimeContext } from "../../runtime.js";
 import { locked } from "../environment/transaction.js";
-import { copyFingerprint } from "./copies.js";
+import { assertCopiesUnedited } from "./copies.js";
 import { findAdoption, summary, type AdoptedAsset } from "./record.js";
 import { restore } from "./restore.js";
 
@@ -55,7 +55,8 @@ export async function undoAdoption(
       ? open.filter((item) =>
           open.some(
             (picked) =>
-              target.only?.includes(picked.key) && picked.copy === item.copy,
+              target.only?.includes(picked.key) &&
+              picked.assetId === item.assetId,
           ),
         )
       : open;
@@ -69,16 +70,11 @@ export async function undoAdoption(
 
     // A pending adoption may have stopped before its copies were fingerprinted.
     if (!target.force && record.status !== "pending") {
-      for (const item of chosen) {
-        const now = await copyFingerprint(item, runtime);
-        if (now !== null && now !== item.fingerprint) {
-          throw new CliError(
-            `${item.copy} changed since ${item.name} was adopted, and undoing would lose those changes.`,
-            "Save your changes somewhere else, then undo with --force",
-            { command: `barndog adopt undo ${record.id} --force` },
-          );
-        }
-      }
+      await assertCopiesUnedited(
+        chosen,
+        `barndog adopt undo ${record.id} --force`,
+        runtime,
+      );
     }
 
     await restore(record, chosen, runtime);
