@@ -42,19 +42,6 @@ jobs:
             echo "dist-tag=latest" >> "$GITHUB_OUTPUT"
           fi
 
-      # Before publishing, so a version never reaches npm without release notes.
-      - name: Read release notes from CHANGELOG.md
-        run: |
-          awk -v heading="## ${{ steps.version.outputs.version }}" '
-            $0 == heading { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md > "${RUNNER_TEMP}/notes.md"
-          if ! grep -q '[^[:space:]]' "${RUNNER_TEMP}/notes.md"; then
-            echo "::error::CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"
-            exit 1
-          fi
-
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
@@ -71,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--verify-tag --notes-file "${RUNNER_TEMP}/notes.md" --title "${GITHUB_REF_NAME}")
+          flags=(--verify-tag --generate-notes --title "${GITHUB_REF_NAME}")
           if [ "${{ steps.version.outputs.dist-tag }}" = "next" ]; then
             flags+=(--prerelease)
           fi
