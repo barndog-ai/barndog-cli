@@ -132,7 +132,7 @@ async function offered(
     choice,
     choices: first?.map((item) => item.name.split(/ {2,}/)),
     descriptions: first?.map((item) => item.description),
-    versions: second?.map((item) => item.name),
+    versions: second?.map((item) => [item.name, item.description]),
     adopted,
     setAside,
     printed: vi.mocked(console.log).mock.calls.flat().join("\n"),
@@ -225,7 +225,17 @@ test("identical copies are adopted together; different ones need a version to ke
     /different versions/,
   );
 
-  expect(versions).toStrictEqual(["Claude Code's", "Cursor's"]);
+  expect(versions).toStrictEqual([
+    [
+      "Claude Code's",
+      "~/.claude/skills/apple-design. barndog restore apple-design brings every version back.",
+    ],
+    [
+      "Cursor's",
+      "~/.cursor/skills/apple-design. barndog restore apple-design brings every version back.",
+    ],
+  ]);
+
   expect(adopted).toStrictEqual(["cursor/skill/apple-design"]);
 });
 
@@ -249,7 +259,7 @@ test.each([
   [
     "that it isn't a Skill, when the scan passed over it",
     scanOf(),
-    "/home/test/.claude/skills/apple-design isn't a Skill BarnDog can read.",
+    "~/.claude/skills/apple-design isn't a Skill BarnDog can read.",
   ],
   [
     "what stopped the scan",

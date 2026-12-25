@@ -219,7 +219,7 @@ async function adoptable(
   return {
     reason:
       skipped?.reason ??
-      `${blocked.location} isn't ${assetKinds[kind].a} BarnDog can read.`,
+      `${displayPath(blocked.location, prompt.runtime)} isn't ${assetKinds[kind].a} BarnDog can read.`,
   };
 }
 
@@ -227,7 +227,10 @@ const toolNames = (harnesses: readonly Harness[]) =>
   harnesses.map((harness) => adapters[harness].name).join(", ");
 
 /** The copies to adopt by key: all of them when they match, else the one version to keep. */
-async function chooseVersion(copies: readonly NativeAsset[]) {
+async function chooseVersion(
+  copies: readonly NativeAsset[],
+  runtime: RuntimeContext,
+) {
   if (copies.every((copy) => copy.identical)) {
     return copies.map((copy) => copy.key);
   }
@@ -238,7 +241,7 @@ async function chooseVersion(copies: readonly NativeAsset[]) {
     choices: copies.map((copy) => ({
       name: `${adapters[copy.harness].name}'s`,
       value: copy.key,
-      description: `${copy.location}. ${bold(`barndog restore ${copy.name}`)} brings every version back.`,
+      description: `${displayPath(copy.location, runtime)}. ${bold(`barndog restore ${copy.name}`)} brings every version back.`,
     })),
     theme: promptTheme,
   });
@@ -353,7 +356,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
     );
 
     if (answer === "adopt-existing" && "copies" in adoption) {
-      prompt.adopt(await chooseVersion(adoption.copies));
+      prompt.adopt(await chooseVersion(adoption.copies, runtime));
 
       return answer;
     }
