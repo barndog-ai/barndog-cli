@@ -2,7 +2,10 @@ import { rm } from "node:fs/promises";
 
 import { readState, type State } from "../../config/state.js";
 import type { RuntimeContext } from "../../runtime.js";
-import type { ReservedName } from "../environment/foreign-names.js";
+import type {
+  ForeignResolver,
+  ReservedName,
+} from "../environment/foreign-names.js";
 import { synchronize } from "../environment/sync.js";
 import { installed } from "./copies.js";
 import { putBack } from "./originals.js";
@@ -31,20 +34,37 @@ export async function restore(
   record: Adoption,
   items: AdoptedItem[],
   runtime: RuntimeContext,
+  /**
+   * What becomes of the workspace assets that want the same names: `enable`
+   * undoes what this record disabled, so the next sync asks about the clash
+   * again; `disable` leaves the names to the developer.
+   */
+  workspaceAssets: "enable" | "disable" = "enable",
 ) {
   const { home } = runtime;
 
-  for (const copy of new Set(items.map((item) => item.copy))) {
+  for (const copy of new Set(items.flatMap((item) => item.copy ?? []))) {
     await rm(copy, { recursive: true, force: true });
   }
+
+  const reserved = items.flatMap(({ harness, kind, name }): ReservedName[] =>
+    kind === "hook" ? [] : [{ harness, kind, name }],
+  );
+
+  const leaveToDeveloper: ForeignResolver = ({ kind, name }) =>
+    Promise.resolve(
+      reserved.some((own) => own.kind === kind && own.name === name)
+        ? "skip-incoming"
+        : undefined,
+    );
 
   const state = await readState(home);
   if (items.some((item) => installed(item, state) || placeTaken(item, state))) {
     await synchronize(undefined, runtime, undefined, {
       prompt: false,
-      reserved: items.flatMap(({ harness, kind, name }): ReservedName[] =>
-        kind === "hook" ? [] : [{ harness, kind, name }],
-      ),
+      reserved,
+      resolveForeign:
+        workspaceAssets === "disable" ? leaveToDeveloper : undefined,
     });
   }
 
@@ -53,7 +73,9 @@ export async function restore(
     item.undone = true;
   }
 
-  await enableReplaced(record, items, home);
+  if (workspaceAssets === "enable") {
+    await enableReplaced(record, items, home);
+  }
 
   record.status = record.items.every((item) => item.undone)
     ? "undone"

@@ -4,8 +4,8 @@
  * BarnDog's copies install in their place. `undo.ts` puts them back.
  */
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import { stringify } from "yaml";
 
@@ -19,7 +19,7 @@ import { ifExists, writeAtomic } from "../../shared/files.js";
 import { defined } from "../../shared/lookup.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import type { SyncEvent } from "../environment/events.js";
-import type { ClashResolver, NamedKind } from "../environment/names.js";
+import type { ClashResolver } from "../environment/names.js";
 import { synchronize } from "../environment/sync.js";
 import { locked } from "../environment/transaction.js";
 import { ensureLocalWorkspace } from "../imports/local.js";
@@ -36,13 +36,14 @@ import { writePackage } from "../workspace/directory.js";
 import { localRepoSource } from "../workspace/repo-source.js";
 import { originLabel } from "../server/origin.js";
 import { copyFingerprint, installed } from "./copies.js";
-import { takeOut } from "./originals.js";
+import { backUpSettings, takeOut } from "./originals.js";
 import { restore } from "./restore.js";
 import {
-  readAdoptions,
+  assertNoneUnfinished,
   writeAdoption,
   type Adoption,
   type NativeAssetKind,
+  type WorkspaceAsset,
 } from "./record.js";
 import {
   findNativeAssets,
@@ -109,14 +110,6 @@ export function adoptionPlan(
   return [...planned.values()];
 }
 
-/** A workspace asset an adoption disabled, because an adopted one took its name. */
-type ReplacedAsset = {
-  id: string;
-  kind: NamedKind;
-  name: string;
-  origin: string;
-};
-
 /** Something to do for one adopted asset. */
 type AdoptionNote = {
   kind: NativeAssetKind;
@@ -129,7 +122,7 @@ export type AdoptionResult = {
   id: string;
   adopted: PlannedAsset[];
   /** Workspace assets disabled for the adopted ones, until undo. */
-  replaced: ReplacedAsset[];
+  replaced: WorkspaceAsset[];
   /** Where the originals wait until undo. */
   backup: string;
   /** What to do before an adopted asset works. */
@@ -206,16 +199,7 @@ export async function adoptNative(
   const { home } = runtime;
 
   return locked(runtime, async () => {
-    const unfinished = (await readAdoptions(home)).find(
-      (record) => record.status === "pending",
-    );
-
-    if (unfinished) {
-      throw new CliError(
-        "An earlier adoption didn't finish. Undo it before adopting more.",
-        `barndog adopt undo ${unfinished.id}`,
-      );
-    }
+    await assertNoneUnfinished(home);
 
     const { found, skipped } = await findNativeAssets(runtime);
     const plan = adoptionPlan({ assets: found, skipped }, keys);
@@ -263,10 +247,10 @@ export async function adoptNative(
     };
 
     // Undo removes every copy, so none may be there already.
-    for (const item of record.items) {
-      if ((await ifExists(lstat(item.copy))) !== null) {
+    for (const { copy, name } of record.items) {
+      if (copy && (await ifExists(lstat(copy))) !== null) {
         throw new CliError(
-          `${item.copy} already exists, so ${item.name} can't be adopted.`,
+          `${copy} already exists, so ${name} can't be adopted.`,
           "barndog adopt --dry-run",
         );
       }
@@ -320,7 +304,7 @@ export async function adoptNative(
  * it, so undo can always enable it again.
  */
 function preferAdopted(record: Adoption, home: string) {
-  const replaced: ReplacedAsset[] = [];
+  const replaced: WorkspaceAsset[] = [];
   const itemOf = (id: string) =>
     record.items.find((item) => item.assetId === id);
 
@@ -329,20 +313,21 @@ function preferAdopted(record: Adoption, home: string) {
       ? [itemOf(installed.id), incoming]
       : [itemOf(incoming.id), installed];
 
-    if (!item) {
+    if (!item?.copy) {
       return undefined;
     }
 
-    replaced.push({
+    const asset: WorkspaceAsset = {
       id: other.id,
       kind,
       name: other.name,
       origin: originLabel(other.origin),
-    });
+    };
 
+    replaced.push(asset);
     record.replaced = [
       ...(record.replaced ?? []),
-      { assetId: other.id, copy: item.copy },
+      { ...asset, copy: item.copy },
     ];
 
     await writeAdoption(record, home);
@@ -372,15 +357,19 @@ async function apply(
   const written = new Map<string, string>();
   for (const [index, asset] of plan.entries()) {
     const item = defined(record.items[index], "Each planned asset has an item");
-    if (!written.has(item.copy)) {
-      await writeCopy(item.copy, sourceOf(asset), runtime);
+    const copy = defined(item.copy, "Each adopted asset has a copy");
+    if (!written.has(copy)) {
+      await writeCopy(copy, sourceOf(asset), runtime);
       written.set(
-        item.copy,
-        defined(await copyFingerprint(item, runtime), "The copy was written"),
+        copy,
+        defined(
+          await copyFingerprint({ kind: item.kind, copy }, runtime),
+          "The copy was written",
+        ),
       );
     }
 
-    item.fingerprint = defined(written.get(item.copy), "The copy was written");
+    item.fingerprint = written.get(copy);
   }
 
   const model = await localRepoSource(workspace, runtime).model();
@@ -426,24 +415,7 @@ async function apply(
     runtime,
   );
 
-  // A settings file is saved as the user left it, before BarnDog's first change.
-  for (const item of record.items) {
-    const { original } = item;
-    if (
-      original.type === "entry" &&
-      !record.files.some((saved) => saved.file === original.file)
-    ) {
-      const backup = join(
-        barndogPaths(home).adoption(record.id).settings,
-        `${record.files.length + 1}-${basename(original.file)}`,
-      );
-
-      await mkdir(dirname(backup), { recursive: true });
-      await copyFile(original.file, backup);
-      record.files.push({ file: original.file, backup });
-    }
-  }
-
+  await backUpSettings(record, home);
   await writeAdoption(record, home);
 
   for (const item of record.items) {

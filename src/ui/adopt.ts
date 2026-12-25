@@ -446,12 +446,16 @@ async function adoptKeys(
 }
 
 /** Why an adoption failed, with its own fix; `retry` when it names none. */
-function renderAdoptionFailure(error: unknown, retry: string): string[] {
+export function renderAdoptionFailure(
+  error: unknown,
+  retry: string,
+  outcome = "Nothing was adopted",
+): string[] {
   const { message, fix, command } = describeError(error);
   const repair = command ?? fix;
 
   return [
-    `${warn("!")} Nothing was adopted: ${message}`,
+    `${warn("!")} ${outcome}: ${message}`,
     ...(command && fix ? [`  ${fix}`] : []),
     hint(repair ?? retry, "Fix"),
   ];

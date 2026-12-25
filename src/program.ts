@@ -62,6 +62,14 @@ import { migrate } from "./features/migration/migrate.js";
 import { listLocalAssets, moveLocalAssets } from "./features/migration/move.js";
 import { adoptNative } from "./features/adoption/adopt.js";
 import { undoAdoption } from "./features/adoption/undo.js";
+import {
+  listRestorable,
+  restoreOriginal,
+} from "./features/adoption/restorable.js";
+import {
+  setAside,
+  type SetAsideTarget,
+} from "./features/adoption/set-aside.js";
 import { listAdoptions } from "./features/adoption/record.js";
 import { scanNative } from "./features/adoption/scan.js";
 import { updateImported } from "./features/imports/local.js";
@@ -120,6 +128,7 @@ import { registerEnvironment } from "./commands/environment.js";
 import { registerCapabilities } from "./commands/capabilities.js";
 import { registerWorkspace } from "./commands/workspace.js";
 import { registerAdopt } from "./commands/adopt.js";
+import { registerRestore } from "./commands/restore.js";
 import { registerUninstall } from "./commands/uninstall.js";
 import { uninstall } from "./features/uninstall/index.js";
 import { uninstallSurvey } from "./features/uninstall/survey.js";
@@ -136,6 +145,7 @@ import { runSetup } from "./ui/onboarding.js";
 import { interactiveTerminal } from "./ui/pick.js";
 import { foreignPrompt, promptClash } from "./ui/clash.js";
 import { adoptAfterSync } from "./ui/adopt.js";
+import { setAsideAfterSync } from "./ui/restore.js";
 import { argument, primary } from "./ui/theme.js";
 import { versionReport } from "./version.js";
 import { defined } from "./shared/lookup.js";
@@ -184,6 +194,7 @@ const groups: [string, string[]][] = [
       "doctor",
       "harnesses",
       "adopt",
+      "restore",
       "uninstall",
     ],
   ],
@@ -419,6 +430,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
   const write = options.write ?? console.log;
   /** What a sync's clash prompt chose to adopt once that sync is done, as `adopt --only` names it. */
   const toAdopt: string[] = [];
+
+  /** What it chose to replace with a workspace asset, also once that sync is done. */
+  const toSetAside: SetAsideTarget[] = [];
   // The one place the real home directory is read; everything below takes it.
   const runtime = options.runtime ?? captureRuntime(options);
   const { home } = runtime;
@@ -529,6 +543,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
     listAdoptions: options.listAdoptions ?? (() => listAdoptions(home)),
     undoAdoption:
       options.undoAdoption ?? ((target) => undoAdoption(target, runtime)),
+    setAside: options.setAside ?? ((target) => setAside(target, runtime)),
+    listRestorable: options.listRestorable ?? (() => listRestorable(home)),
+    restoreOriginal:
+      options.restoreOriginal ?? ((target) => restoreOriginal(target, runtime)),
     listLocalAssets:
       options.listLocalAssets ?? (() => listLocalAssets(runtime)),
     knowledgeProblems:
@@ -734,6 +752,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
         saved,
         scanNative: context.scanNative,
         adopt: (keys) => toAdopt.push(...keys),
+        setAside: (target) => toSetAside.push(target),
+        runtime,
       });
     } else if (!mode.interactive) {
       clashPrompt.resolver = undefined;
@@ -748,7 +768,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     await options.guard?.(path, action.opts());
   });
 
-  // Adopting runs a sync of its own, so what a sync's clash prompt chose to adopt waits until it's done.
+  // Adopting and setting aside sync too, so what a sync's clash prompt chose waits until it's done.
   program.hook("postAction", async () => {
     const keys = toAdopt.splice(0);
     if (keys.length) {
@@ -759,6 +779,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
         runtime,
       });
     }
+
+    const targets = toSetAside.splice(0);
+    if (targets.length) {
+      await setAsideAfterSync(targets, { setAside: context.setAside, write });
+    }
   });
 
   registerAuth(program, context);
@@ -766,6 +791,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
   registerSync(program, context);
   registerHarnesses(program, context);
   registerAdopt(program, context);
+  registerRestore(program, context);
   registerUninstall(program, context);
   registerStatus(program, context);
   registerEnvironment(program, context);

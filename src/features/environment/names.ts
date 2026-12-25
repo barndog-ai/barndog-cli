@@ -1,6 +1,9 @@
 import { slugify } from "../../shared/patterns.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import type { AssetKind } from "../../config/selection.js";
+import { adapters } from "../../harnesses/registry.js";
+import type { Harness } from "../../harnesses/types.js";
+import { originLabel } from "../server/origin.js";
 
 /** Eight ID characters distinguish hooks with the same display name. */
 const HOOK_ID_SUFFIX_LENGTH = 8;
@@ -22,17 +25,17 @@ export type NamedAsset = {
   id: string;
   kind: NamedKind;
   name: string;
-  origin: { type: string; slug?: string; id?: string };
+  origin: { type: string; slug?: string; id?: string; localOnly?: boolean };
   /** Currently owns its installed name on this machine. */
   installed: boolean;
   /** Local folder Skills are linked directly and keep their own name. */
   renamable?: boolean;
 };
 
-/**
- * Two assets competing for an installed name, with suggested renames built from
- * origin type, slug (or ID) and asset name.
- */
+/** Why an asset can't install as `name`, as a sentence; undefined when it can. */
+export type NameProblem = (name: string) => Promise<string | undefined>;
+
+/** Two assets competing for an installed name, with a suggested rename for each. */
 export type Clash = {
   kind: NamedKind;
   name: string;
@@ -40,17 +43,21 @@ export type Clash = {
   incoming: NamedAsset;
   installedRename: string;
   incomingRename: string;
+  nameProblem: NameProblem;
 };
+
+/** A clash nobody was asked about. */
+type UndecidedClash = Omit<Clash, "nameProblem">;
+
+/** Installing one side of a clash under another name. */
+export type Rename<Side extends string> = { rename: Side; as: string };
 
 /**
  * How the developer settles a clash: rename either asset, skip the newcomer, or
  * replace the installed one. Skip and replace are saved as disables.
  */
 export type ClashChoice =
-  | "rename-incoming"
-  | "rename-installed"
-  | "skip-incoming"
-  | "replace-installed";
+  Rename<"incoming" | "installed"> | "skip-incoming" | "replace-installed";
 
 /**
  * Callback for deciding a name clash. Without a resolver, or when it leaves the
@@ -66,20 +73,32 @@ const rank: Record<string, number> = {
   org: 4,
 };
 
-/** `<origin-type>-<origin-slug>-<name>` with single hyphens, e.g. team-super-team-review. */
-export function prefixedName(
-  asset: Pick<NamedAsset, "name" | "origin"> & { kind: AssetKind },
-) {
-  const prefix = [
-    asset.origin.type,
-    asset.origin.slug ?? asset.origin.id ?? "",
-  ].join("-");
+type Prefixable = Pick<NamedAsset, "name" | "origin"> & { kind: AssetKind };
 
-  // An MCP server keeps its own spelling, such as my_server; only the prefix is a slug.
-  return asset.kind === "mcp"
-    ? `${slugify(prefix)}-${asset.name}`
-    : slugify(`${prefix}-${asset.name}`);
-}
+// An MCP server keeps its own spelling, such as my_server; only the prefix is a slug.
+const withPrefix = (prefix: string, { kind, name }: Prefixable) =>
+  kind === "mcp" ? `${slugify(prefix)}-${name}` : slugify(`${prefix}-${name}`);
+
+/** Where an asset comes from, then its name: org-review, local-review, team-web-review. */
+export const prefixedName = (asset: Prefixable) =>
+  withPrefix(originLabel(asset.origin), asset);
+
+/**
+ * `<origin-type>-<origin-slug>-<name>`, e.g. org-acme-review. Hook folders keep
+ * this form, because moving one makes coding tools ask to trust the Hook again.
+ * Automatic renames had it too, and `config.yaml` may still hold some.
+ */
+const scopedName = (asset: Prefixable) =>
+  withPrefix(
+    `${asset.origin.type}-${asset.origin.slug ?? asset.origin.id ?? ""}`,
+    asset,
+  );
+
+/** Names to suggest for an asset that can't have its own, best first. */
+export const suggestedNames = (asset: Prefixable) => [
+  prefixedName(asset),
+  scopedName(asset),
+];
 
 /**
  * The name an asset installs under: its saved rename from `localNames`, else
@@ -129,7 +148,7 @@ export function hookFolders(
   };
 
   const plain = (hook: HookPlacement) =>
-    localNames[hook.id] ?? prefixedName({ ...hook, kind: "hook" });
+    localNames[hook.id] ?? scopedName({ ...hook, kind: "hook" });
 
   // Asset IDs are UUIDs, so dropping the dashes leaves their hex digits.
   const idText = (hook: HookPlacement) =>
@@ -189,7 +208,12 @@ function restoreNames(
 ): Record<string, string> {
   const next = { ...localNames };
   for (const asset of assets) {
-    if (asset.renamable === false || next[asset.id] !== prefixedName(asset)) {
+    const name = next[asset.id];
+    if (
+      asset.renamable === false ||
+      !name ||
+      !suggestedNames(asset).includes(name)
+    ) {
       continue;
     }
 
@@ -212,12 +236,17 @@ function restoreNames(
 function findClash(
   assets: readonly NamedAsset[],
   localNames: Record<string, string>,
-): Clash | undefined {
+): UndecidedClash | undefined {
   const groups = new Map<string, NamedAsset[]>();
   for (const asset of assets) {
     const key = `${asset.kind}\0${installedName(asset, localNames)}`;
     groups.set(key, [...(groups.get(key) ?? []), asset]);
   }
+
+  const suggestion = (asset: NamedAsset) =>
+    suggestedNames(asset).find(
+      (name) => !groups.has(`${asset.kind}\0${name}`),
+    ) ?? prefixedName(asset);
 
   for (const [, group] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
     const [installed, incoming] = [...group].sort(
@@ -237,12 +266,39 @@ function findClash(
       name: installedName(installed, localNames),
       installed,
       incoming,
-      installedRename: prefixedName(installed),
-      incomingRename: prefixedName(incoming),
+      installedRename: suggestion(installed),
+      incomingRename: suggestion(incoming),
     };
   }
 
   return undefined;
+}
+
+/** The coding tools that have something of the developer's own under a name. */
+export type TakenIn = (
+  kind: NamedKind,
+  name: string,
+) => Promise<readonly { harness: Harness }[]>;
+
+/** Checks a new name against the kind's rule, BarnDog's assets and the developer's own. */
+export async function nameProblem(
+  name: string,
+  taken: { kind: NamedKind; byBarnDog: boolean; in: TakenIn },
+): Promise<string | undefined> {
+  const { a, nameRule, validName } = assetKinds[taken.kind];
+  if (!validName(name)) {
+    return `${nameRule}.`;
+  }
+
+  if (taken.byBarnDog) {
+    return `BarnDog already installs ${a} named ${name}.`;
+  }
+
+  const places = await taken.in(taken.kind, name);
+
+  return places.length
+    ? `You already have ${a} named ${name} in ${places.map(({ harness }) => adapters[harness].name).join(", ")}.`
+    : undefined;
 }
 
 /**
@@ -253,7 +309,7 @@ export type ClashOutcome = {
   localNames: Record<string, string>;
   disabledAssetIds: string[];
   /** Skipped for this run only; nothing was persisted. */
-  skipped: Clash[];
+  skipped: UndecidedClash[];
 };
 
 /**
@@ -265,11 +321,12 @@ export async function resolveClashes(
   assets: readonly NamedAsset[],
   localNames: Record<string, string>,
   resolver?: ClashResolver,
+  takenIn: TakenIn = () => Promise.resolve([]),
 ): Promise<ClashOutcome> {
   let names = restoreNames(assets, localNames);
   let active = [...assets];
   const disabled: string[] = [];
-  const skipped: Clash[] = [];
+  const skipped: UndecidedClash[] = [];
   for (
     let guard = 0;
     guard <
@@ -282,39 +339,31 @@ export async function resolveClashes(
       return { localNames: names, disabledAssetIds: disabled, skipped };
     }
 
-    const decided = await resolver?.(clash);
-    let choice = decided ?? "skip-incoming";
-    const renames: Partial<Record<ClashChoice, NamedAsset>> = {
-      "rename-incoming": clash.incoming,
-      "rename-installed": clash.installed,
-    };
-
-    const rename = renames[choice];
-
-    if (rename) {
-      const name = prefixedName(rename);
-      if (
-        rename.renamable === false ||
-        !assetKinds[rename.kind].validName(name) ||
-        active.some(
+    const problem: NameProblem = (name) =>
+      nameProblem(name, {
+        kind: clash.kind,
+        byBarnDog: active.some(
           (other) =>
-            other.id !== rename.id &&
-            other.kind === rename.kind &&
-            installedName(other, names) === name,
-        )
-      ) {
-        choice = "skip-incoming";
-      } else {
-        names = { ...names, [rename.id]: name };
+            other.kind === clash.kind && installedName(other, names) === name,
+        ),
+        in: takenIn,
+      });
+
+    const choice = await resolver?.({ ...clash, nameProblem: problem });
+    if (typeof choice === "object") {
+      const asset = clash[choice.rename];
+      if (asset.renamable !== false && !(await problem(choice.as))) {
+        names = { ...names, [asset.id]: choice.as };
         continue;
       }
     }
 
+    // A rename that can't be done leaves the newcomer out instead.
     const removed =
       choice === "replace-installed" ? clash.installed : clash.incoming;
 
     active = active.filter((asset) => asset.id !== removed.id);
-    if (decided) {
+    if (choice) {
       disabled.push(removed.id);
     } else {
       skipped.push(clash);

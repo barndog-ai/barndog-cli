@@ -1,5 +1,6 @@
 import { testRuntime } from "./runtime.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import input from "@inquirer/input";
 import select from "@inquirer/select";
 import confirm from "@inquirer/confirm";
 import { CliError } from "../errors.js";
@@ -7,11 +8,12 @@ import { promptClash } from "../ui/clash.js";
 import { DecisionRequiredError } from "../ui/decision-error.js";
 import { renderJsonError } from "../ui/output.js";
 import { runSelection } from "../ui/selection.js";
-import type { Clash, ClashChoice } from "../features/environment/names.js";
+import type { Clash } from "../features/environment/names.js";
 import type { SelectionOutcome } from "../features/environment/operations.js";
 
 const uiRuntime = testRuntime("/home/test");
 
+vi.mock("@inquirer/input", () => ({ default: vi.fn() }));
 vi.mock("@inquirer/select", () => ({ default: vi.fn() }));
 vi.mock("@inquirer/confirm", () => ({ default: vi.fn() }));
 
@@ -45,39 +47,35 @@ describe("name clash prompt", () => {
     incoming,
     installedRename: "old-review",
     incomingRename: "new-review",
+    nameProblem: async (name) =>
+      name === "taken" ? "taken is taken." : undefined,
   };
 
-  /** Runs the prompt and returns the choices it offered, as [value, label]. */
+  /** Runs the prompt and returns the choices it offered, as [name, outcome]. */
   async function offered(overrides: Partial<Clash>) {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(select).mockResolvedValue("skip-incoming");
     await promptClash({ ...clash, ...overrides }, { saved: true });
 
     return (
-      vi.mocked(select).mock.lastCall![0].choices as {
-        value: ClashChoice;
-        name: string;
-      }[]
-    ).map((choice) => [choice.value, choice.name]);
+      vi.mocked(select).mock.lastCall![0].choices as { name: string }[]
+    ).map((choice) => choice.name.split(/ {2,}/));
   }
 
   const RENAME_INCOMING = [
-    "rename-incoming",
-    "Rename the new one to new-review",
+    "Keep both, rename team/web's",
+    "org keeps the name review",
   ];
 
   const RENAME_INSTALLED = [
-    "rename-installed",
-    "Rename the installed one to old-review",
+    "Keep both, rename org's",
+    "team/web gets the name review",
   ];
 
-  const SKIP = ["skip-incoming", "Don't install the new one"];
-  const REPLACE = [
-    "replace-installed",
-    "Replace the installed one with the new one",
-  ];
+  const SKIP = ["Use org's", "team/web's is disabled"];
+  const REPLACE = ["Use team/web's", "org's is disabled"];
 
-  test("offers both renames, skipping and replacing", async () => {
+  test("offers both renames, and either copy alone", async () => {
     expect(await offered({})).toEqual([
       RENAME_INCOMING,
       RENAME_INSTALLED,
@@ -96,41 +94,56 @@ describe("name clash prompt", () => {
     ).toEqual([RENAME_INSTALLED, SKIP, REPLACE]);
   });
 
-  test("offers only skipping and replacing when neither can be renamed", async () => {
+  test("tells two assets of one origin apart", async () => {
     expect(
-      await offered({
-        installed: { ...installed, renamable: false },
-        incoming: { ...incoming, renamable: false },
-      }),
-    ).toEqual([SKIP, REPLACE]);
+      await offered({ incoming: { ...incoming, origin: installed.origin } }),
+    ).toEqual([
+      [
+        "Keep both, rename the new one",
+        "the installed one keeps the name review",
+      ],
+      [
+        "Keep both, rename the installed one",
+        "the new one gets the name review",
+      ],
+      ["Use the installed one", "the new one is disabled"],
+      ["Use the new one", "the installed one is disabled"],
+    ]);
   });
 
-  test("an explicitly renamable asset is offered a rename", async () => {
-    expect(
-      await offered({ installed: { ...installed, renamable: true } }),
-    ).toEqual([RENAME_INCOMING, RENAME_INSTALLED, SKIP, REPLACE]);
-  });
+  test("asks for the new name, starting from the suggestion, and checks it", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(select).mockResolvedValue("incoming");
+    vi.mocked(input).mockResolvedValue(" fresh ");
 
-  test("does not offer a rename to a name that is not valid", async () => {
-    expect(await offered({ installedRename: "", incomingRename: "" })).toEqual([
-      SKIP,
-      REPLACE,
-    ]);
+    expect(await promptClash(clash, { saved: true })).toStrictEqual({
+      rename: "incoming",
+      as: "fresh",
+    });
 
-    expect(await offered({ incomingRename: "Bad Name" })).toEqual([
-      RENAME_INSTALLED,
-      SKIP,
-      REPLACE,
-    ]);
+    const question = vi.mocked(input).mock.lastCall![0];
+    expect(question).toMatchObject({
+      message: "Install team/web's as:",
+      default: "new-review",
+      prefill: "editable",
+    });
+
+    expect(await question.validate?.("taken")).toBe("taken is taken.");
+    expect(await question.validate?.("fresh")).toBe(true);
   });
 
   test("shows both origins, returns the choice and says where to change it", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.mocked(select).mockResolvedValue("rename-installed");
+    vi.mocked(select).mockResolvedValue("installed");
+    vi.mocked(input).mockResolvedValue("old-review");
 
-    expect(await promptClash(clash, { saved: true })).toBe("rename-installed");
+    expect(await promptClash(clash, { saved: true })).toStrictEqual({
+      rename: "installed",
+      as: "old-review",
+    });
+
     expect(vi.mocked(select).mock.lastCall![0].message).toBe(
-      "What should BarnDog do?",
+      "Which review do you want?",
     );
 
     expect(log.mock.calls.map(([line]) => line)).toEqual([

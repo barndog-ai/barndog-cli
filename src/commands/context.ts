@@ -88,6 +88,15 @@ import type {
 import type { ImportUpdate } from "../features/imports/local.js";
 import type { AdoptionResult } from "../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../features/adoption/record.js";
+import type {
+  Restorable,
+  RestoreResult,
+  RestoreTarget,
+} from "../features/adoption/restorable.js";
+import type {
+  SetAsideResult,
+  SetAsideTarget,
+} from "../features/adoption/set-aside.js";
 import type { UndoResult, UndoTarget } from "../features/adoption/undo.js";
 import type { NativeScan } from "../features/adoption/scan.js";
 import type {
@@ -222,6 +231,9 @@ type FeatureFunctions = {
   ) => Promise<AdoptionResult>;
   listAdoptions: () => Promise<AdoptionSummary[]>;
   undoAdoption: (target: UndoTarget) => Promise<UndoResult>;
+  setAside: (target: SetAsideTarget) => Promise<SetAsideResult>;
+  listRestorable: () => Promise<Restorable[]>;
+  restoreOriginal: (target: RestoreTarget) => Promise<RestoreResult>;
 
   uninstallSurvey: () => Promise<UninstallSurvey>;
   uninstall: (options: UninstallOptions) => Promise<UninstallResult>;

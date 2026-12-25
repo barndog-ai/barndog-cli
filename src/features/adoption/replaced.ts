@@ -11,7 +11,7 @@ export async function enableReplaced(
 ) {
   const ids = (record.replaced ?? [])
     .filter((asset) => items.some((item) => item.copy === asset.copy))
-    .map((asset) => asset.assetId);
+    .map((asset) => asset.id);
 
   const settings = ids.length ? await readSettings(home) : null;
   if (!settings) {

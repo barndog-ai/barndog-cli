@@ -3,9 +3,11 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,6 +24,20 @@ import type {
 } from "../features/environment/foreign-names.js";
 import { adoptNative } from "../features/adoption/adopt.js";
 import { undoAdoption } from "../features/adoption/undo.js";
+import { listAdoptions } from "../features/adoption/record.js";
+import {
+  listRestorable,
+  restoreOriginal,
+} from "../features/adoption/restorable.js";
+import {
+  setAside,
+  type SetAsideTarget,
+} from "../features/adoption/set-aside.js";
+import { uninstall } from "../features/uninstall/index.js";
+import { uninstallSurvey } from "../features/uninstall/survey.js";
+import { directoryLinkType } from "../platform.js";
+import type { RuntimeContext } from "../runtime.js";
+import { setAsideAfterSync } from "../ui/restore.js";
 import type {
   ForeignEvent,
   SyncEvent,
@@ -86,12 +102,15 @@ async function machine(
 }
 
 /** Answers every clash with `choice` and records what it was asked. */
-function answer(choice: ForeignChoice) {
+/** Records each clash and answers it; `rename` takes the suggested name. */
+function answer(choice: ForeignChoice | "rename") {
   const asked: ForeignClash[] = [];
   const resolver: ForeignResolver = async (clash) => {
     asked.push(clash);
 
-    return choice;
+    return choice === "rename"
+      ? { rename: "incoming", as: clash.rename ?? "" }
+      : choice;
   };
 
   return { asked, resolver };
@@ -150,7 +169,7 @@ test("listing shows BarnDog's skipped copy as a clash, not as waiting to install
 
 test("renaming installs BarnDog's copy under the new name everywhere and saves it", async (t) => {
   const { home, runtime } = await machine(t);
-  const { asked, resolver } = answer("rename-incoming");
+  const { asked, resolver } = answer("rename");
 
   await synchronize(undefined, runtime, undefined, {
     resolveForeign: resolver,
@@ -189,15 +208,19 @@ test("renaming installs BarnDog's copy under the new name everywhere and saves i
   expect((await readSettings(home))?.localNames).toBeUndefined();
 });
 
-test("when you also have the renamed name, renaming isn't offered and BarnDog's copy is skipped", async (t) => {
+test("a suggested name you also have gives way to a longer one, then to none", async (t) => {
   const { home, runtime } = await machine(t);
   const [first] = await synchronize(undefined, runtime);
-  assert(first?.type === "foreign" && first.rename);
-  await write(
-    home,
-    `.claude/skills/${first.rename}/SKILL.md`,
-    skill(first.rename, "Also mine."),
-  );
+  assert(first?.type === "foreign");
+  expect(first.rename).toBe("local-notes");
+  const alsoMine = (name: string) =>
+    write(home, `.claude/skills/${name}/SKILL.md`, skill(name, "Also mine."));
+
+  await alsoMine("local-notes");
+  const [second] = await synchronize(undefined, runtime);
+  assert(second?.type === "foreign" && second.rename);
+  expect(second.rename).not.toBe("local-notes");
+  await alsoMine(second.rename);
 
   // Without a terminal, the fix names only adopting.
   const events = await synchronize(undefined, runtime);
@@ -212,8 +235,8 @@ test("when you also have the renamed name, renaming isn't offered and BarnDog's 
   expect(text).toContain("barndog adopt --only claude/skill/notes");
   expect(text).not.toContain("rename notes");
 
-  // A prompt that answers rename anyway gets a skip, saved like any other.
-  const { asked, resolver } = answer("rename-incoming");
+  // A resolver that answers with no usable name gets a skip, saved like any other.
+  const { asked, resolver } = answer("rename");
   await synchronize(undefined, runtime, undefined, {
     resolveForeign: resolver,
   });
@@ -270,7 +293,7 @@ test("an MCP server of yours with the same name keeps its entry beside BarnDog's
     JSON.stringify({ mcpServers: { docs: { command: "mine" } } }),
   );
 
-  const { asked, resolver } = answer("rename-incoming");
+  const { asked, resolver } = answer("rename");
   await synchronize(undefined, runtime, undefined, {
     resolveForeign: resolver,
   });
@@ -622,7 +645,7 @@ test("your own folder in place of BarnDog's link is yours, and is settled like a
     { places: [{ harness: "claude" }], keptIn: ["cursor"] },
   ]);
 
-  const { asked, resolver } = answer("rename-incoming");
+  const { asked, resolver } = answer("rename");
   await synchronize(undefined, runtime, undefined, {
     resolveForeign: resolver,
   });
@@ -777,7 +800,7 @@ test("undoing puts yours back even after you replaced it with the workspace's co
 test("renaming the workspace's copy first keeps both when you adopt yours, and when you undo", async (t) => {
   const { home, runtime } = await gitMachine(t);
   await mine(home);
-  const { asked, resolver } = answer("rename-incoming");
+  const { asked, resolver } = answer("rename");
   await synchronize(undefined, runtime, undefined, {
     ...fresh,
     resolveForeign: resolver,
@@ -871,4 +894,372 @@ test("barndog adopt says which workspace asset it disabled, with a command that 
     claude: "Mine",
     cursor: "Mine",
   });
+});
+
+/** Chooses the workspace's `name` over the developer's own, as the prompt does once its sync is done. */
+async function useWorkspace(
+  runtime: RuntimeContext,
+  options: { kind?: "skill" | "mcp"; name?: string } = {},
+) {
+  const { kind = "skill", name = "notes" } = options;
+  const { asked, resolver } = answer("set-aside-existing");
+  await synchronize(undefined, runtime, undefined, {
+    ...fresh,
+    resolveForeign: resolver,
+  });
+
+  const clash = asked.find((item) => item.kind === kind && item.name === name);
+  assert(clash);
+
+  return setAside(
+    {
+      asset: {
+        id: clash.asset.id,
+        kind,
+        name: clash.asset.name,
+        origin: "org",
+      },
+      name,
+      harnesses: clash.places.map((place) => place.harness),
+    },
+    runtime,
+  );
+}
+
+test("using the workspace's copy sets every version of yours aside, and restoring brings them back", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  await mine(home);
+  await mine(home, ".cursor", "Other.");
+
+  const { setAside: moved } = await useWorkspace(runtime);
+  expect(moved.map((item) => item.key)).toStrictEqual([
+    "claude/skill/notes",
+    "cursor/skill/notes",
+  ]);
+
+  const shared = { claude: "Shared", cursor: "Shared" };
+  expect(await contents(home)).toStrictEqual(shared);
+  // It isn't an adoption, so the adopt commands don't show or undo it.
+  expect(await listAdoptions(home)).toStrictEqual([]);
+  await expect(undoAdoption({}, runtime)).rejects.toThrow("nothing to undo");
+  expect(await listRestorable(home)).toMatchObject([
+    {
+      key: "skill/notes",
+      harnesses: ["claude", "cursor"],
+      replacedBy: "org",
+    },
+  ]);
+
+  const { restored, disabled: off } = await restoreOriginal(
+    { name: "notes" },
+    runtime,
+  );
+
+  expect(restored).toHaveLength(2);
+  expect(off).toMatchObject([{ kind: "skill", name: "notes", origin: "org" }]);
+  expect(await contents(home)).toStrictEqual({
+    claude: "Mine",
+    cursor: "Other",
+  });
+
+  expect(await disabled(home)).toStrictEqual([off[0]?.id]);
+  expect(await listRestorable(home)).toStrictEqual([]);
+
+  // Nothing is left to ask about.
+  await synchronize(undefined, runtime, undefined, { resolveForeign: never });
+  expect(await contents(home)).toStrictEqual({
+    claude: "Mine",
+    cursor: "Other",
+  });
+});
+
+test("a file or link in the Skill's place is set aside and restored as it was", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  const target = join(home, "elsewhere");
+  await mkdir(target);
+  await mkdir(join(home, ".claude/skills"), { recursive: true });
+  await symlink(
+    target,
+    join(home, ".claude/skills/notes"),
+    directoryLinkType(process.platform),
+  );
+
+  await write(home, ".cursor/skills/notes", "just a file");
+  await useWorkspace(runtime);
+  expect(await contents(home)).toStrictEqual({
+    claude: "Shared",
+    cursor: "Shared",
+  });
+
+  await restoreOriginal({ name: "skill/notes" }, runtime);
+  expect(await realpath(join(home, ".claude/skills/notes"))).toBe(target);
+  expect(await readFile(join(home, ".cursor/skills/notes"), "utf8")).toBe(
+    "just a file",
+  );
+});
+
+test("an MCP server is set aside from its settings file and restored there", async (t) => {
+  const { home, repo, runtime, commit } = await gitMachine(t, ["claude"]);
+  await write(repo, "org/mcp/docs.yaml", mcp);
+  commit();
+  const own = { theme: "dark", mcpServers: { docs: { command: "mine" } } };
+  await write(home, ".claude.json", JSON.stringify(own));
+  const read = async () =>
+    JSON.parse(await readFile(join(home, ".claude.json"), "utf8")) as unknown;
+
+  await useWorkspace(runtime, { kind: "mcp", name: "docs" });
+  expect(await read()).not.toMatchObject(own);
+  expect(await read()).toMatchObject({
+    theme: "dark",
+    mcpServers: { docs: {} },
+  });
+
+  await restoreOriginal({ name: "docs" }, runtime);
+  expect(await read()).toStrictEqual(own);
+});
+
+test("setting yours aside puts it back when the workspace's can't install", async (t) => {
+  const { home, repo, runtime } = await gitMachine(t);
+  await mine(home);
+  const { asked, resolver } = answer("set-aside-existing");
+  await synchronize(undefined, runtime, undefined, {
+    ...fresh,
+    resolveForeign: resolver,
+  });
+
+  const target: SetAsideTarget = {
+    asset: {
+      id: asked[0]?.asset.id ?? "",
+      kind: "skill",
+      name: "notes",
+      origin: "org",
+    },
+    name: "notes",
+    harnesses: ["claude"],
+  };
+
+  // Disabled since, so the sync leaves its place empty.
+  const settings = await readSettings(home);
+  assert(settings);
+  await saveSettings(
+    withSelection(settings, {
+      ...selectionState(settings),
+      disabledAssetIds: [target.asset.id],
+    }),
+    home,
+  );
+
+  await expect(setAside(target, runtime)).rejects.toThrow("yours was put back");
+  expect(await contents(home)).toMatchObject({ claude: "Mine" });
+
+  await rm(join(home, ".barndog/git"), { recursive: true });
+  await rm(repo, { recursive: true });
+  await expect(setAside(target, runtime)).rejects.toThrow();
+  expect(await contents(home)).toMatchObject({ claude: "Mine" });
+  expect(await listRestorable(home)).toStrictEqual([]);
+});
+
+test("when yours is gone by then, the workspace's just installs", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  await mine(home);
+  const { asked, resolver } = answer("set-aside-existing");
+  await synchronize(undefined, runtime, undefined, {
+    ...fresh,
+    resolveForeign: resolver,
+  });
+
+  await rm(join(home, ".claude/skills/notes"), { recursive: true });
+  const id = asked[0]?.asset.id ?? "";
+  const result = await setAside(
+    {
+      asset: { id, kind: "skill", name: "notes", origin: "org" },
+      name: "notes",
+      harnesses: ["claude"],
+    },
+    runtime,
+  );
+
+  expect(result.setAside).toStrictEqual([]);
+  expect(await contents(home)).toStrictEqual({
+    claude: "Shared",
+    cursor: "Shared",
+  });
+});
+
+test("restoring an adopted asset leaves the workspace's disabled, and keeps your edits unless forced", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  await mine(home);
+  await synchronize(undefined, runtime, undefined, fresh);
+  await adoptNative(["claude/skill/notes"], [], runtime);
+  const folder = (await readSettings(home))?.localWorkspace?.path;
+  assert(folder);
+  await write(folder, "org/skills/notes/SKILL.md", skill("notes", "Edited."));
+
+  await expect(restoreOriginal({ name: "notes" }, runtime)).rejects.toThrow(
+    "would lose those changes",
+  );
+
+  const { disabled: off } = await restoreOriginal(
+    { name: "notes", force: true },
+    runtime,
+  );
+
+  expect(off).toMatchObject([{ name: "notes", origin: "org" }]);
+  expect(await disabled(home)).toStrictEqual([off[0]?.id]);
+  expect(await contents(home)).toStrictEqual({
+    claude: "Mine",
+    cursor: undefined,
+  });
+
+  await expect(restoreOriginal({ name: "notes" }, runtime)).rejects.toThrow(
+    "no original named notes",
+  );
+});
+
+test("restore asks for the kind when a Skill and an MCP server share a name", async (t) => {
+  const { home, repo, runtime, commit } = await gitMachine(t, ["claude"]);
+  await write(repo, "org/mcp/notes.yaml", mcp.replaceAll("docs", "notes"));
+  commit();
+  await mine(home);
+  await write(
+    home,
+    ".claude.json",
+    JSON.stringify({ mcpServers: { notes: { command: "mine" } } }),
+  );
+
+  await useWorkspace(runtime);
+  await useWorkspace(runtime, { kind: "mcp" });
+  await expect(restoreOriginal({ name: "notes" }, runtime)).rejects.toThrow(
+    "mcp/notes, skill/notes",
+  );
+
+  const { restored } = await restoreOriginal({ name: "skill/notes" }, runtime);
+  expect(restored.map((item) => item.key)).toStrictEqual([
+    "claude/skill/notes",
+  ]);
+});
+
+test("uninstall never deletes the only copy of what was set aside", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  await mine(home);
+  await useWorkspace(runtime);
+  const base = { restore: [], keepWorkspace: false };
+
+  const { keptBackups } = await uninstall(
+    { ...base, keepSetup: true },
+    runtime,
+  );
+
+  expect(await contents(home)).toStrictEqual({
+    claude: "Shared",
+    cursor: "Shared",
+  });
+
+  expect(keptBackups).toHaveLength(1);
+  expect(await readdir(join(home, ".barndog"))).toStrictEqual(["adoptions"]);
+  expect(
+    await readFile(
+      join(keptBackups[0] ?? "", "skills/claude/notes/SKILL.md"),
+      "utf8",
+    ),
+  ).toContain("Mine.");
+});
+
+test("uninstall --remove-all puts what was set aside back", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  await mine(home);
+  await useWorkspace(runtime);
+  const survey = await uninstallSurvey(runtime);
+  await uninstall(
+    {
+      keepSetup: false,
+      restore: survey.adopted.map((item) => item.key),
+      keepWorkspace: false,
+    },
+    runtime,
+  );
+
+  expect(await contents(home)).toStrictEqual({
+    claude: "Mine",
+    cursor: undefined,
+  });
+
+  expect(await readdir(home)).not.toContain(".barndog");
+});
+
+test("barndog restore lists what can come back, and says what it did", async (t) => {
+  const { home, runtime } = await gitMachine(t);
+  const run = async (...args: string[]) => {
+    const lines: string[] = [];
+    await createProgram({
+      runtime,
+      interactive: false,
+      write: (line) => lines.push(line),
+    }).parseAsync(["restore", ...args], { from: "user" });
+
+    return stripVTControlCharacters(lines.join("\n"));
+  };
+
+  expect(await run()).toBe("BarnDog has no originals of yours to restore.");
+  await mine(home);
+  await useWorkspace(runtime);
+
+  expect(await run()).toMatch(
+    /notes +Skill +Claude Code +replaced by org's +\d{4}-\d\d-\d\d/,
+  );
+
+  expect(JSON.parse(await run("--json"))).toMatchObject([
+    { key: "skill/notes" },
+  ]);
+
+  expect(await run("notes")).toBe(
+    [
+      "✔ Your notes is back in Claude Code.",
+      "  notes from org is disabled. To bring it back: barndog skills enable notes --origin org",
+    ].join("\n"),
+  );
+});
+
+test("replacing yours after the sync reports what happened, and a failure with its fix", async () => {
+  const lines: string[] = [];
+  const target: SetAsideTarget = {
+    asset: { id: "o1", kind: "skill", name: "notes", origin: "org" },
+    name: "notes",
+    harnesses: ["claude"],
+  };
+
+  const options = { write: (line: string) => lines.push(line) };
+  await setAsideAfterSync([target], {
+    ...options,
+    setAside: async () => ({
+      installed: target.asset,
+      setAside: [
+        {
+          key: "claude/skill/notes",
+          harness: "claude",
+          kind: "skill",
+          name: "notes",
+          description: "",
+          location: "/home/test/.claude/skills/notes",
+          undone: false,
+        },
+      ],
+    }),
+  });
+
+  await setAsideAfterSync([target], {
+    ...options,
+    setAside: async () => {
+      throw new CliError("The repository is gone.", "barndog doctor");
+    },
+  });
+
+  expect(lines.map((line) => stripVTControlCharacters(line))).toStrictEqual([
+    "",
+    "✔ notes now comes from org in every tool BarnDog manages.",
+    "  Yours from Claude Code is backed up. To get it back: barndog restore notes",
+    "",
+    "! Your notes wasn't replaced: The repository is gone.",
+    "Fix: barndog doctor",
+  ]);
 });

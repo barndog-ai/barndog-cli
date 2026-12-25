@@ -1,8 +1,9 @@
 /**
- * The record of one `barndog adopt`, kept at
- * `~/.barndog/adoptions/<id>/record.json` with the originals it moved aside.
- * Undo reads it to put everything back, and checks each step against the disk
- * so it can finish an adoption that stopped halfway.
+ * The record of one `barndog adopt`, or of setting the developer's own copy
+ * aside for a workspace asset, kept at `~/.barndog/adoptions/<id>/record.json`
+ * with the originals it moved. Undo and `barndog restore` read it to put
+ * everything back, and check each step against the disk so they can finish one
+ * that stopped halfway.
  */
 import { readdir } from "node:fs/promises";
 
@@ -20,7 +21,7 @@ const nativeAssetKinds = ["skill", "mcp", "hook"] as const;
 export type NativeAssetKind = (typeof nativeAssetKinds)[number];
 
 const originalSchema = z.discriminatedUnion("type", [
-  /** A Skill folder of the tool's own, moved into the adoption's folder. */
+  /** A Skill folder of the tool's own, or a file in its place, moved into the adoption's folder. */
   z.strictObject({ type: z.literal("folder"), path: z.string() }),
   /** A link the user made to a Skill kept elsewhere; its target is never touched. */
   z.strictObject({
@@ -49,11 +50,12 @@ const itemSchema = z.strictObject({
   kind: z.enum(nativeAssetKinds),
   name: z.string(),
   description: z.string(),
-  /** BarnDog's copy in the local folder; tools that had the same name share it. */
-  copy: z.string(),
+  /** BarnDog's copy in the local folder, which tools that had the same name share; none when a workspace asset took over. */
+  copy: z.string().optional(),
+  /** What BarnDog installs in its place: its copy, or the workspace asset. */
   assetId: z.string(),
   /** The copy as adopted, so undo can tell whether it was edited since. */
-  fingerprint: z.string(),
+  fingerprint: z.string().optional(),
   original: originalSchema,
   /** Where a moved Skill folder waits until undo puts it back. */
   backup: z.string().optional(),
@@ -61,6 +63,17 @@ const itemSchema = z.strictObject({
 });
 
 export type AdoptedItem = z.infer<typeof itemSchema>;
+
+/** A workspace asset, named so output can say which command enables it again. */
+const workspaceAssetSchema = z.strictObject({
+  id: z.string(),
+  kind: z.enum(["skill", "mcp"]),
+  name: z.string(),
+  /** Its origin as `--origin` takes it. */
+  origin: z.string(),
+});
+
+export type WorkspaceAsset = z.infer<typeof workspaceAssetSchema>;
 
 const recordSchema = z.looseObject({
   id: z.string().regex(UUID_V4),
@@ -72,8 +85,10 @@ const recordSchema = z.looseObject({
   items: z.array(itemSchema),
   /** Workspace assets this adoption disabled, by the copy that took the name. */
   replaced: z
-    .array(z.strictObject({ assetId: z.string(), copy: z.string() }))
+    .array(workspaceAssetSchema.extend({ copy: z.string() }))
     .optional(),
+  /** The workspace asset the developer chose over their own; an adoption has none. */
+  instead: workspaceAssetSchema.optional(),
 });
 
 export type Adoption = z.infer<typeof recordSchema>;
@@ -120,6 +135,27 @@ export async function readAdoptions(home: string): Promise<Adoption[]> {
   return records.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/** Refuses to start another change to the developer's own assets while one is half done. */
+export async function assertNoneUnfinished(home: string) {
+  const unfinished = (await readAdoptions(home)).find(
+    (record) => record.status === "pending",
+  );
+
+  if (unfinished?.instead) {
+    throw new CliError(
+      `BarnDog didn't finish replacing your ${unfinished.instead.name}. Put it back before changing more.`,
+      `barndog restore ${unfinished.items[0]?.name ?? unfinished.instead.name}`,
+    );
+  }
+
+  if (unfinished) {
+    throw new CliError(
+      "An earlier adoption didn't finish. Undo it before adopting more.",
+      `barndog adopt undo ${unfinished.id}`,
+    );
+  }
+}
+
 /** The adoption `id` names, or the newest one that still has something to undo. */
 export async function findAdoption(
   id: string | undefined,
@@ -130,7 +166,7 @@ export async function findAdoption(
   }
 
   const open = (await readAdoptions(home)).find(
-    (record) => record.status !== "undone",
+    (record) => record.status !== "undone" && !record.instead,
   );
 
   if (!open) {
@@ -152,7 +188,8 @@ export type AdoptedAsset = {
   description: string;
   /** The folder, link or settings file it came from. */
   location: string;
-  copy: string;
+  /** BarnDog's copy; none when a workspace asset took over. */
+  copy?: string;
   undone: boolean;
 };
 
@@ -186,5 +223,7 @@ export function summary(record: Adoption): AdoptionSummary {
 
 /** The adoptions on this machine, newest first, as `adopt list` shows them. */
 export async function listAdoptions(home: string): Promise<AdoptionSummary[]> {
-  return (await readAdoptions(home)).map(summary);
+  return (await readAdoptions(home))
+    .filter((record) => !record.instead)
+    .map(summary);
 }

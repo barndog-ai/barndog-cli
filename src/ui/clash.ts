@@ -1,3 +1,4 @@
+import input from "@inquirer/input";
 import select from "@inquirer/select";
 import type {
   ForeignChoice,
@@ -5,15 +6,19 @@ import type {
   ForeignResolver,
 } from "../features/environment/foreign-names.js";
 import type { NativeAsset, NativeScan } from "../features/adoption/scan.js";
+import type { SetAsideTarget } from "../features/adoption/set-aside.js";
 import type {
   Clash,
   ClashChoice,
   NamedKind,
+  NameProblem,
 } from "../features/environment/names.js";
 import { friendlyMessage } from "../errors.js";
 import { adapters, type Harness } from "../harnesses/registry.js";
+import type { RuntimeContext } from "../runtime.js";
 import { originLabel } from "../features/server/origin.js";
-import { bold, dim, fields, warn } from "./format.js";
+import { bold, dim, fields, pad, table, visibleWidth, warn } from "./format.js";
+import { displayPath } from "./output.js";
 import { promptTheme } from "./theme.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 
@@ -23,18 +28,74 @@ const answered = (kind: NamedKind, saved: boolean) =>
     ? `  ${dim("Saved. Change it later with")} ${bold(`barndog ${assetKinds[kind].command} rename`)}${dim(",")} ${bold("enable")} ${dim("or")} ${bold("disable")}${dim(".")}`
     : `  ${dim("For this run only: --config never changes your saved settings.")}`;
 
+const startSentence = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/** One answer: what it's called, what it does to both copies, and more once it's highlighted. */
+type Answer<T> = {
+  name: string;
+  outcome: string;
+  value: T;
+  description?: string;
+};
+
+/** Asks which copy to use, with each answer's outcome beside its name. */
+function chooseCopy<T>(name: string, answers: readonly Answer<T>[]) {
+  const width = Math.max(...answers.map((answer) => visibleWidth(answer.name)));
+
+  return select<T>({
+    loop: false,
+    message: `Which ${name} do you want?`,
+    choices: answers.map((answer) => ({
+      name: `${pad(answer.name, width)}   ${dim(answer.outcome)}`,
+      short: answer.name,
+      value: answer.value,
+      description: answer.description,
+    })),
+    theme: promptTheme,
+  });
+}
+
+/** Asks for a new name, starting from `suggestion`, until it's one that can be used. */
+const askName = (
+  whose: string,
+  suggestion: string | undefined,
+  problem: NameProblem,
+) =>
+  input({
+    message: `Install ${whose} as:`,
+    default: suggestion,
+    prefill: "editable",
+    validate: async (name) => (await problem(name.trim())) ?? true,
+    theme: promptTheme,
+  }).then((name) => name.trim());
+
 /** Asks once per clash; the sync persists the answer when `saved`. */
 export async function promptClash(
   clash: Clash,
   { saved }: { saved: boolean },
 ): Promise<ClashChoice> {
-  const noun = assetKinds[clash.kind].many;
+  const { kind, name } = clash;
+  const from = {
+    installed: originLabel(clash.installed.origin),
+    incoming: originLabel(clash.incoming.origin),
+  };
+
+  // Two assets of one origin can only be told apart by which came first.
+  const same = from.installed === from.incoming;
+  const installed = same ? "the installed one" : from.installed;
+  const incoming = same ? "the new one" : from.incoming;
+  const own = (label: string) => (same ? label : `${label}'s`);
+
   console.log("");
-  console.log(`${warn("!")} Two ${noun} want the name ${bold(clash.name)}`);
+  console.log(
+    `${warn("!")} Two ${assetKinds[kind].many} want the name ${bold(name)}`,
+  );
+
   for (const line of fields(
     [
-      ["Installed", originLabel(clash.installed.origin)],
-      ["New", originLabel(clash.incoming.origin)],
+      ["Installed", from.installed],
+      ["New", from.incoming],
     ],
     2,
   )) {
@@ -42,45 +103,57 @@ export async function promptClash(
   }
 
   console.log("");
-  const choices: { name: string; value: ClashChoice; description?: string }[] =
-    [];
+  const answers: Answer<
+    "incoming" | "installed" | Extract<ClashChoice, string>
+  >[] = [];
 
-  if (
-    clash.incoming.renamable !== false &&
-    assetKinds[clash.kind].validName(clash.incomingRename)
-  ) {
-    choices.push({
-      name: `Rename the new one to ${clash.incomingRename}`,
-      value: "rename-incoming",
+  if (clash.incoming.renamable !== false) {
+    answers.push({
+      name: `Keep both, rename ${own(incoming)}`,
+      outcome: `${installed} keeps the name ${name}`,
+      value: "incoming",
     });
   }
 
-  if (
-    clash.installed.renamable !== false &&
-    assetKinds[clash.kind].validName(clash.installedRename)
-  ) {
-    choices.push({
-      name: `Rename the installed one to ${clash.installedRename}`,
-      value: "rename-installed",
+  if (clash.installed.renamable !== false) {
+    answers.push({
+      name: `Keep both, rename ${own(installed)}`,
+      outcome: `${incoming} gets the name ${name}`,
+      value: "installed",
     });
   }
 
-  choices.push(
-    { name: "Don't install the new one", value: "skip-incoming" },
+  answers.push(
     {
-      name: "Replace the installed one with the new one",
+      name: `Use ${own(installed)}`,
+      outcome: `${own(incoming)} is disabled`,
+      value: "skip-incoming",
+    },
+    {
+      name: `Use ${own(incoming)}`,
+      outcome: `${own(installed)} is disabled`,
       value: "replace-installed",
     },
   );
 
-  const choice = await select({
-    loop: false,
-    message: "What should BarnDog do?",
-    choices,
-    theme: promptTheme,
-  });
+  const answer = await chooseCopy(name, answers);
+  const renames = {
+    incoming: { whose: own(incoming), suggestion: clash.incomingRename },
+    installed: { whose: own(installed), suggestion: clash.installedRename },
+  };
 
-  console.log(answered(clash.kind, saved));
+  let choice: ClashChoice;
+  if (answer === "incoming" || answer === "installed") {
+    const { whose, suggestion } = renames[answer];
+    choice = {
+      rename: answer,
+      as: await askName(whose, suggestion, clash.nameProblem),
+    };
+  } else {
+    choice = answer;
+  }
+
+  console.log(answered(kind, saved));
 
   return choice;
 }
@@ -93,6 +166,9 @@ export type ForeignPrompt = {
   scanNative: (harnesses: readonly Harness[]) => Promise<NativeScan>;
   /** Receives what to adopt once the sync is done, as `adopt --only` names it. */
   adopt: (keys: readonly string[]) => void;
+  /** Receives what to set aside once the sync is done. */
+  setAside: (target: SetAsideTarget) => void;
+  runtime: RuntimeContext;
 };
 
 /** The developer's own copies `barndog adopt` can take over, or why it can't. */
@@ -104,8 +180,7 @@ async function adoptable(
 ): Promise<Adoptable> {
   if (!prompt.saved) {
     return {
-      reason:
-        "Adopting changes your saved settings, which --config never does.",
+      reason: "it changes your saved settings, which --config never does.",
     };
   }
 
@@ -163,7 +238,7 @@ async function chooseVersion(copies: readonly NativeAsset[]) {
     choices: copies.map((copy) => ({
       name: `${adapters[copy.harness].name}'s`,
       value: copy.key,
-      description: `${copy.location}. ${bold("barndog adopt undo")} brings every version back.`,
+      description: `${copy.location}. ${bold(`barndog restore ${copy.name}`)} brings every version back.`,
     })),
     theme: promptTheme,
   });
@@ -171,76 +246,137 @@ async function chooseVersion(copies: readonly NativeAsset[]) {
   return [key];
 }
 
+/** Says which tools have which copy. */
+function showCopies(clash: ForeignClash, runtime: RuntimeContext) {
+  const { kind, name, places, keptIn } = clash;
+  const origin = originLabel(clash.asset.origin);
+  const { a, one } = assetKinds[kind];
+
+  console.log("");
+  console.log(
+    `${warn("!")} You already have ${a} named ${bold(name)}, and ${origin === "local" ? "your local BarnDog folder has" : `${origin} shares`} one too`,
+  );
+
+  for (const line of table([
+    ...places.map(({ harness, location }, index) => [
+      index ? "" : "Yours",
+      adapters[harness].name,
+      dim(displayPath(location, runtime)),
+    ]),
+    ...keptIn.map((harness, index) => [
+      index ? "" : startSentence(`${origin}'s`),
+      adapters[harness].name,
+      dim(`${one} installed by BarnDog`),
+    ]),
+  ])) {
+    console.log(line);
+  }
+
+  console.log("");
+}
+
+type ForeignAnswer = "rename" | Extract<ForeignChoice, string>;
+
+/** The answers that work here; `mine` is whether BarnDog can manage the developer's copy. */
+function foreignAnswers(
+  clash: ForeignClash,
+  { mine, saved }: { mine: boolean; saved: boolean },
+): Answer<ForeignAnswer>[] {
+  const { kind, name, asset } = clash;
+  const theirs = `${originLabel(asset.origin)}'s`;
+  const Theirs = startSentence(theirs);
+  const works = toolNames(clash.keptIn);
+  const restore = bold(`barndog restore ${name}`);
+  const enable = bold(
+    `barndog ${assetKinds[kind].command} enable ${asset.name} --origin ${originLabel(asset.origin)}`,
+  );
+
+  const answers: Answer<ForeignAnswer>[] = [
+    {
+      name: "Keep both",
+      outcome: `${theirs} is renamed, yours stays as it is`,
+      value: "rename",
+      description: `You choose the new name for ${theirs} next.`,
+    },
+  ];
+
+  if (mine) {
+    answers.push({
+      name: "Use mine",
+      outcome: `yours goes in all your tools, ${theirs} is disabled`,
+      value: "adopt-existing",
+      description: `BarnDog manages yours from now on, on this machine only. To go back: ${restore}`,
+    });
+  }
+
+  if (saved) {
+    answers.push({
+      name: `Use ${theirs}`,
+      outcome: `${theirs} goes in all your tools, yours is backed up`,
+      value: "set-aside-existing",
+      description: `Yours moves to a backup folder. To get it back: ${restore}`,
+    });
+  }
+
+  answers.push({
+    name: "Leave mine alone",
+    outcome: `yours stays only where it is, ${theirs} is disabled`,
+    value: "skip-incoming",
+    description: works
+      ? `${Theirs} is removed from ${works}. To get it back: ${enable}`
+      : `To install ${theirs} later: ${enable}`,
+  });
+
+  return answers;
+}
+
 /** Asks what to do when a coding tool already has its own asset under the name BarnDog wants. */
 export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
+  const { saved, runtime } = prompt;
+
   return async (clash: ForeignClash) => {
-    const kind = assetKinds[clash.kind];
-    const origin = originLabel(clash.asset.origin);
+    const { kind, name, asset } = clash;
+    const origin = originLabel(asset.origin);
 
-    console.log("");
-    console.log(
-      `${warn("!")} ${kind.one} ${bold(clash.name)} from ${origin} has the same name as one of yours`,
-    );
+    showCopies(clash, runtime);
 
-    for (const line of fields(
-      clash.places.map((place) => [
-        adapters[place.harness].name,
-        place.location,
-      ]),
-      2,
-    )) {
-      console.log(line);
-    }
-
-    console.log("");
     const adoption = await adoptable(clash, prompt);
     if ("reason" in adoption) {
       console.log(
-        `  ${dim(`BarnDog can't manage yours: ${adoption.reason}`)}\n`,
+        `  ${dim(`BarnDog can't use yours in every tool: ${adoption.reason}`)}\n`,
       );
     }
 
-    const works = toolNames(clash.keptIn);
-    const choices: {
-      name: string;
-      value: ForeignChoice;
-      description?: string;
-    }[] = [];
+    const answer = await chooseCopy(
+      name,
+      foreignAnswers(clash, { mine: "copies" in adoption, saved }),
+    );
 
-    if (clash.rename) {
-      choices.push({
-        name: `Install ${origin}'s as ${clash.rename}`,
-        value: "rename-incoming",
-        description: `Yours stays as it is.${works ? ` ${origin}'s is renamed in ${works} too.` : ""}`,
-      });
-    }
-
-    if ("copies" in adoption) {
-      choices.push({
-        name: "Let BarnDog manage yours",
-        value: "adopt-existing",
-        description: `Yours moves into BarnDog's local folder, installs in every tool, and ${origin}'s is disabled. ${bold("barndog adopt undo")} reverses it.`,
-      });
-    }
-
-    choices.push({
-      name: works ? `Disable ${origin}'s` : `Don't install ${origin}'s`,
-      value: "skip-incoming",
-      description: `Yours stays as it is.${works ? ` ${origin}'s is removed from ${works}.` : ""}`,
-    });
-
-    const choice = await select({
-      loop: false,
-      message: "What should BarnDog do?",
-      choices,
-      theme: promptTheme,
-    });
-
-    if (choice === "adopt-existing" && "copies" in adoption) {
+    if (answer === "adopt-existing" && "copies" in adoption) {
       prompt.adopt(await chooseVersion(adoption.copies));
-    } else {
-      console.log(answered(clash.kind, prompt.saved));
+
+      return answer;
     }
+
+    if (answer === "set-aside-existing") {
+      prompt.setAside({
+        asset: { id: asset.id, kind, name: asset.name, origin },
+        name,
+        harnesses: clash.places.map((place) => place.harness),
+      });
+
+      return answer;
+    }
+
+    const choice: ForeignChoice =
+      answer === "rename"
+        ? {
+            rename: "incoming",
+            as: await askName(`${origin}'s`, clash.rename, clash.nameProblem),
+          }
+        : answer;
+
+    console.log(answered(kind, saved));
 
     return choice;
   };

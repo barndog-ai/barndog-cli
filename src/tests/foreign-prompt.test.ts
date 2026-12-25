@@ -1,3 +1,4 @@
+import input from "@inquirer/input";
 import select from "@inquirer/select";
 import {
   copyFile,
@@ -23,17 +24,22 @@ import {
 } from "vitest";
 
 import { readSettings } from "../config/settings.js";
-import type {
-  ForeignChoice,
-  ForeignClash,
-} from "../features/environment/foreign-names.js";
+import type { ForeignClash } from "../features/environment/foreign-names.js";
 import type { NativeAsset, NativeScan } from "../features/adoption/scan.js";
+import type { SetAsideTarget } from "../features/adoption/set-aside.js";
 import { createProgram } from "../program.js";
 import { foreignPrompt, promptClash } from "../ui/clash.js";
 import { runSetup } from "../ui/onboarding.js";
+import { pickOne } from "../ui/pick.js";
 import { testRuntime } from "./runtime.js";
 
 vi.mock("@inquirer/select", () => ({ default: vi.fn() }));
+vi.mock("../ui/pick.js", async (original) => ({
+  ...(await original<typeof import("../ui/pick.js")>()),
+  pickOne: vi.fn(),
+}));
+
+vi.mock("@inquirer/input", () => ({ default: vi.fn() }));
 
 beforeEach(() => {
   vi.mocked(select).mockReset();
@@ -56,7 +62,8 @@ const clash: ForeignClash = {
   ],
   keptIn: [],
   keys: ["claude/skill/apple-design"],
-  rename: "org-acme-apple-design",
+  rename: "org-apple-design",
+  nameProblem: async () => undefined,
 };
 
 /** The developer's own apple-design in one tool, as a scan finds it. */
@@ -87,93 +94,138 @@ const inBoth: ForeignClash = {
   keys: ["claude/skill/apple-design", "cursor/skill/apple-design"],
 };
 
-type Offered = {
-  value: ForeignChoice;
-  name: string;
-  description: string;
-}[];
+const scanOf =
+  (...assets: NativeAsset[]) =>
+  async (): Promise<NativeScan> => ({ assets, skipped: [] });
 
-/** What the prompt offered and printed, and what it did with an answer of `answer`. */
+/** Answers the prompt in turn, and returns what it offered, printed and passed on. */
 async function offered(
-  answer: ForeignChoice,
+  answers: string[],
   options: {
     clash?: ForeignClash;
     scan?: () => Promise<NativeScan>;
     saved?: boolean;
   } = {},
 ) {
-  vi.mocked(select).mockResolvedValueOnce(answer);
+  for (const answer of answers) {
+    vi.mocked(select).mockResolvedValueOnce(answer);
+  }
+
   const adopted: string[] = [];
-  const nothing = async () => ({ assets: [], skipped: [] });
+  const setAside: SetAsideTarget[] = [];
   const choice = await foreignPrompt({
     saved: options.saved ?? true,
-    scanNative: options.scan ?? nothing,
+    scanNative: options.scan ?? scanOf(),
     adopt: (keys) => adopted.push(...keys),
+    setAside: (target) => setAside.push(target),
+    runtime: testRuntime("/home/test", { platform: "linux" }),
   })(options.clash ?? clash);
 
-  const choices = vi.mocked(select).mock.calls[0]?.[0]
-    .choices as unknown as Offered;
+  const [first, second] = vi
+    .mocked(select)
+    .mock.calls.map(
+      ([config]) =>
+        config.choices as unknown as { name: string; description: string }[],
+    );
 
   return {
     choice,
-    choices: choices.map((item) => [item.value, item.name]),
-    descriptions: choices.map((item) =>
-      stripVTControlCharacters(item.description),
-    ),
+    choices: first?.map((item) => item.name.split(/ {2,}/)),
+    descriptions: first?.map((item) => item.description),
+    versions: second?.map((item) => item.name),
     adopted,
-    printed: stripVTControlCharacters(
-      vi.mocked(console.log).mock.calls.flat().join("\n"),
-    ),
+    setAside,
+    printed: vi.mocked(console.log).mock.calls.flat().join("\n"),
   };
 }
 
-test("the prompt offers rename, adopt and skip, in that order", async () => {
-  const { choice, choices, adopted } = await offered("adopt-existing", {
-    scan: async () => ({ assets: [own("claude")], skipped: [] }),
-  });
+test("each choice says what happens to both copies", async () => {
+  const { choice, choices, descriptions, adopted, printed } = await offered(
+    ["adopt-existing"],
+    { clash: { ...clash, keptIn: ["cursor"] }, scan: scanOf(own("claude")) },
+  );
+
+  expect(printed).toBe(
+    [
+      "",
+      "! You already have a Skill named apple-design, and org shares one too",
+      "  Yours  Claude Code  ~/.claude/skills/apple-design",
+      "  Org's  Cursor       Skill installed by BarnDog",
+      "",
+    ].join("\n"),
+  );
 
   expect(choices).toStrictEqual([
-    ["rename-incoming", "Install org's as org-acme-apple-design"],
-    ["adopt-existing", "Let BarnDog manage yours"],
-    ["skip-incoming", "Don't install org's"],
+    ["Keep both", "org's is renamed, yours stays as it is"],
+    ["Use mine", "yours goes in all your tools, org's is disabled"],
+    ["Use org's", "org's goes in all your tools, yours is backed up"],
+    ["Leave mine alone", "yours stays only where it is, org's is disabled"],
+  ]);
+
+  expect(descriptions).toStrictEqual([
+    "You choose the new name for org's next.",
+    "BarnDog manages yours from now on, on this machine only. To go back: barndog restore apple-design",
+    "Yours moves to a backup folder. To get it back: barndog restore apple-design",
+    "Org's is removed from Cursor. To get it back: barndog skills enable apple-design --origin org",
   ]);
 
   expect(choice).toBe("adopt-existing");
   expect(adopted).toStrictEqual(["claude/skill/apple-design"]);
 });
 
-test("identical copies are adopted together; different ones need a version to keep", async () => {
-  const same = await offered("adopt-existing", {
+test("keeping both asks for the new name", async () => {
+  vi.mocked(input).mockResolvedValueOnce("their-design");
+  const { choice, printed } = await offered(["rename"]);
+
+  expect(vi.mocked(input).mock.lastCall?.[0]).toMatchObject({
+    message: "Install org's as:",
+    default: "org-apple-design",
+  });
+
+  expect(choice).toStrictEqual({ rename: "incoming", as: "their-design" });
+  expect(printed).toContain("Saved.");
+});
+
+test("using the workspace's passes on every place that has yours", async () => {
+  const { choice, setAside } = await offered(["set-aside-existing"], {
     clash: inBoth,
-    scan: async () => ({ assets: [own("claude"), own("cursor")], skipped: [] }),
+  });
+
+  expect(choice).toBe("set-aside-existing");
+  expect(setAside).toStrictEqual([
+    {
+      asset: { id: "a1", kind: "skill", name: "apple-design", origin: "org" },
+      name: "apple-design",
+      harnesses: ["claude", "cursor"],
+    },
+  ]);
+});
+
+test("identical copies are adopted together; different ones need a version to keep", async () => {
+  const same = await offered(["adopt-existing"], {
+    clash: inBoth,
+    scan: scanOf(own("claude"), own("cursor")),
   });
 
   expect(same.adopted).toStrictEqual(inBoth.keys);
 
   vi.mocked(select).mockReset();
-  vi.mocked(select)
-    .mockResolvedValueOnce("adopt-existing")
-    .mockResolvedValueOnce("cursor/skill/apple-design");
-
-  const adopted: string[] = [];
-  await foreignPrompt({
-    saved: true,
-    scanNative: async () => ({
-      assets: [
+  const { adopted, versions } = await offered(
+    ["adopt-existing", "cursor/skill/apple-design"],
+    {
+      clash: inBoth,
+      scan: scanOf(
         own("claude", { identical: false }),
         own("cursor", { identical: false }),
-      ],
-      skipped: [],
-    }),
-    adopt: (keys) => adopted.push(...keys),
-  })(inBoth);
+      ),
+    },
+  );
 
-  const question = vi.mocked(select).mock.lastCall?.[0];
-  expect(question?.message).toMatch(/different versions/);
-  expect(
-    (question?.choices as { name: string }[]).map((item) => item.name),
-  ).toStrictEqual(["Claude Code's", "Cursor's"]);
+  expect(vi.mocked(select).mock.lastCall?.[0].message).toMatch(
+    /different versions/,
+  );
 
+  expect(versions).toStrictEqual(["Claude Code's", "Cursor's"]);
   expect(adopted).toStrictEqual(["cursor/skill/apple-design"]);
 });
 
@@ -196,7 +248,7 @@ test.each([
   ],
   [
     "that it isn't a Skill, when the scan passed over it",
-    async () => ({ assets: [], skipped: [] }),
+    scanOf(),
     "/home/test/.claude/skills/apple-design isn't a Skill BarnDog can read.",
   ],
   [
@@ -209,40 +261,39 @@ test.each([
 ])(
   "an adoption BarnDog can't do isn't offered, and the prompt says %s",
   async (_, scan, reason) => {
-    const { choice, choices, adopted, printed } = await offered(
-      "skip-incoming",
-      { clash: { ...clash, rename: undefined }, scan },
+    const { choice, choices, descriptions, printed } = await offered(
+      ["skip-incoming"],
+      { scan },
     );
 
-    expect(choices).toStrictEqual([["skip-incoming", "Don't install org's"]]);
-    expect(printed).toContain(`BarnDog can't manage yours: ${reason}`);
+    expect(choices?.map(([name]) => name)).toStrictEqual([
+      "Keep both",
+      "Use org's",
+      "Leave mine alone",
+    ]);
+
+    expect(descriptions?.at(-1)).toBe(
+      "To install org's later: barndog skills enable apple-design --origin org",
+    );
+
+    expect(printed).toContain(
+      `BarnDog can't use yours in every tool: ${reason}`,
+    );
+
     expect(printed).toContain("Saved.");
     expect(choice).toBe("skip-incoming");
-    expect(adopted).toStrictEqual([]);
   },
 );
 
-test("the choices say what happens to a copy that works in another tool", async () => {
-  const { choices, descriptions } = await offered("skip-incoming", {
-    clash: { ...clash, keptIn: ["cursor"] },
-  });
-
-  expect(choices.at(-1)).toStrictEqual(["skip-incoming", "Disable org's"]);
-  expect(descriptions).toStrictEqual([
-    "Yours stays as it is. org's is renamed in Cursor too.",
-    "Yours stays as it is. org's is removed from Cursor.",
-  ]);
-});
-
-test("with --config, answers apply to one run, so nothing claims to be saved or adopts", async () => {
-  const { choices, printed } = await offered("skip-incoming", {
+test("with --config, answers apply to one run, so nothing claims to be saved or moves yours", async () => {
+  const { choices, printed } = await offered(["skip-incoming"], {
     saved: false,
-    scan: async () => ({ assets: [own("claude")], skipped: [] }),
+    scan: scanOf(own("claude")),
   });
 
-  expect(choices.map(([value]) => value)).toStrictEqual([
-    "rename-incoming",
-    "skip-incoming",
+  expect(choices?.map(([name]) => name)).toStrictEqual([
+    "Keep both",
+    "Leave mine alone",
   ]);
 
   expect(printed).toContain("which --config never does");
@@ -265,6 +316,7 @@ test("with --config, answers apply to one run, so nothing claims to be saved or 
       incoming: { ...asset, id: "2", origin: { type: "team", slug: "web" } },
       installedRename: "org-notes",
       incomingRename: "team-web-notes",
+      nameProblem: async () => undefined,
     },
     { saved: false },
   );
@@ -409,4 +461,37 @@ test("barndog sync --config asks for one run and saves nothing", async (t) => {
   expect(await readFile(join(home, ".barndog/config.yaml"), "utf8")).toBe(
     before,
   );
+});
+
+test("barndog restore offers what can come back when no name is given", async () => {
+  vi.mocked(pickOne).mockResolvedValueOnce("mcp/docs");
+  const restoreOriginal = vi.fn(async () => ({ restored: [], disabled: [] }));
+  await createProgram({
+    runtime: testRuntime("/home/test"),
+    interactive: true,
+    write: () => {},
+    listRestorable: async () => [
+      {
+        key: "mcp/docs",
+        kind: "mcp",
+        name: "docs",
+        harnesses: ["claude", "cursor"],
+        createdAt: "2026-01-02T03:04:05.000Z",
+      },
+    ],
+    restoreOriginal,
+  }).parseAsync(["restore", "--force"], { from: "user" });
+
+  expect(vi.mocked(pickOne).mock.lastCall?.[1]).toStrictEqual([
+    {
+      name: "docs",
+      value: "mcp/docs",
+      columns: ["MCP server", "Claude Code and Cursor", "managed by BarnDog"],
+    },
+  ]);
+
+  expect(restoreOriginal).toHaveBeenCalledWith({
+    name: "mcp/docs",
+    force: true,
+  });
 });

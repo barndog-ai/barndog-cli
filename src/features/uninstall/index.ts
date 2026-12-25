@@ -7,7 +7,7 @@
  * out and `~/.barndog/` is deleted, except the local workspace when kept.
  */
 import { readdir, rm } from "node:fs/promises";
-import { basename, join, relative, sep } from "node:path";
+import { basename, join } from "node:path";
 
 import { barndogPaths } from "../../config/paths.js";
 import { readSettings } from "../../config/settings.js";
@@ -26,7 +26,7 @@ import {
   stateText,
 } from "../environment/writes.js";
 import { leaveInPlace, type LeftAsset } from "./leave.js";
-import { mcpVariables, type McpVariable } from "./survey.js";
+import { backupFolders, mcpVariables, type McpVariable } from "./survey.js";
 
 export type UninstallOptions = {
   /** Leave Skills, MCP servers and Hooks in the coding tools; otherwise remove them. */
@@ -55,6 +55,8 @@ export type UninstallResult = {
   root: string;
   /** The local workspace folder, when it was kept inside `~/.barndog/`. */
   keptWorkspace?: string;
+  /** Folders with the developer's originals, kept because the setup stays with workspace copies in their place. */
+  keptBackups: string[];
 };
 
 /** Undoes each adoption holding a chosen asset: whole when unfinished or fully chosen. */
@@ -155,19 +157,24 @@ async function removeEntries(
   };
 }
 
-/** Deletes `root`, or everything in it except the top folder holding `keep`. */
-async function deleteRoot(root: string, keep: string | undefined) {
-  if (!keep) {
-    await rm(root, { recursive: true, force: true });
+/** Deletes `folder`, except the folders in `keep` and what leads to them. */
+async function deleteExcept(
+  folder: string,
+  keep: readonly string[],
+): Promise<void> {
+  // Not a comparison of the text: Windows paths may differ in case.
+  if (keep.some((path) => isInside(path, folder))) {
+    return;
+  }
+
+  if (!keep.some((path) => isInside(folder, path))) {
+    await rm(folder, { recursive: true, force: true });
 
     return;
   }
 
-  const [top] = relative(root, keep).split(sep);
-  for (const name of (await ifExists(readdir(root))) ?? []) {
-    if (name !== top) {
-      await rm(join(root, name), { recursive: true, force: true });
-    }
+  for (const name of (await ifExists(readdir(folder))) ?? []) {
+    await deleteExcept(join(folder, name), keep);
   }
 }
 
@@ -192,7 +199,14 @@ export async function uninstall(
       ? workspace
       : undefined;
 
-  await deleteRoot(root, keptWorkspace);
+  const keptBackups = options.keepSetup
+    ? await backupFolders(runtime.home)
+    : [];
+
+  await deleteExcept(root, [
+    ...keptBackups,
+    ...(keptWorkspace ? [keptWorkspace] : []),
+  ]);
 
   return {
     keptSetup: options.keepSetup,
@@ -203,5 +217,6 @@ export async function uninstall(
     signedOut,
     root,
     keptWorkspace,
+    keptBackups,
   };
 }

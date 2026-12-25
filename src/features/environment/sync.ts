@@ -14,6 +14,7 @@ import type { SyncEvent } from "./events.js";
 import { heldName, settleNames } from "./settle-names.js";
 import {
   linksStillOurs,
+  placeFinder,
   settleForeignNames,
   type ForeignResolver,
   type ReservedName,
@@ -207,6 +208,12 @@ export async function synchronize(
 
     const ask = resolvers(options);
     const savedNames = settings.localNames ?? {};
+    const { harnesses } = settings;
+    const placesOf = placeFinder(
+      { harnesses, state: before, reserved: options.reserved },
+      runtime,
+    );
+
     const settled = await settleNames(
       {
         assets: effective.assets,
@@ -214,25 +221,23 @@ export async function synchronize(
         state: before,
         savedNames,
         resolver: ask.clash,
+        takenIn: placesOf,
       },
       runtime,
     );
 
-    const foreign = await settleForeignNames(
-      {
-        assets: effective.assets,
-        // Whatever was just turned down isn't asked about again.
-        skipped: new Set([...settled.skipped, ...settled.disabledAssetIds]),
-        invalid,
-        state: before,
-        localNames: settled.localNames,
-        savedNames,
-        harnesses: settings.harnesses,
-        reserved: options.reserved,
-        resolver: ask.foreign,
-      },
-      runtime,
-    );
+    const foreign = await settleForeignNames({
+      assets: effective.assets,
+      // Whatever was just turned down isn't asked about again.
+      skipped: new Set([...settled.skipped, ...settled.disabledAssetIds]),
+      invalid,
+      state: before,
+      localNames: settled.localNames,
+      savedNames,
+      harnesses,
+      placesOf,
+      resolver: ask.foreign,
+    });
 
     const { vanished } = settled;
     const { localNames, skipped } = foreign;

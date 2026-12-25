@@ -29,6 +29,7 @@ import { resolveAssets } from "../asset-selection/index.js";
 import { installedName, resolveClashes } from "../environment/names.js";
 import {
   linksStillOurs,
+  placeFinder,
   settleForeignNames,
 } from "../environment/foreign-names.js";
 import { originLabel, scopes } from "../server/origin.js";
@@ -293,19 +294,21 @@ export async function inventory(
       );
 
       // A sync skips what clashes with BarnDog's own or with the developer's own copy.
-      const foreign = await settleForeignNames(
-        {
-          assets: effective.assets,
-          skipped: new Set(outcome.skipped.map((c) => c.incoming.id)),
-          invalid: new Map(),
-          state,
-          localNames: outcome.localNames,
-          savedNames: localNames,
-          harnesses: settings.harnesses,
-          resolver: undefined,
-        },
-        runtime,
-      );
+      const { harnesses } = settings;
+      const foreign = await settleForeignNames({
+        assets: effective.assets,
+        skipped: new Set(outcome.skipped.map((c) => c.incoming.id)),
+        invalid: new Map(),
+        state,
+        localNames: outcome.localNames,
+        savedNames: localNames,
+        harnesses,
+        placesOf: placeFinder(
+          { harnesses, state, reserved: undefined },
+          runtime,
+        ),
+        resolver: undefined,
+      });
 
       const clashed = new Set([...foreign.skipped, ...foreign.keptIn.keys()]);
       for (const entry of effective.assets) {
