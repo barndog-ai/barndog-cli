@@ -33,6 +33,7 @@ import {
   tildePath,
   toolNames,
   type Harness,
+  type WebAsset,
 } from "@/lib/labels";
 import { useAppState, useRoute } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -460,16 +461,29 @@ function PastAdoptions() {
 
 /* ---------- Page ---------- */
 
+/** BarnDog's own copy of an asset the tool also has, when it's installed under another name. */
+const besides = (found: Found, assets: readonly WebAsset[]) =>
+  assets.find(
+    ({ kind, name, installedName, harnesses }) =>
+      kind === found.kind &&
+      name === found.name &&
+      installedName !== name &&
+      harnesses.includes(found.harness),
+  );
+
 function ToolSection({
   harness,
   items,
   picked,
+  managed,
   home,
   onToggle,
 }: {
   harness: Harness;
   items: Found[];
   picked: ReadonlySet<string>;
+  /** What BarnDog installs already. */
+  managed: readonly WebAsset[];
   home: string;
   onToggle: (key: string, on: boolean) => void;
 }) {
@@ -506,6 +520,7 @@ function ToolSection({
             : broughtAlong(asset, picked);
 
           const note = sharing(asset);
+          const other = besides(asset, managed);
 
           return (
             <li key={asset.key}>
@@ -550,6 +565,13 @@ function ToolSection({
                   {asset.description ? (
                     <span className="line-clamp-1 text-xs text-muted-foreground">
                       {asset.description}
+                    </span>
+                  ) : null}
+                  {other ? (
+                    <span className="block text-xs text-muted-foreground">
+                      Your own copy. BarnDog's, from {other.origin}, is
+                      installed beside it as{" "}
+                      <span className="font-mono">{other.installedName}</span>.
                     </span>
                   ) : null}
                   <span className="block truncate font-mono text-[11px] text-muted-foreground/80">
@@ -661,6 +683,7 @@ export function AdoptPage() {
                 harness={harness}
                 items={items}
                 picked={picked}
+                managed={state.data?.assets ?? []}
                 home={home}
                 onToggle={toggle}
               />
