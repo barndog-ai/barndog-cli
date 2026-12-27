@@ -92,7 +92,7 @@ export function DoctorPage() {
             data-icon="inline-start"
             className={report.isFetching ? "animate-spin" : undefined}
           />
-          {report.isFetching ? "Checking…" : "Check again"}
+          {report.isFetching ? "Checking" : "Check again"}
         </Button>
       }
     />

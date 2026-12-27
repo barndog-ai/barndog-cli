@@ -8,7 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { DetailsSkeleton, Facts, Section } from "./details";
+import { CodeBlock, DetailsSkeleton, Facts, Section } from "./details";
 import { HookDetails } from "./hook-details";
 import { ErrorState } from "./load-state";
 import { McpDetails } from "./mcp-details";
@@ -21,6 +21,7 @@ import {
   changesFor,
   changeVariants,
   useAssetActions,
+  type AssetChange,
 } from "@/lib/asset-actions";
 import {
   harnessShort,
@@ -62,6 +63,15 @@ const awaitsSync: ReadonlySet<AssetState> = new Set([
   "removing",
 ]);
 
+/** Values as the terminal shows them, all in one font. */
+const mono = (text: string) => (
+  <span className="font-mono text-xs break-words">{text}</span>
+);
+
+/** What selects an asset: sets, by name, or the person's own pick. */
+const selectedBy = (via: readonly string[]) =>
+  via.map((by) => (by === "individual" ? "you" : `${by} set`)).join(", ");
+
 function toolsText({ state, harnesses }: WebAsset) {
   if (harnesses.length) {
     return harnesses.map((h) => harnessShort[h]).join(", ");
@@ -76,7 +86,7 @@ function toolsText({ state, harnesses }: WebAsset) {
 
 function originText({ origin, state }: WebAsset, offline: boolean) {
   if (origin !== "—") {
-    return <span className="font-mono">{origin}</span>;
+    return mono(origin);
   }
 
   if (offline) {
@@ -118,20 +128,20 @@ function InvalidFiles({ asset, why }: { asset: WebAsset; why: string }) {
 function placeRows(asset: WebAsset, offline: boolean) {
   const rows: [string, ReactNode][] = [];
   if (asset.installedName !== asset.name) {
-    rows.push([
-      "Published as",
-      <span className="font-mono">{asset.name}</span>,
-    ]);
+    rows.push(
+      ["Original name", mono(asset.name)],
+      ["Name on this machine", mono(asset.installedName)],
+    );
   }
 
   rows.push(["Origin", originText(asset, offline)]);
 
   if (asset.via.length) {
-    rows.push(["Selected by", asset.via.join(", ")]);
+    rows.push(["Selected by", mono(selectedBy(asset.via))]);
   }
 
   if (asset.state !== "available") {
-    rows.push(["Coding tools", toolsText(asset)]);
+    rows.push(["Coding tools", mono(toolsText(asset))]);
   }
 
   return rows;
@@ -147,16 +157,26 @@ function SheetBody({
   offline: boolean;
 }) {
   const sync = useSync();
-  const { change, rename } = useAssetActions();
-  const known = asset.origin !== "—";
-  const Details = asset.kind === "mcp" ? McpDetails : PackageSection;
+  const { change, rename, resolveClash } = useAssetActions();
+  const known = asset.origin !== "—" && !asset.invalid;
+  const changes = changesFor(asset);
+
+  const changeButton = (c: AssetChange) => (
+    <Button
+      key={c}
+      size="sm"
+      variant={changeVariants[c]}
+      onClick={() => void change(c, asset.kind, [asset])}
+    >
+      {changeLabels[c]}
+    </Button>
+  );
 
   return (
     <>
       <SheetHeader className="gap-2 border-b p-5 pr-12">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>{kinds[asset.kind].one}</span>
-          <span aria-hidden>·</span>
           <StateBadge state={asset.state} />
         </div>
         <SheetTitle className="text-lg break-all">
@@ -171,21 +191,18 @@ function SheetBody({
               Sync now
             </Button>
           ) : null}
-          {changesFor(asset).map((c) => (
-            <Button
-              key={c}
-              size="sm"
-              variant={changeVariants[c]}
-              onClick={() => void change(c, asset.kind, [asset])}
-            >
-              {changeLabels[c]}
+          {asset.state === "clash" ? (
+            <Button size="sm" onClick={() => void resolveClash(asset)}>
+              Choose which to keep
             </Button>
-          ))}
+          ) : null}
+          {changes.filter((c) => c !== "remove").map(changeButton)}
           {canRename(asset) ? (
             <Button size="sm" variant="outline" onClick={() => rename(asset)}>
               Rename
             </Button>
           ) : null}
+          {changes.filter((c) => c === "remove").map(changeButton)}
         </div>
       </SheetHeader>
 
@@ -200,29 +217,63 @@ function SheetBody({
               : "On this machine"
           }
         >
-          <Facts rows={placeRows(asset, offline)} />
+          {known && asset.kind !== "mcp" ? (
+            <PackageFacts asset={asset} rows={placeRows(asset, offline)} />
+          ) : (
+            <Facts rows={placeRows(asset, offline)} />
+          )}
           {asset.paths.length ? (
-            <ul className="mt-3 space-y-1 rounded-lg border bg-muted/30 p-3 font-mono text-xs">
-              {asset.paths.map((path) => (
-                <li key={path} className="break-all">
-                  {tildePath(path, home)}
-                </li>
-              ))}
-            </ul>
+            <CodeBlock>
+              <ul className="space-y-1">
+                {asset.paths.map((path) => (
+                  <li key={path}>{tildePath(path, home)}</li>
+                ))}
+              </ul>
+            </CodeBlock>
           ) : null}
         </Section>
-        {known && !asset.invalid ? <Details asset={asset} /> : null}
+        {known && asset.kind === "mcp" ? <McpDetails asset={asset} /> : null}
+        {known && asset.kind === "hook" ? <HookSection asset={asset} /> : null}
       </div>
     </>
   );
 }
 
-function PackageSection({ asset }: { asset: WebAsset }) {
-  const details = useRoute("showPackage", {
+/** One Skill's or Hook's published version; both sections below read the same. */
+const usePackage = (asset: WebAsset) =>
+  useRoute("showPackage", {
     kind: asset.kind === "hook" ? "hook" : "skill",
     name: asset.name,
     origin: asset.origin,
   });
+
+/** A published number, or the start of the Git object a repository has instead. */
+const versionText = (version: unknown) =>
+  typeof version === "number" ? `v${version}` : String(version).slice(0, 12);
+
+/** The asset's facts and its version, whose row is there while it loads. */
+function PackageFacts({
+  asset,
+  rows,
+}: {
+  asset: WebAsset;
+  rows: [string, ReactNode][];
+}) {
+  const { data, isError } = usePackage(asset);
+  const unknown = isError ? "Couldn't be read" : "Loading";
+
+  return (
+    <Facts
+      rows={[
+        ...rows,
+        ["Version", mono(data ? versionText(data.version) : unknown)],
+      ]}
+    />
+  );
+}
+
+function HookSection({ asset }: { asset: WebAsset }) {
+  const details = usePackage(asset);
 
   if (details.isPending) {
     return <DetailsSkeleton />;
@@ -234,25 +285,5 @@ function PackageSection({ asset }: { asset: WebAsset }) {
     );
   }
 
-  const { version } = details.data;
-  const facts = (
-    <Facts
-      rows={[
-        [
-          "Version",
-          <span className="font-mono">
-            {typeof version === "number"
-              ? `v${version}`
-              : String(version).slice(0, 12)}
-          </span>,
-        ],
-      ]}
-    />
-  );
-
-  return asset.kind === "hook" ? (
-    <HookDetails asset={asset} details={details.data} version={facts} />
-  ) : (
-    <Section title="Published version">{facts}</Section>
-  );
+  return <HookDetails asset={asset} details={details.data} />;
 }

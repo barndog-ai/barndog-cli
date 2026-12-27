@@ -252,7 +252,7 @@ export function KnowledgePage() {
                   setQuery(value);
                   toFirstPage();
                 }}
-                placeholder="Search knowledge…"
+                placeholder="Search knowledge"
                 className="w-full sm:w-72"
               />
               <ToggleGroup

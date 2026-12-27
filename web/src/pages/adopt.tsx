@@ -653,7 +653,7 @@ export function AdoptPage() {
               <SearchInput
                 value={query}
                 onChange={setQuery}
-                placeholder="Search what your tools have…"
+                placeholder="Search what your tools have"
                 className="sm:max-w-sm"
               />
             ) : null}
@@ -711,7 +711,7 @@ export function AdoptPage() {
             size="sm"
             onClick={() => setReview({ assets: found, picked })}
           >
-            Review and adopt…
+            Review and adopt
           </Button>
         </SelectionBar>
       ) : null}

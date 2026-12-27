@@ -219,7 +219,7 @@ function SourceStep({
           Cancel
         </Button>
         <BusyButton type="submit" busy={looking} disabled={!source.trim()}>
-          {looking ? "Looking…" : `Look for ${words.many}`}
+          {looking ? "Looking" : `Look for ${words.many}`}
         </BusyButton>
       </DialogFooter>
     </form>
@@ -370,7 +370,7 @@ function ChooseStep({
           <SearchInput
             value={filter}
             onChange={setFilter}
-            placeholder={`Filter ${candidates.length} ${words.many}…`}
+            placeholder={`Filter ${candidates.length} ${words.many}`}
             shortcut={false}
           />
         ) : null}

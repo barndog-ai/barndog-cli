@@ -158,7 +158,7 @@ function PickAssets({
           <SearchInput
             value={filter}
             onChange={setFilter}
-            placeholder={`Filter ${assets.length} assets…`}
+            placeholder={`Filter ${assets.length} assets`}
             shortcut={false}
           />
         ) : null}
@@ -254,7 +254,7 @@ function offeredChoices(current: Mode | undefined): InstallChoice[] {
 
 function submitLabel(choice: InstallChoice, changing: boolean) {
   if (choice === "custom") {
-    return "Choose assets…";
+    return "Choose assets";
   }
 
   return changing ? "Save" : "Subscribe";
@@ -459,7 +459,7 @@ function SubscriptionRow({
               <DropdownMenuItem
                 onClick={() => onChangeMode({ scope, current: mode })}
               >
-                Change what it includes…
+                Change what it includes
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => change(enabled ? "disable" : "enable")}
@@ -473,7 +473,7 @@ function SubscriptionRow({
             variant="destructive"
             onClick={() => void unsubscribe()}
           >
-            Unsubscribe…
+            Unsubscribe
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -621,7 +621,7 @@ export function SetsPage() {
                   setQuery(value);
                   toFirstPage();
                 }}
-                placeholder="Search sets…"
+                placeholder="Search sets"
                 className="flex-1 sm:w-64"
               />
               {types.length > 1 ? (
@@ -670,7 +670,7 @@ export function SetsPage() {
                     size="sm"
                     onClick={() => setSubscribing({ scope })}
                   >
-                    Subscribe…
+                    Subscribe
                   </Button>
                 </li>
               ))}

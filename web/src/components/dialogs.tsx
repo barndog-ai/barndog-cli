@@ -157,7 +157,7 @@ function RenameForm({
     void submit(
       "renameAsset",
       { ...target, reset: true },
-      { pending, done: `${asset.name} uses its published name again` },
+      { pending, done: `${asset.name} uses its original name again` },
     );
 
   return (
@@ -166,7 +166,7 @@ function RenameForm({
         <DialogTitle>Rename {asset.installedName}</DialogTitle>
         <DialogDescription>
           Changes the name your coding tools see on this machine. The{" "}
-          {kinds[asset.kind].one} keeps its published name{" "}
+          {kinds[asset.kind].one} keeps its original name{" "}
           <span className="font-medium text-foreground">{asset.name}</span> in
           the workspace.
         </DialogDescription>
@@ -193,12 +193,12 @@ function RenameForm({
         {renamed ? (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             className="sm:mr-auto"
             onClick={reset}
             disabled={busy}
           >
-            Use published name
+            Use original name
           </Button>
         ) : null}
         <Button

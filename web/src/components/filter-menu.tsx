@@ -84,7 +84,7 @@ export function FilterMenu({
       <PopoverContent className="w-60 p-0" align="start">
         <Command>
           {searchable ? (
-            <CommandInput placeholder={`Search ${title.toLowerCase()}…`} />
+            <CommandInput placeholder={`Search ${title.toLowerCase()}`} />
           ) : null}
           <CommandList>
             <CommandEmpty>No {title.toLowerCase()} match.</CommandEmpty>

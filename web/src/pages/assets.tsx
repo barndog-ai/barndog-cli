@@ -383,7 +383,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                 setQuery(value);
                 toFirstPage();
               }}
-              placeholder={`Search ${words.many}…`}
+              placeholder={`Search ${words.many}`}
               className="w-full sm:w-72"
             />
             {originOptions.length > 1 ? (
@@ -590,6 +590,16 @@ function AssetRow({
   const changes = changesFor(asset);
   const renamed = asset.installedName !== asset.name;
 
+  const changeItem = (c: AssetChange) => (
+    <DropdownMenuItem
+      key={c}
+      variant={c === "remove" ? "destructive" : "default"}
+      onClick={() => void change(c, asset.kind, [asset])}
+    >
+      {changeLabels[c]}
+    </DropdownMenuItem>
+  );
+
   return (
     <TableRow
       data-state={selected ? "selected" : undefined}
@@ -625,7 +635,7 @@ function AssetRow({
         <p className="truncate text-xs text-muted-foreground">
           {renamed ? (
             <span className="text-foreground/70">
-              Published as {asset.name}.{" "}
+              Originally {asset.name}.{" "}
             </span>
           ) : null}
           {asset.description || asset.invalid || goneText[asset.state]}
@@ -669,21 +679,21 @@ function AssetRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem onClick={onOpen}>View details</DropdownMenuItem>
+            {changes.some((c) => c !== "remove") || canRename(asset) ? (
+              <DropdownMenuSeparator />
+            ) : null}
+            {changes.filter((c) => c !== "remove").map(changeItem)}
             {canRename(asset) ? (
               <DropdownMenuItem onClick={() => rename(asset)}>
-                Rename…
+                Rename
               </DropdownMenuItem>
             ) : null}
-            {changes.length ? <DropdownMenuSeparator /> : null}
-            {changes.map((c) => (
-              <DropdownMenuItem
-                key={c}
-                variant={c === "remove" ? "destructive" : "default"}
-                onClick={() => void change(c, asset.kind, [asset])}
-              >
-                {c === "remove" ? "Remove…" : changeLabels[c]}
-              </DropdownMenuItem>
-            ))}
+            {changes.includes("remove") ? (
+              <>
+                <DropdownMenuSeparator />
+                {changeItem("remove")}
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </TableCell>

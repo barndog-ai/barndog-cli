@@ -15,16 +15,7 @@ const toneClass: Record<Tone, string> = {
   muted: "text-muted-foreground/70",
 };
 
-const dotClass: Record<Tone, string> = {
-  success: "bg-success",
-  info: "bg-info",
-  warning: "bg-warning",
-  danger: "bg-destructive",
-  neutral: "bg-muted-foreground/60",
-  muted: "border border-muted-foreground/50 bg-transparent",
-};
-
-/** A state as a coloured dot and its word; the tooltip says what it means. */
+/** A state as a coloured word; the tooltip says what it means. */
 export function StateBadge({
   state,
   className,
@@ -40,17 +31,13 @@ export function StateBadge({
         render={
           <span
             className={cn(
-              "inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap",
+              "text-xs font-medium whitespace-nowrap",
               toneClass[tone],
               className,
             )}
           />
         }
       >
-        <span
-          aria-hidden
-          className={cn("size-1.5 shrink-0 rounded-full", dotClass[tone])}
-        />
         {label}
       </TooltipTrigger>
       <TooltipContent>{help}</TooltipContent>

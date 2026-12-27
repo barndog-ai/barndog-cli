@@ -1,5 +1,5 @@
 /** What a Hook supports, a test run of its scripts, and a prompt that adapts it to other tools. */
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { CheckIcon, CopyIcon, PlayIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,12 +32,9 @@ type HookHarness = Compatibility["harness"];
 export function HookDetails({
   asset,
   details,
-  version,
 }: {
   asset: WebAsset;
   details: PackageDetails;
-  /** The version these details are about, as the other kinds show it. */
-  version: ReactNode;
 }) {
   return (
     <Tabs defaultValue="support" className="gap-4">
@@ -47,7 +44,6 @@ export function HookDetails({
         <TabsTrigger value="adapt">Adapt</TabsTrigger>
       </TabsList>
       <TabsContent value="support" className="space-y-4">
-        {version}
         <HookSupport
           compatibility={details.compatibility ?? []}
           events={details.events ?? {}}
@@ -303,7 +299,7 @@ function HookTest({
         disabled={running || !chosenEvent || Boolean(jsonProblem)}
       >
         <PlayIcon data-icon="inline-start" />
-        {running ? "Running…" : "Run test"}
+        {running ? "Running" : "Run test"}
       </Button>
       {result ? (
         <div className="space-y-2 rounded-lg border p-3">

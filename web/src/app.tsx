@@ -200,15 +200,14 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
         <span>{item.label}</span>
       </SidebarMenuButton>
       {count !== null ? (
-        <SidebarMenuBadge data-numeric className="text-muted-foreground">
-          {attention ? (
-            <span
-              role="img"
-              aria-label="Needs attention"
-              className="mr-1.5 inline-block size-1.5 rounded-full bg-warning"
-            />
-          ) : null}
+        <SidebarMenuBadge
+          data-numeric
+          className={attention ? "text-warning" : "text-muted-foreground"}
+        >
           {count}
+          {attention ? (
+            <span className="sr-only">, some need attention</span>
+          ) : null}
         </SidebarMenuBadge>
       ) : null}
     </SidebarMenuItem>
@@ -325,7 +324,7 @@ function SyncButton() {
           data-icon="inline-start"
           className={syncing ? "animate-spin" : undefined}
         />
-        {syncing ? "Syncing…" : "Sync"}
+        {syncing ? "Syncing" : "Sync"}
       </TooltipTrigger>
       <TooltipContent>
         Install, update and remove what your selection says, in every coding

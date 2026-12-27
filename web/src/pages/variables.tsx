@@ -419,7 +419,7 @@ function Unassigned({ rows, servers }: { rows: Kept[]; servers: Server[] }) {
                     className="w-48 bg-background"
                     aria-label={`Give ${row.variable} to a server`}
                   >
-                    <SelectValue>Give to a server…</SelectValue>
+                    <SelectValue>Give to a server</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {users.map((server) => (
@@ -514,7 +514,7 @@ export function VariablesPage() {
                   setQuery(value);
                   toFirstPage();
                 }}
-                placeholder="Search servers and variables…"
+                placeholder="Search servers and variables"
                 className="sm:max-w-sm"
               />
             ) : null}
