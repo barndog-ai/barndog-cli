@@ -22,6 +22,7 @@ import {
   byName,
   kinds,
   kindList,
+  lacksValue,
   needsAttention,
   plural,
   tildePath,
@@ -41,7 +42,7 @@ function KindCard({ kind, assets }: { kind: AssetKind; assets: WebAsset[] }) {
     mine.filter((a) => assetGroup(a) === group).length;
 
   const installed = count("installed");
-  const attention = mine.filter((a) => needsAttention(a.state)).length;
+  const attention = mine.filter(needsAttention).length;
 
   return (
     <PageLink
@@ -111,9 +112,7 @@ function AttentionList({
 }) {
   const gone = sets?.filter((set) => set.assetCount === null) ?? [];
   const items = state.assets
-    .filter(
-      (a) => needsAttention(a.state) || (a.unsetVariables?.length ?? 0) > 0,
-    )
+    .filter(needsAttention)
     .sort(
       (a, b) =>
         Number(stopsSync(b)) - Number(stopsSync(a)) ||
@@ -195,12 +194,12 @@ function AttentionList({
                   .join(" · ")}
               </span>
             </span>
-            {needsAttention(asset.state) ? (
-              <StateBadge state={asset.state} />
-            ) : (
+            {asset.state === "installed" && lacksValue(asset) ? (
               <span className="text-xs font-medium text-warning">
                 Missing variables
               </span>
+            ) : (
+              <StateBadge state={asset.state} />
             )}
           </PageLink>
         </li>

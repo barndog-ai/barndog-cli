@@ -2,7 +2,7 @@
 import { secretRefs } from "../../../src/harnesses/formats";
 import { Button } from "@/components/ui/button";
 import { CopyCommand } from "./copy-command";
-import { DetailsSkeleton, Facts, Section } from "./details";
+import { CodeBlock, DetailsSkeleton, Facts, Section } from "./details";
 import { ErrorState } from "./load-state";
 import { VariableStatus } from "./variable-status";
 import type { Output } from "@/lib/api";
@@ -67,16 +67,11 @@ export function McpDetails({ asset }: { asset: WebAsset }) {
             definition.transport === "stdio"
               ? [
                   "Command",
-                  <span className="font-mono text-xs break-all">
+                  <CodeBlock>
                     {[definition.command, ...(definition.args ?? [])].join(" ")}
-                  </span>,
+                  </CodeBlock>,
                 ]
-              : [
-                  "URL",
-                  <span className="font-mono text-xs break-all">
-                    {definition.url}
-                  </span>,
-                ],
+              : ["URL", <CodeBlock>{definition.url}</CodeBlock>],
             ["Sign-in", signInLabels[definition.authentication]],
           ]}
         />
@@ -133,17 +128,12 @@ function Variables({
     <Section title="Variables">
       <ul className="divide-y rounded-lg border">
         {variables.map((variable) => (
-          <li
-            key={variable}
-            className="flex items-center justify-between gap-3 px-3 py-2"
-          >
-            <span className="min-w-0 truncate font-mono text-xs">
-              {variable}
-            </span>
+          <li key={variable} className="space-y-0.5 px-3 py-2">
+            <span className="block truncate font-mono text-xs">{variable}</span>
             <VariableStatus
               kept={kept.get(variable)}
               unset={unset.has(variable)}
-              className="shrink-0 text-xs"
+              className="block text-xs"
             />
           </li>
         ))}

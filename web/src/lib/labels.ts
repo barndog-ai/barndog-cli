@@ -136,7 +136,13 @@ const troubled: ReadonlySet<AssetState> = new Set([
   "unavailable",
 ]);
 
-export const needsAttention = (state: AssetState) => troubled.has(state);
+/** Whether an MCP server reads a variable that has no value here. */
+export const lacksValue = ({ unsetVariables }: WebAsset) =>
+  Boolean(unsetVariables?.length);
+
+/** Whether there's something to fix about an asset, in its state or its variables. */
+export const needsAttention = (asset: WebAsset) =>
+  troubled.has(asset.state) || lacksValue(asset);
 
 export const harnessShort: Record<Harness, string> = {
   claude: "Claude Code",

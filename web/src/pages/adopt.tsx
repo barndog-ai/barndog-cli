@@ -649,14 +649,12 @@ export function AdoptPage() {
       <div className="space-y-8">
         {found.length ? (
           <div className="space-y-4">
-            {found.length > 7 ? (
-              <SearchInput
-                value={query}
-                onChange={setQuery}
-                placeholder="Search what your tools have"
-                className="sm:max-w-sm"
-              />
-            ) : null}
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="Search what your tools have"
+              className="sm:max-w-sm"
+            />
             {tools.map(({ harness, items }) => (
               <ToolSection
                 key={harness}

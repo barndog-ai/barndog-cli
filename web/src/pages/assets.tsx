@@ -50,6 +50,7 @@ import {
   byName,
   harnessShort,
   kinds,
+  lacksValue,
   needsAttention,
   states,
   type AssetGroup,
@@ -108,7 +109,7 @@ function inGroup(asset: WebAsset, group: AssetGroup | "all") {
   }
 
   return group === "attention"
-    ? needsAttention(asset.state)
+    ? needsAttention(asset)
     : assetGroup(asset) === group;
 }
 
@@ -643,9 +644,9 @@ function AssetRow({
       </TableCell>
       <TableCell>
         <StateBadge state={asset.state} />
-        {asset.unsetVariables?.length ? (
-          <p className="mt-0.5 truncate text-xs text-warning">
-            Needs {asset.unsetVariables.join(", ")}
+        {lacksValue(asset) ? (
+          <p className="mt-0.5 truncate text-xs font-medium text-warning">
+            Needs attention
           </p>
         ) : null}
       </TableCell>

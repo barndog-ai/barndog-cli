@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { EyeIcon, EyeOffIcon, KeyRoundIcon, XIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, KeyRoundIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,11 +72,11 @@ const notWritten =
     ];
   };
 
-/* ---------- Keep a value ---------- */
+/* ---------- Manage a value ---------- */
 
 type Target = { server: Server; variable: string; kept?: Kept };
 
-function KeepForm({
+function ManageForm({
   target: { server, variable, kept },
   onDone,
 }: {
@@ -100,6 +100,17 @@ function KeepForm({
 
   const ready =
     source === "value" ? value.length > 0 : Boolean(from) && !fromProblem;
+
+  const forget = () =>
+    void submit(
+      "forgetMcpValue",
+      { server: server.id, variable },
+      {
+        pending: `Forgetting ${variable}…`,
+        done: `Forgot ${variable} for ${name}`,
+        notes: notWritten(name),
+      },
+    );
 
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -144,8 +155,8 @@ function KeepForm({
           id="keep-value"
           value="value"
           current={source}
-          title="Keep a value"
-          detail="Such as an API key. It isn't shown again."
+          title="Set a value"
+          detail="Such as an API key. BarnDog keeps it, and doesn't show it again."
         />
         <Choice
           id="keep-from"
@@ -202,7 +213,25 @@ function KeepForm({
           </FieldDescription>
         </Field>
       )}
+      {kept ? (
+        <p className="text-sm text-pretty text-muted-foreground">
+          Forgetting it takes it out of your coding tools. {name} then reads{" "}
+          <span className="font-mono text-xs">{variable}</span> from your
+          environment.
+        </p>
+      ) : null}
       <DialogFooter>
+        {kept ? (
+          <Button
+            type="button"
+            variant="destructive"
+            className="sm:mr-auto"
+            onClick={forget}
+            disabled={busy}
+          >
+            {kept.from ? "Stop reading it" : "Forget value"}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -222,67 +251,30 @@ function KeepForm({
 /* ---------- One server ---------- */
 
 function VariableRow({
-  server,
   variable,
   kept,
   unset,
-  onKeep,
+  onManage,
 }: {
-  server: Server;
   variable: string;
   kept: Kept | undefined;
   unset: boolean;
-  onKeep: () => void;
+  onManage: () => void;
 }) {
-  const run = useRun();
-
-  const forget = async () => {
-    const yes = await confirm({
-      title: `Forget ${variable} for ${server.installedName}?`,
-      description:
-        "BarnDog deletes the value it keeps and takes it out of the coding tools. The server then reads the variable from your environment.",
-      confirm: "Forget value",
-      destructive: true,
-    });
-
-    if (yes) {
-      await run(
-        "forgetMcpValue",
-        { server: server.id, variable },
-        {
-          pending: `Forgetting ${variable}…`,
-          done: `Forgot ${variable} for ${server.installedName}`,
-          notes: notWritten(server.installedName),
-        },
-      );
-    }
-  };
-
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-      <span className="min-w-0 basis-full truncate font-mono text-sm sm:flex-1 sm:basis-auto">
-        {variable}
-      </span>
-      <VariableStatus
-        kept={kept}
-        unset={unset}
-        className="flex-1 text-sm sm:flex-none"
-      />
-      <div className="flex gap-1">
-        <Button variant="ghost" size="sm" onClick={onKeep}>
-          {kept ? "Change…" : "Keep a value…"}
-        </Button>
-        {kept ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Forget ${variable}`}
-            onClick={() => void forget()}
-          >
-            <XIcon />
-          </Button>
-        ) : null}
+    <li className="flex items-center gap-3 px-4 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-mono text-sm">{variable}</p>
+        <VariableStatus kept={kept} unset={unset} className="text-xs" />
       </div>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`Manage ${variable}`}
+        onClick={onManage}
+      >
+        Manage
+      </Button>
     </li>
   );
 }
@@ -291,12 +283,12 @@ function ServerCard({
   server,
   kept,
   home,
-  onKeep,
+  onManage,
 }: {
   server: Server;
   kept: Kept[];
   home: string;
-  onKeep: (target: Target) => void;
+  onManage: (target: Target) => void;
 }) {
   const written = [...new Set(kept.flatMap((k) => k.writtenTo))];
 
@@ -308,7 +300,7 @@ function ServerCard({
         </h2>
         {server.installedName !== server.name ? (
           <span className="text-xs text-muted-foreground">
-            published as {server.name}
+            originally {server.name}
           </span>
         ) : null}
         {server.enabled ? null : <Badge variant="outline">Disabled</Badge>}
@@ -322,12 +314,11 @@ function ServerCard({
         {server.variables.map((variable) => (
           <VariableRow
             key={variable}
-            server={server}
             variable={variable}
             kept={kept.find((k) => k.variable === variable)}
             unset={server.unset.includes(variable)}
-            onKeep={() =>
-              onKeep({
+            onManage={() =>
+              onManage({
                 server,
                 variable,
                 kept: kept.find((k) => k.variable === variable),
@@ -507,24 +498,22 @@ export function VariablesPage() {
 
         {withVariables.length ? (
           <>
-            {withVariables.length > 5 || query ? (
-              <SearchInput
-                value={query}
-                onChange={(value) => {
-                  setQuery(value);
-                  toFirstPage();
-                }}
-                placeholder="Search servers and variables"
-                className="sm:max-w-sm"
-              />
-            ) : null}
+            <SearchInput
+              value={query}
+              onChange={(value) => {
+                setQuery(value);
+                toFirstPage();
+              }}
+              placeholder="Search servers and variables"
+              className="sm:max-w-sm"
+            />
             {rows.map((server) => (
               <ServerCard
                 key={server.id}
                 server={server}
                 kept={kept.filter((k) => k.assetId === server.id)}
                 home={state.data?.home ?? ""}
-                onKeep={setTarget}
+                onManage={setTarget}
               />
             ))}
             {!visible.length ? (
@@ -553,7 +542,9 @@ export function VariablesPage() {
         className="sm:max-w-lg"
         initialFocus="#keep-secret, #keep-from-name"
       >
-        {(shown) => <KeepForm target={shown} onDone={() => setTarget(null)} />}
+        {(shown) => (
+          <ManageForm target={shown} onDone={() => setTarget(null)} />
+        )}
       </RequestDialog>
     </>
   );

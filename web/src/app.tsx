@@ -80,7 +80,7 @@ const countOf = (kind: "skill" | "mcp" | "hook") => (state: AppState) =>
   state.assets.filter((a) => a.kind === kind && a.state !== "available").length;
 
 const attentionOf = (kind: "skill" | "mcp" | "hook") => (state: AppState) =>
-  state.assets.some((a) => a.kind === kind && needsAttention(a.state));
+  state.assets.some((a) => a.kind === kind && needsAttention(a));
 
 const navGroups: { label?: string; items: NavItem[] }[] = [
   {
