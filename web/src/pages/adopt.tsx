@@ -1,26 +1,38 @@
 import { useMemo, useState } from "react";
-import { HistoryIcon, InboxIcon, RotateCwIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  HistoryIcon,
+  InboxIcon,
+  RotateCwIcon,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Spinner } from "@/components/ui/spinner";
 import { CopyCommand } from "@/components/copy-command";
 import { confirm } from "@/components/dialogs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { Notice } from "@/components/notice";
+import { BusyButton } from "@/components/busy-button";
 import { PageHeader } from "@/components/page-header";
+import { RequestDialog } from "@/components/request-dialog";
 import { SearchInput } from "@/components/search-input";
+import { SelectionBar } from "@/components/selection-bar";
 import { useRun } from "@/lib/actions";
 import type { Output } from "@/lib/api";
-import { harnessShort, plural, tildePath, type Harness } from "@/lib/labels";
+import {
+  byName,
+  harnessShort,
+  plural,
+  tildePath,
+  toolNames,
+  type Harness,
+} from "@/lib/labels";
 import { useAppState, useRoute } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +51,13 @@ const kindWords: Record<Found["kind"], string> = {
 };
 
 const toolOrder: Harness[] = ["claude", "codex", "cursor", "opencode"];
+
+const kindOrder = Object.keys(kindWords);
+
+/** Skills, then MCP servers, then Hooks, each by name. */
+const byKindAndName = (a: Found, b: Found) =>
+  kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) ||
+  byName(a.name, b.name);
 
 /** The asset another pick already brings along, and how. */
 function broughtAlong(asset: Found, picked: ReadonlySet<string>) {
@@ -68,24 +87,29 @@ function sharing(asset: Found) {
 
 /* ---------- Review ---------- */
 
-function ReviewDialog({
-  open,
-  scan,
-  picked,
+/** What's about to be adopted, as found when the person asked to review it. */
+type Picks = { assets: Found[]; picked: ReadonlySet<string> };
+
+function Review({
+  picks: { assets, picked },
   onClose,
   onAdopted,
 }: {
-  open: boolean;
-  scan: Scan;
-  picked: ReadonlySet<string>;
+  picks: Picks;
   onClose: () => void;
   onAdopted: (result: Result) => void;
 }) {
   const run = useRun();
-  const chosen = scan.assets.filter((a) => picked.has(a.key));
-  const along = scan.assets.filter(
-    (a) => !picked.has(a.key) && broughtAlong(a, picked),
-  );
+  const chosen = assets.filter((a) => picked.has(a.key));
+  // Each pick, then the other tools' assets that BarnDog's one copy takes over from.
+  const rows = chosen.flatMap((pick) => [
+    pick,
+    ...assets.filter(
+      (a) =>
+        !picked.has(a.key) &&
+        a.sameName.some((other) => other.key === pick.key),
+    ),
+  ]);
 
   const values = chosen.flatMap((asset) =>
     asset.values.map((value) => ({ server: asset.name, ...value })),
@@ -120,189 +144,177 @@ function ReviewDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            Adopt {plural(chosen.length + along.length, "asset")}?
-          </DialogTitle>
-          <DialogDescription>
-            Originals move into ~/.barndog/adoptions/ and BarnDog installs its
-            copies in their place, in every coding tool it manages. You can put
-            them back any time.
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="max-h-56 divide-y overflow-y-auto overscroll-contain rounded-lg border text-sm">
-          {[...chosen, ...along].map((asset) => {
-            const note = broughtAlong(asset, picked);
+    <>
+      <DialogHeader>
+        <DialogTitle>Adopt {plural(rows.length, "asset")}?</DialogTitle>
+        <DialogDescription>
+          Originals move into ~/.barndog/adoptions/ and BarnDog installs its
+          copies in their place, in every coding tool it manages. You can put
+          them back any time.
+        </DialogDescription>
+      </DialogHeader>
+      <ul className="max-h-60 divide-y overflow-y-auto rounded-lg border text-sm">
+        {rows.map((asset) => {
+          const note = broughtAlong(asset, picked);
 
-            return (
-              <li key={asset.key} className="flex items-center gap-3 px-3 py-2">
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {asset.name}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {harnessShort[asset.harness]} · {kindWords[asset.kind]}
-                </span>
-                {note?.replaced ? (
-                  <Badge
-                    variant="outline"
-                    className="border-warning/40 text-warning"
+          return (
+            <li key={asset.key} className="flex items-center gap-3 px-3 py-2">
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {asset.name}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {harnessShort[asset.harness]} · {kindWords[asset.kind]}
+              </span>
+              {note?.replaced ? (
+                <Badge
+                  variant="outline"
+                  className="border-warning/40 text-warning"
+                >
+                  replaced
+                </Badge>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {queries.length ? (
+        <Notice
+          tone="warning"
+          title="URLs with a query string"
+          className="mb-0"
+        >
+          {queries
+            .map((q) => `${q.name} (${q.queryParameters.join(", ")})`)
+            .join("; ")}
+          . A query string can hold sensitive data, such as an API key. BarnDog
+          keeps the URL as written: it stays on this machine and works as is.
+        </Notice>
+      ) : null}
+      {values.length ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">
+            Values written into the tools' settings
+          </p>
+          <p className="text-sm text-pretty text-muted-foreground">
+            BarnDog can keep them in ~/.barndog/secrets.json, which only you can
+            read and which is never uploaded. Untick one to set it yourself.
+          </p>
+          <ul className="space-y-1">
+            {values.map((value) => {
+              const id = `keep-${valueKey(value)}`;
+
+              return (
+                <li key={id}>
+                  <label
+                    htmlFor={id}
+                    className="flex cursor-pointer items-center gap-3 rounded-md px-1 py-1 hover:bg-muted/40"
                   >
-                    replaced
-                  </Badge>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-        {queries.length ? (
-          <Notice tone="warning" title="URLs with a query string">
-            {queries
-              .map((q) => `${q.name} (${q.queryParameters.join(", ")})`)
-              .join("; ")}
-            . A query string can hold sensitive data, such as an API key.
-            BarnDog keeps the URL as written: it stays on this machine and works
-            as is.
-          </Notice>
-        ) : null}
-        {values.length ? (
-          <div className="space-y-2">
-            <p className="text-sm font-medium">
-              Values written into the tools' settings
-            </p>
-            <p className="text-sm text-pretty text-muted-foreground">
-              BarnDog can keep them in ~/.barndog/secrets.json, which only you
-              can read and which is never uploaded. Untick one to set it
-              yourself.
-            </p>
-            <ul className="space-y-1">
-              {values.map((value) => {
-                const id = `keep-${valueKey(value)}`;
+                    <Checkbox
+                      id={id}
+                      checked={!dropped.has(valueKey(value))}
+                      onCheckedChange={(on) =>
+                        setDropped((current) => {
+                          const next = new Set(current);
+                          if (on) {
+                            next.delete(valueKey(value));
+                          } else {
+                            next.add(valueKey(value));
+                          }
 
-                return (
-                  <li key={id}>
-                    <label
-                      htmlFor={id}
-                      className="flex cursor-pointer items-center gap-3 rounded-md px-1 py-1 hover:bg-muted/40"
-                    >
-                      <Checkbox
-                        id={id}
-                        checked={!dropped.has(valueKey(value))}
-                        onCheckedChange={(on) =>
-                          setDropped((current) => {
-                            const next = new Set(current);
-                            if (on) {
-                              next.delete(valueKey(value));
-                            } else {
-                              next.add(valueKey(value));
-                            }
-
-                            return next;
-                          })
-                        }
-                      />
-                      <span className="font-mono text-sm">
-                        {value.variable}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {value.server}: {value.key}
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ) : null}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={() => void adopt()} disabled={busy}>
-            {busy ? <Spinner data-icon="inline-start" /> : null}
-            Adopt
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+                          return next;
+                        })
+                      }
+                    />
+                    <span className="font-mono text-sm">{value.variable}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {value.server}: {value.key}
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <BusyButton busy={busy} onClick={() => void adopt()}>
+          Adopt
+        </BusyButton>
+      </DialogFooter>
+    </>
   );
 }
 
 /** What to do now that BarnDog manages them: variables to set, servers to sign in to. */
-function AdoptedDialog({
-  result,
-  onClose,
-}: {
-  result: Result | null;
-  onClose: () => void;
-}) {
-  const state = useAppState();
-  const home = state.data?.home ?? "";
-  const signIns =
-    result?.signIn.flatMap((s) =>
-      s.harnesses.map((h) => `barndog mcp auth ${s.server} --harness ${h}`),
-    ) ?? [];
-
-  const kept = result?.values.filter((v) => v.kept) ?? [];
+function Adopted({ result, onDone }: { result: Result; onDone: () => void }) {
+  const home = useAppState().data?.home ?? "";
+  const kept = result.values.filter((value) => value.kept);
+  // Adopted servers live in the local folder, where another set may have one of the same name.
+  const signIns = result.signIn.flatMap(({ server, harnesses }) =>
+    harnesses.map(
+      (harness) =>
+        `barndog mcp auth ${server} --origin local --harness ${harness}`,
+    ),
+  );
 
   return (
-    <Dialog open={result !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            Adopted {plural(result?.adopted.length ?? 0, "asset")}
-          </DialogTitle>
-          <DialogDescription>
-            The originals wait in {result ? tildePath(result.backup, home) : ""}{" "}
-            until you put them back.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="max-h-[60vh] space-y-4 overflow-y-auto text-sm">
-          {result?.notes.length ? (
-            <div className="space-y-1.5">
-              <p className="font-medium">Before they work</p>
-              <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-                {result.notes.map((note) => (
-                  <li key={`${note.kind}/${note.name}/${note.text}`}>
-                    <span className="font-medium text-foreground">
-                      {note.name}
-                    </span>
-                    : {note.text}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          {kept.length ? (
-            <p className="text-muted-foreground">
-              Kept on this machine:{" "}
-              {kept.map((v) => `${v.variable} (${v.server})`).join(", ")}.
-            </p>
-          ) : null}
-          {signIns.length ? (
-            <div className="space-y-1.5">
-              <p className="font-medium">Sign in again in your terminal</p>
-              {signIns.map((command) => (
-                <CopyCommand key={command} command={command} />
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          Adopted {plural(result.adopted.length, "asset")}
+        </DialogTitle>
+        <DialogDescription>
+          The originals wait in {tildePath(result.backup, home)} until you put
+          them back.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="space-y-4 text-sm">
+        {result.notes.length ? (
+          <div className="space-y-1.5">
+            <p className="font-medium">Good to know</p>
+            <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+              {result.notes.map((note) => (
+                <li key={`${note.kind}/${note.name}/${note.text}`}>
+                  <span className="font-medium text-foreground">
+                    {note.name}
+                  </span>
+                  : {note.text}
+                </li>
               ))}
-            </div>
-          ) : null}
-          {result?.canShare ? (
-            <p className="text-muted-foreground">
-              They're in your local folder. To share one with your team, run{" "}
-              <span className="font-medium text-foreground">
-                barndog local move
-              </span>
-              .
-            </p>
-          ) : null}
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose}>Done</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            </ul>
+          </div>
+        ) : null}
+        {kept.length ? (
+          <p className="text-muted-foreground">
+            Kept on this machine:{" "}
+            {kept.map((v) => `${v.variable} (${v.server})`).join(", ")}.
+          </p>
+        ) : null}
+        {signIns.length ? (
+          <div className="space-y-1.5">
+            <p className="font-medium">Sign in again in your terminal</p>
+            {signIns.map((command) => (
+              <CopyCommand key={command} command={command} />
+            ))}
+          </div>
+        ) : null}
+        {result.canShare ? (
+          <p className="text-muted-foreground">
+            They're in your local folder. To share one with your team, run{" "}
+            <span className="font-medium text-foreground">
+              barndog local move
+            </span>
+            .
+          </p>
+        ) : null}
+      </div>
+      <DialogFooter>
+        <Button onClick={onDone}>Done</Button>
+      </DialogFooter>
+    </>
   );
 }
 
@@ -328,21 +340,25 @@ function AdoptionItem({ adoption }: { adoption: Adoption }) {
   const run = useRun();
   const open = adoption.items.filter((item) => !item.undone);
 
-  const undo = async (only?: string[]) => {
-    const count = only?.length ?? open.length;
+  /** Puts back one asset, or all that are left. */
+  const undo = async (item?: Adoption["items"][number]) => {
+    // Tools that had the same name share BarnDog's one copy, so they go back together.
+    const together = open.filter((other) => !item || other.copy === item.copy);
+    const tools = toolNames(together.map((other) => other.harness));
     const yes = await confirm({
-      title: only
-        ? `Put ${only[0]} back?`
-        : `Put back ${plural(count, "asset")}?`,
-      description:
-        "BarnDog removes its copies and returns the originals to your coding tools. Edits made to BarnDog's copies since are lost.",
+      title: item
+        ? `Put ${item.name} back?`
+        : `Put back ${plural(open.length, "asset")}?`,
+      description: item
+        ? `BarnDog removes its copy and returns the original to ${tools}.`
+        : `BarnDog removes its copies and returns the originals to ${tools}.`,
       confirm: "Put back",
     });
 
     if (yes) {
       await run(
         "undoAdoption",
-        { id: adoption.id, only },
+        { id: adoption.id, only: item && [item.key] },
         {
           pending: "Putting the originals back…",
           done: (output) =>
@@ -356,6 +372,7 @@ function AdoptionItem({ adoption }: { adoption: Adoption }) {
     <li className="px-4 py-3">
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-3">
+          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-(--ease-out) group-open:rotate-90" />
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">
               {dateFormat.format(new Date(adoption.createdAt))}
@@ -401,7 +418,7 @@ function AdoptionItem({ adoption }: { adoption: Adoption }) {
                 <Button
                   variant="ghost"
                   size="xs"
-                  onClick={() => void undo([item.key])}
+                  onClick={() => void undo(item)}
                 >
                   Put back
                 </Button>
@@ -550,23 +567,34 @@ function ToolSection({
 export function AdoptPage() {
   const scan = useRoute("scanNative", {});
   const state = useAppState();
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
-  const [reviewing, setReviewing] = useState(false);
+  const [review, setReview] = useState<Picks | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const home = state.data?.home ?? "";
+
+  const found = useMemo(
+    () => [...(scan.data?.assets ?? [])].sort(byKindAndName),
+    [scan.data],
+  );
 
   const assets = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
 
-    return (scan.data?.assets ?? []).filter((a) =>
+    return found.filter((a) =>
       terms.every((t) =>
         `${a.name} ${kindWords[a.kind]} ${a.description}`
           .toLowerCase()
           .includes(t),
       ),
     );
-  }, [scan.data, query]);
+  }, [found, query]);
+
+  // A tool's settings may change while the page is open, taking a ticked asset away.
+  const picked = useMemo(
+    () => new Set(found.filter((a) => ticked.has(a.key)).map((a) => a.key)),
+    [found, ticked],
+  );
 
   const header = (
     <PageHeader
@@ -594,7 +622,7 @@ export function AdoptPage() {
   }
 
   const toggle = (key: string, on: boolean) =>
-    setPicked((current) => {
+    setTicked((current) => {
       const next = new Set(current);
       if (on) {
         next.add(key);
@@ -617,10 +645,10 @@ export function AdoptPage() {
   return (
     <>
       {header}
-      <div className="space-y-8 pb-20">
-        {scan.data.assets.length ? (
+      <div className="space-y-8">
+        {found.length ? (
           <div className="space-y-4">
-            {scan.data.assets.length > 7 ? (
+            {found.length > 7 ? (
               <SearchInput
                 value={query}
                 onChange={setQuery}
@@ -673,45 +701,49 @@ export function AdoptPage() {
       </div>
 
       {picked.size ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-4 md:pl-(--sidebar-width)">
-          <div className="pointer-events-auto flex items-center gap-3 rounded-xl border bg-popover py-2 pr-2 pl-4 shadow-lg animate-in fade-in-0 slide-in-from-bottom-2 duration-200 ease-(--ease-out)">
-            <span className="text-sm" data-numeric>
-              {plural(picked.size, "asset")} chosen
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setPicked(new Set())}
-            >
-              Clear
-            </Button>
-            <Button size="sm" onClick={() => setReviewing(true)}>
-              Review and adopt…
-            </Button>
-          </div>
-        </div>
+        <SelectionBar
+          label={`${plural(picked.size, "asset")} chosen`}
+          onClear={() => setTicked(new Set())}
+        >
+          <Button
+            size="sm"
+            onClick={() => setReview({ assets: found, picked })}
+          >
+            Review and adopt…
+          </Button>
+        </SelectionBar>
       ) : null}
 
-      {reviewing ? (
-        <ReviewDialog
-          open
-          scan={scan.data}
-          picked={picked}
-          onClose={() => setReviewing(false)}
-          onAdopted={(output) => {
-            setReviewing(false);
-            setPicked(new Set());
-            if (
-              output.notes.length ||
-              output.signIn.length ||
-              output.canShare
-            ) {
-              setResult(output);
-            }
-          }}
-        />
-      ) : null}
-      <AdoptedDialog result={result} onClose={() => setResult(null)} />
+      <RequestDialog
+        request={review}
+        onClose={() => setReview(null)}
+        className="sm:max-w-lg"
+      >
+        {(picks) => (
+          <Review
+            picks={picks}
+            onClose={() => setReview(null)}
+            onAdopted={(output) => {
+              setReview(null);
+              setTicked(new Set());
+              if (
+                output.notes.length ||
+                output.signIn.length ||
+                output.canShare
+              ) {
+                setResult(output);
+              }
+            }}
+          />
+        )}
+      </RequestDialog>
+      <RequestDialog
+        request={result}
+        onClose={() => setResult(null)}
+        className="sm:max-w-lg"
+      >
+        {(shown) => <Adopted result={shown} onDone={() => setResult(null)} />}
+      </RequestDialog>
     </>
   );
 }

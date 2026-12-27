@@ -1,68 +1,208 @@
 /**
- * What a sync did, in a sentence, and what it left for the person to do.
- * BarnDog's own registrations (session-start sync, knowledge index) are left
- * out of the counts, as the CLI's sync output leaves them out of its rows.
+ * What a sync did, in a sentence, and what it left for the person to do. It
+ * follows the CLI's sync output: BarnDog's own registrations (session-start
+ * sync, knowledge index) aren't counted or listed, and nothing is called up to
+ * date while something was skipped.
  */
-import type { SyncEvent } from "./labels";
+import {
+  keptValuesMessage,
+  unassignedValueMessage,
+  unsetValueMessage,
+} from "../../../src/features/environment/events";
+import {
+  byName,
+  harnessShort,
+  kinds,
+  plural,
+  type AssetKind,
+  type Harness,
+  type SyncEvent,
+} from "./labels";
+
+export type ClashEvent = Extract<SyncEvent, { type: "clash" }>;
+
+/** Something a sync left undone, as a short phrase: "1 name clash skipped". */
+type Problem = { about: "clash" | "invalid" | "hook" | "value"; text: string };
 
 export type SyncSummary = {
-  changed: { installed: number; updated: number; removed: number };
-  clashes: Extract<SyncEvent, { type: "clash" }>[];
-  unset: Extract<SyncEvent, { type: "unset-variable" }>[];
-  invalid: Extract<SyncEvent, { type: "invalid" }>[];
-  notices: string[];
+  /** What changed: "Installed 3, removed 1." */
   headline: string;
+  problems: Problem[];
+  /** Sentences the sync had for the person, such as a repo it couldn't reach. */
+  notices: string[];
+  clashes: ClashEvent[];
+  /** Every change and problem, one entry each; some hold several lines. */
+  rows: string[];
 };
 
-const internalKinds = new Set(["knowledge", "sync"]);
+const verbs = {
+  installed: "Installed",
+  updated: "Updated",
+  removed: "Removed",
+} as const;
 
-export function summarize(events: readonly SyncEvent[]): SyncSummary {
-  const changed = { installed: 0, updated: 0, removed: 0 };
-  // One asset lands in several tools; count it once per action.
-  const seen = new Set<string>();
-  const count = (action: string, key: string) => {
-    if (action === "unchanged" || seen.has(`${action}:${key}`)) {
-      return;
-    }
+type Action = keyof typeof verbs;
 
-    seen.add(`${action}:${key}`);
-    if (
-      action === "installed" ||
-      action === "updated" ||
-      action === "removed"
-    ) {
-      changed[action] += 1;
-    }
-  };
+/** One asset that changed in one coding tool. */
+type Change = { action: Action; kind: AssetKind; name: string; tool: Harness };
 
-  for (const event of events) {
-    if (event.type === "native" && !internalKinds.has(event.kind)) {
-      count(event.action, `${event.kind}:${event.name}`);
-    } else if (
-      event.type === "installed" ||
-      event.type === "updated" ||
-      event.type === "removed"
-    ) {
-      count(event.type, `skill:${event.link.id}`);
-    }
+function changeOf(event: SyncEvent): Change | null {
+  if (event.type === "native") {
+    const { action, kind, name, harness } = event;
+
+    return action === "unchanged" || kind === "knowledge" || kind === "sync"
+      ? null
+      : { action, kind, name, tool: harness };
   }
 
-  const parts = [
-    changed.installed && `installed ${changed.installed}`,
-    changed.updated && `updated ${changed.updated}`,
-    changed.removed && `removed ${changed.removed}`,
-  ].filter(Boolean);
+  if (
+    event.type === "installed" ||
+    event.type === "updated" ||
+    event.type === "removed"
+  ) {
+    const { target, harness } = event.link;
 
-  const headline = parts.length
-    ? `${parts.join(", ").replace(/^./, (c) => c.toUpperCase())}.`
-    : "Everything is up to date.";
+    return {
+      action: event.type,
+      kind: "skill",
+      // A Skill's link is a folder named for it; Windows paths use "\".
+      name: target.split(/[\\/]/).at(-1) ?? target,
+      tool: harness,
+    };
+  }
+
+  return null;
+}
+
+/** Each asset once per action, with every tool it changed in, by name. */
+function groupChanges(events: readonly SyncEvent[]) {
+  const groups = new Map<string, Change & { tools: string[] }>();
+  for (const event of events) {
+    const change = changeOf(event);
+    if (!change) {
+      continue;
+    }
+
+    const key = `${change.action}/${change.kind}/${change.name}`;
+    const group = groups.get(key) ?? { ...change, tools: [] };
+    group.tools.push(harnessShort[change.tool]);
+    groups.set(key, group);
+  }
+
+  return [...groups.values()].sort(
+    (a, b) => a.action.localeCompare(b.action) || byName(a.name, b.name),
+  );
+}
+
+/** The Hooks this machine lacks something for; one with no version for a tool is expected. */
+const cantRun = (event: SyncEvent) =>
+  event.type === "unsupported" && event.cause.type === "missing-requirement";
+
+/** The phrases for what a sync left undone, counted; nothing for a count of none. */
+function problemsIn(events: readonly SyncEvent[]): Problem[] {
+  const count = (type: SyncEvent["type"]) =>
+    events.filter((event) => event.type === type).length;
+
+  const brokenHooks = new Set(
+    events.flatMap((e) =>
+      e.type === "unsupported" && cantRun(e) ? [e.name] : [],
+    ),
+  );
+
+  const found: (Problem & { count: number })[] = [
+    {
+      about: "clash",
+      count: count("clash"),
+      text: `${plural(count("clash"), "name clash", "name clashes")} skipped`,
+    },
+    {
+      about: "invalid",
+      count: count("invalid"),
+      text: `${plural(count("invalid"), "invalid asset")} skipped`,
+    },
+    {
+      about: "hook",
+      count: brokenHooks.size,
+      text: `${plural(brokenHooks.size, "Hook")} can't run here`,
+    },
+    {
+      about: "value",
+      count: count("unset-variable"),
+      text: `${plural(count("unset-variable"), "variable")} without a value`,
+    },
+    {
+      about: "value",
+      count: count("unassigned-value"),
+      text: `${plural(count("unassigned-value"), "kept value")} without a server`,
+    },
+  ];
+
+  return found.flatMap(({ about, count, text }) =>
+    count ? [{ about, text }] : [],
+  );
+}
+
+/** What an event asks the person to look at, in the CLI's words; nothing for the rest. */
+function problemRow(event: SyncEvent): string[] {
+  switch (event.type) {
+    case "clash":
+      return [
+        `${kinds[event.kind].one} ${event.skipped.name} from ${event.skipped.origin} was skipped: ${event.installed.origin} already installs one with that name.`,
+      ];
+    case "invalid":
+      return [`${event.name} was skipped: ${event.reason}`];
+    case "unsupported":
+      // The reason ends a sentence that starts with the Hook's name.
+      return cantRun(event) ? [`${event.name} ${event.reason}.`] : [];
+    case "unset-variable":
+      return [unsetValueMessage(event)];
+    case "unassigned-value":
+      return [unassignedValueMessage(event.variable)];
+    case "kept-values":
+      return [[keptValuesMessage(event), ...event.files].join("\n")];
+    case "notice":
+      return [event.message];
+    default:
+      return [];
+  }
+}
+
+export function summarize(events: readonly SyncEvent[]): SyncSummary {
+  const changes = groupChanges(events);
+  const changed = (["installed", "updated", "removed"] as const).flatMap(
+    (action) => {
+      const count = changes.filter((c) => c.action === action).length;
+
+      return count ? [`${action} ${count}`] : [];
+    },
+  );
+
+  const problems = problemsIn(events);
+  const notices = events.flatMap((e) =>
+    e.type === "notice" ? [e.message] : [],
+  );
+
+  const quiet =
+    problems.length || notices.length
+      ? "Nothing changed."
+      : "Everything is up to date.";
+
+  const sentence = `${changed.join(", ")}.`;
 
   return {
-    changed,
+    headline: changed.length
+      ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`
+      : quiet,
+    problems,
+    notices,
     clashes: events.flatMap((e) => (e.type === "clash" ? [e] : [])),
-    unset: events.flatMap((e) => (e.type === "unset-variable" ? [e] : [])),
-    invalid: events.flatMap((e) => (e.type === "invalid" ? [e] : [])),
-    notices: events.flatMap((e) => (e.type === "notice" ? [e.message] : [])),
-    headline,
+    rows: [
+      ...changes.map(
+        (c) =>
+          `${verbs[c.action]} ${kinds[c.kind].one} ${c.name} in ${c.tools.join(", ")}`,
+      ),
+      // A Hook that lacks a command says so once, not for every tool.
+      ...new Set(events.flatMap(problemRow)),
+    ],
   };
 }

@@ -1,7 +1,7 @@
 /** The changes a list or a detail panel can make to assets, each confirmed where it removes something. */
 import { useCallback } from "react";
 import { useRun } from "./actions";
-import { kinds, plural, type AssetKind, type WebAsset } from "./labels";
+import { countOrName, kinds, type AssetKind, type WebAsset } from "./labels";
 import { confirm, renameRequest } from "@/components/dialogs";
 
 export type AssetChange = "install" | "remove" | "enable" | "disable";
@@ -22,9 +22,24 @@ export function changesFor(asset: WebAsset): AssetChange[] {
       return ["enable", "remove"];
     case "removing":
       return [];
+    case "unavailable":
+      return ["remove"];
     default:
       return asset.origin === "—" ? [] : ["disable", "remove"];
   }
+}
+
+/** Whether it has a name on this machine to change. */
+export const canRename = ({ state, origin, invalid }: WebAsset) =>
+  state !== "available" && origin !== "—" && !invalid;
+
+/** What removing these does, and whether they can come back. */
+function removalText(assets: WebAsset[]) {
+  const them = assets.length === 1 ? "it" : "them";
+
+  return assets.every((asset) => asset.state === "unavailable")
+    ? `BarnDog takes ${them} out of your coding tools. Your workspace no longer has ${them}, so you can't install ${them} again.`
+    : `BarnDog takes ${them} out of your coding tools and stops installing ${them} on this machine, even when a set you follow includes ${them}. You can install ${them} again later.`;
 }
 
 export function useAssetActions() {
@@ -36,15 +51,15 @@ export function useAssetActions() {
         return null;
       }
 
-      const what =
-        assets.length === 1
-          ? (assets[0]?.installedName ?? "")
-          : plural(assets.length, kinds[kind].one, kinds[kind].many);
+      const what = countOrName(
+        assets.map((asset) => asset.installedName),
+        kinds[kind],
+      );
 
       if (change === "remove") {
         const yes = await confirm({
           title: `Remove ${what}?`,
-          description: `BarnDog takes ${assets.length === 1 ? "it" : "them"} out of your coding tools and stops installing ${assets.length === 1 ? "it" : "them"} on this machine, even when a set you follow includes ${assets.length === 1 ? "it" : "them"}. You can install ${assets.length === 1 ? "it" : "them"} again later.`,
+          description: removalText(assets),
           confirm: "Remove",
           destructive: true,
         });

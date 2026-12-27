@@ -5,8 +5,8 @@
  */
 import type { z } from "zod";
 import type { RuntimeContext } from "../../runtime.js";
+import { selectionState } from "../../config/environment.js";
 import { readSettings, SetupRequiredError } from "../../config/settings.js";
-import { friendlyMessage } from "../../errors.js";
 import { assetKindList } from "../../features/asset-kinds/index.js";
 import type { CatalogAsset } from "../../features/asset-kinds/index.js";
 import type { AssetKind, PackageKind } from "../../config/selection.js";
@@ -40,7 +40,6 @@ import type {
 import type { DoctorReport } from "../../features/doctor/check.js";
 import type { PackageDetails } from "../../features/inventory/show.js";
 import type { ShownMcp } from "../../features/mcps/index.js";
-import type { HookCompatibilityRow } from "../../features/inventory/hook-matrix.js";
 import type { Adaptation } from "../../features/hooks/adapt.js";
 import type {
   HookTestOptions,
@@ -51,20 +50,26 @@ import type { AdoptionResult } from "../../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../../features/adoption/record.js";
 import type { UndoResult, UndoTarget } from "../../features/adoption/undo.js";
 import type {
+  CheckedMcpServer,
   KeptValueChange,
   KeptVariable,
   ServerVariable,
 } from "../../features/mcps/values.js";
 import type { KeptChoice } from "../../features/mcps/import.js";
 import type { KeptValue } from "../../features/secrets/index.js";
-import type { McpServerRecord } from "../../config/state.js";
-import type { ImportUpdate } from "../../features/imports/local.js";
+import type {
+  ImportCheck,
+  ImportUpdate,
+  ImportUpdateOptions,
+} from "../../features/imports/local.js";
 import type {
   KnowledgeDocument,
   KnowledgeListing,
 } from "../../features/knowledge/index.js";
+import type { InvalidKnowledge } from "../../features/workspace/format.js";
 import { assetListing } from "../assets.js";
 import { clean, originLabel } from "../format.js";
+import { describeError } from "../output.js";
 import { addMcpJson, addPackages, previewAdd } from "./add.js";
 import {
   inputs,
@@ -72,6 +77,9 @@ import {
   type AppState,
   type RouteName,
   type WebAsset,
+  type WebKnowledge,
+  type WebSetPreview,
+  type WebSets,
   type WorkspaceMode,
 } from "./api.js";
 
@@ -121,7 +129,7 @@ export type WebOperations = {
   ) => Promise<AdoptionResult>;
   listAdoptions: () => Promise<AdoptionSummary[]>;
   undoAdoption: (target: UndoTarget) => Promise<UndoResult>;
-  recordedMcpServers: () => Promise<McpServerRecord[]>;
+  checkedMcpServers: () => Promise<CheckedMcpServer[]>;
   listKeptValues: () => Promise<KeptVariable[]>;
   keepMcpValue: (
     target: ServerVariable,
@@ -130,7 +138,6 @@ export type WebOperations = {
   forgetMcpValue: (target: ServerVariable) => Promise<KeptValueChange>;
   assignKeptValue: (target: ServerVariable) => Promise<KeptValueChange>;
   forgetUnassignedValue: (variable: string) => Promise<KeptValueChange>;
-  allHookCompatibility: () => Promise<HookCompatibilityRow[]>;
   adaptHook: (
     name: string,
     origin: string,
@@ -144,9 +151,11 @@ export type WebOperations = {
   updateImported: (
     kind: "skill" | "hook",
     name: string | undefined,
-    options: { force?: boolean; dryRun?: boolean },
+    options: ImportUpdateOptions,
   ) => Promise<ImportUpdate[]>;
+  checkImports: (kind: PackageKind) => Promise<ImportCheck[]>;
   knowledgeList: (always?: boolean) => Promise<KnowledgeListing[]>;
+  knowledgeProblems: () => Promise<InvalidKnowledge[]>;
   knowledgeGet: (name: string) => Promise<KnowledgeDocument>;
 };
 
@@ -190,8 +199,46 @@ async function catalogs(ops: WebOperations) {
 
   return {
     rows,
-    problem: failed ? friendlyMessage(failed.reason) : null,
+    problem: failed ? describeError(failed.reason) : null,
   };
+}
+
+/** States that say an asset is up to date, or will be after a sync. */
+const settled: ReadonlySet<WebAsset["state"]> = new Set([
+  "installed",
+  "outdated",
+  "pending",
+]);
+
+/**
+ * An asset's state, where the inventory's own promises what no sync will do. An
+ * asset no longer selected goes at the next sync, but one still chosen on its
+ * own is there because the workspace no longer has it, and stays. One whose
+ * files are invalid is neither up to date nor about to be; an MCP server's
+ * state alone never tells, as nothing records which version is installed.
+ */
+function shownState(
+  { id, state, invalid }: InventoryItem,
+  chosen: ReadonlySet<string>,
+): WebAsset["state"] {
+  if (state === "removing" && chosen.has(id)) {
+    return "unavailable";
+  }
+
+  return invalid && settled.has(state) ? "invalid" : state;
+}
+
+/** What is on this machine, installed first. */
+function machineAssets(
+  items: readonly InventoryItem[],
+  individualAssetIds: readonly string[],
+): Omit<WebAsset, "description">[] {
+  const chosen = new Set(individualAssetIds);
+
+  return assetListing(items, {}).map((item) => ({
+    ...item,
+    state: shownState(item, chosen),
+  }));
 }
 
 /** Catalog assets not on this machine, by name: the UI lists them after installed and disabled ones. */
@@ -227,7 +274,7 @@ async function appState(ops: WebOperations): Promise<AppState> {
   }
 
   const [inventory, catalog, harnesses] = await Promise.all([
-    ops.inventory({ checkVariables: true }),
+    ops.inventory({ checkVariables: true, explainInvalid: true }),
     catalogs(ops),
     ops.listHarnesses(),
   ]);
@@ -237,7 +284,10 @@ async function appState(ops: WebOperations): Promise<AppState> {
   );
 
   const listed: Omit<WebAsset, "description">[] = [
-    ...assetListing(inventory.items, {}),
+    ...machineAssets(
+      inventory.items,
+      selectionState(settings).individualAssetIds,
+    ),
     ...availableAssets(inventory.items, catalog.rows),
   ];
 
@@ -265,6 +315,82 @@ async function appState(ops: WebOperations): Promise<AppState> {
   };
 }
 
+/** `sets list`, with the selector that names each set to the other set routes. */
+async function webSets(ops: WebOperations): Promise<WebSets> {
+  const { available, subscriptions, diagnostics } = await ops.listSets();
+
+  return {
+    available: available.map((scope) => ({
+      ...scope,
+      origin: originLabel(scope),
+    })),
+    subscriptions: subscriptions.map((subscription) => {
+      const { type, id } = subscription.scope;
+      const scope = available.find((s) => s.type === type && s.id === id);
+
+      return {
+        ...subscription,
+        // A set the developer can no longer see is still named by its ID.
+        origin: scope ? originLabel(scope) : `${type}/${id}`,
+      };
+    }),
+    diagnostics,
+  };
+}
+
+/** A set's assets without their files, which a Git or local workspace reads along with them. */
+async function setPreview(
+  origin: string,
+  ops: WebOperations,
+): Promise<WebSetPreview> {
+  const { assets, selectedAssetIds } = await ops.previewSet(origin);
+
+  return {
+    assets: assets.map(({ id, kind, name }) => ({ id, kind, name })),
+    selectedAssetIds,
+  };
+}
+
+/** `knowledge list`, whose own check for unreadable files never hides the others. */
+async function webKnowledge(ops: WebOperations): Promise<WebKnowledge> {
+  // The check doesn't fetch, so it follows the list, which does.
+  const documents = await ops.knowledgeList();
+  const problems = await ops.knowledgeProblems().catch(() => []);
+
+  return { documents, problems };
+}
+
+/**
+ * Takes the latest version of each asset, then syncs, as only installed copies
+ * reach the coding tools. One that fails leaves the ones before it updated, so
+ * those are still installed.
+ */
+async function updateImports(
+  { kind, names }: { kind: PackageKind; names: readonly string[] },
+  ops: WebOperations,
+): Promise<Api["updateImported"]["output"]> {
+  const updated: string[] = [];
+  let events: SyncEvent[] = [];
+  try {
+    for (const name of names) {
+      // Git would ask for a password in the terminal, where nobody is looking.
+      const [update] = await ops.updateImported(kind, name, {
+        allowPrompt: false,
+      });
+
+      if (update?.changes.length) {
+        updated.push(update.name);
+      }
+    }
+  } finally {
+    if (updated.length) {
+      events = await ops.synchronize(undefined, { prompt: false });
+    }
+  }
+
+  return { updated, events };
+}
+
 /** Every route's handler; `satisfies` checks each answers what `Api` promises. */
 export const handlers = {
   state: route(inputs.state, (_, ops) => appState(ops)),
@@ -285,9 +411,9 @@ export const handlers = {
   showMcp: route(inputs.showMcp, (input, ops) =>
     ops.showMcp(input.name, input.origin),
   ),
-  listSets: route(inputs.listSets, (_, ops) => ops.listSets()),
+  listSets: route(inputs.listSets, (_, ops) => webSets(ops)),
   previewSet: route(inputs.previewSet, (input, ops) =>
-    ops.previewSet(input.origin),
+    setPreview(input.origin, ops),
   ),
   installSet: route(inputs.installSet, (input, ops) => ops.installSet(input)),
   installSetAssets: route(inputs.installSetAssets, (input, ops) =>
@@ -313,14 +439,10 @@ export const handlers = {
   undoAdoption: route(inputs.undoAdoption, (input, ops) =>
     ops.undoAdoption(input),
   ),
-  mcpValues: route(inputs.mcpValues, async (_, ops) => {
-    const [servers, kept] = await Promise.all([
-      ops.recordedMcpServers(),
-      ops.listKeptValues(),
-    ]);
-
-    return { servers, kept };
-  }),
+  mcpValues: route(inputs.mcpValues, async (_, ops) => ({
+    servers: await ops.checkedMcpServers(),
+    kept: await ops.listKeptValues(),
+  })),
   keepMcpValue: route(inputs.keepMcpValue, (input, ops) =>
     ops.keepMcpValue(
       { server: input.server, variable: input.variable },
@@ -336,22 +458,21 @@ export const handlers = {
   forgetUnassignedValue: route(inputs.forgetUnassignedValue, (input, ops) =>
     ops.forgetUnassignedValue(input.variable),
   ),
-  hookMatrix: route(inputs.hookMatrix, (_, ops) => ops.allHookCompatibility()),
   adaptHook: route(inputs.adaptHook, (input, ops) =>
     ops.adaptHook(input.name, input.origin, input.targets),
   ),
   testHook: route(inputs.testHook, (input, ops) => {
-    const { name, origin, ...options } = input;
+    const { name, origin, input: json, ...options } = input;
 
-    return ops.testHook(name, origin, options);
+    return ops.testHook(name, origin, { ...options, input: { json } });
   }),
-  updateImported: route(inputs.updateImported, (input, ops) =>
-    ops.updateImported(input.kind, input.name, {
-      force: input.force,
-      dryRun: input.dryRun,
-    }),
+  checkImports: route(inputs.checkImports, (input, ops) =>
+    ops.checkImports(input.kind),
   ),
-  knowledgeList: route(inputs.knowledgeList, (_, ops) => ops.knowledgeList()),
+  updateImported: route(inputs.updateImported, (input, ops) =>
+    updateImports(input, ops),
+  ),
+  knowledgeList: route(inputs.knowledgeList, (_, ops) => webKnowledge(ops)),
   knowledgeGet: route(inputs.knowledgeGet, (input, ops) =>
     ops.knowledgeGet(input.name),
   ),

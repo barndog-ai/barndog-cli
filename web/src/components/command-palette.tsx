@@ -1,6 +1,6 @@
 /**
- * ⌘K: jump to any page or asset, or run an action, from the keyboard. It's
- * opened many times a day, so it opens and closes without animation.
+ * ⌘K or Ctrl+K: jump to any page or asset, or run an action, from the keyboard.
+ * It's opened many times a day, so it opens and closes without animation.
  */
 import { useEffect } from "react";
 import {
@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/command";
 import { addRequest } from "./add-dialog";
 import { StateBadge } from "./state-badge";
-import { useRun } from "@/lib/actions";
+import { useSync } from "@/lib/actions";
 import { createStore } from "@/lib/store";
 import { kinds, kindList } from "@/lib/labels";
 import { useAppState } from "@/lib/queries";
@@ -47,7 +47,7 @@ const destinations = [
 export function CommandPalette() {
   const open = paletteOpen.use();
   const state = useAppState();
-  const run = useRun();
+  const sync = useSync();
   const local = state.data?.workspace.mode === "local";
 
   useEffect(() => {
@@ -88,16 +88,7 @@ export function CommandPalette() {
             <CommandItem
               value="action-sync"
               label="Sync coding tools"
-              onSelect={() =>
-                go(
-                  () =>
-                    void run(
-                      "sync",
-                      {},
-                      { pending: "Syncing your coding tools…", done: "Synced" },
-                    ),
-                )
-              }
+              onSelect={() => go(() => void sync())}
             >
               <RefreshCwIcon />
               Sync coding tools

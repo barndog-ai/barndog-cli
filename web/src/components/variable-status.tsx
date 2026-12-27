@@ -7,7 +7,7 @@ export function VariableStatus({
   className,
 }: {
   kept: { from?: string } | undefined;
-  /** Nothing on this machine sets it. */
+  /** Nothing on this machine sets it, or the variable it's read from. */
   unset: boolean;
   className?: string;
 }) {
@@ -15,6 +15,9 @@ export function VariableStatus({
     return (
       <span className={className}>
         Reads <span className="font-mono">{kept.from}</span>
+        {unset ? (
+          <span className="font-medium text-warning"> (not set)</span>
+        ) : null}
       </span>
     );
   }

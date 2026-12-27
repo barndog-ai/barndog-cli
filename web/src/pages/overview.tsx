@@ -9,65 +9,43 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
+import { PageLink } from "@/components/page-link";
 import { ErrorState } from "@/components/load-state";
 import { Notice } from "@/components/notice";
 import { StateBadge } from "@/components/state-badge";
+import { NoToolsNotice } from "@/components/no-tools-notice";
+import { WorkspaceNotice } from "@/components/workspace-notice";
 import { addRequest } from "@/components/add-dialog";
 import {
+  assetGroup,
+  byName,
   kinds,
   kindList,
   needsAttention,
   plural,
-  stateGroup,
   tildePath,
   type AppState,
   type AssetKind,
   type WebAsset,
 } from "@/lib/labels";
-import { useAppState } from "@/lib/queries";
+import type { Output } from "@/lib/api";
+import { useAppState, useRoute } from "@/lib/queries";
 import { navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
-
-function Link({
-  to,
-  children,
-  className,
-}: {
-  to: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <a
-      href={to}
-      className={className}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey) {
-          return;
-        }
-
-        event.preventDefault();
-        navigate(to);
-      }}
-    >
-      {children}
-    </a>
-  );
-}
 
 function KindCard({ kind, assets }: { kind: AssetKind; assets: WebAsset[] }) {
   const words = kinds[kind];
   const mine = assets.filter((a) => a.kind === kind);
   const count = (group: string) =>
-    mine.filter((a) => stateGroup(a.state) === group).length;
+    mine.filter((a) => assetGroup(a) === group).length;
 
   const installed = count("installed");
   const attention = mine.filter((a) => needsAttention(a.state)).length;
 
   return (
-    <Link
+    <PageLink
       to={words.path}
-      className="group flex flex-col justify-between gap-3 rounded-xl border bg-card p-3 sm:gap-6 sm:p-5 transition-colors hover:border-foreground/15 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="group flex flex-col gap-3 rounded-xl border bg-card p-3 sm:gap-6 sm:p-5 transition-colors hover:border-foreground/15 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <div className="flex items-start justify-between gap-2">
         <p className="truncate text-sm font-medium">{words.many}</p>
@@ -83,6 +61,7 @@ function KindCard({ kind, assets }: { kind: AssetKind; assets: WebAsset[] }) {
         <p className="text-sm text-muted-foreground">
           installed
           <span className="hidden sm:inline">
+            {count("pending") ? ` · ${count("pending")} pending` : ""}
             {count("disabled") ? ` · ${count("disabled")} disabled` : ""}
             {count("available") ? ` · ${count("available")} available` : ""}
           </span>
@@ -93,7 +72,7 @@ function KindCard({ kind, assets }: { kind: AssetKind; assets: WebAsset[] }) {
           </p>
         ) : null}
       </div>
-    </Link>
+    </PageLink>
   );
 }
 
@@ -102,33 +81,82 @@ type Tool = AppState["harnesses"][number];
 /** A tool BarnDog still installs for, though nothing of it is on this machine. */
 const missing = (tool: Tool) => tool.enabled && !tool.evidence;
 
-function AttentionList({ state }: { state: AppState }) {
-  const items = state.assets.filter(
-    (a) => needsAttention(a.state) || (a.unsetVariables?.length ?? 0) > 0,
+/** An asset to deal with before the others, as nothing syncs until then. */
+const stopsSync = (asset: WebAsset) => asset.state === "unavailable";
+
+/** What's wrong with an asset, when its state doesn't say it all. */
+function troubleText({ invalid, unsetVariables }: WebAsset) {
+  return (
+    invalid ??
+    (unsetVariables?.length ? `needs ${unsetVariables.join(", ")}` : null)
   );
+}
+
+type Subscription = Output<"listSets">["subscriptions"][number];
+
+function AttentionList({
+  state,
+  sets,
+}: {
+  state: AppState;
+  /** The followed sets; undefined until they're known. */
+  sets: Subscription[] | undefined;
+}) {
+  const gone = sets?.filter((set) => set.assetCount === null) ?? [];
+  const items = state.assets
+    .filter(
+      (a) => needsAttention(a.state) || (a.unsetVariables?.length ?? 0) > 0,
+    )
+    .sort(
+      (a, b) =>
+        Number(stopsSync(b)) - Number(stopsSync(a)) ||
+        byName(a.installedName, b.installedName),
+    );
 
   const tools = state.harnesses.filter(missing);
 
-  if (!items.length && !tools.length) {
+  if (!items.length && !tools.length && !gone.length) {
+    if (!sets) {
+      return <Skeleton className="h-12.5 rounded-xl" />;
+    }
+
     return (
       <div className="flex items-center gap-3 rounded-xl border px-4 py-3.5 text-sm">
         <CheckCircle2Icon className="size-4 text-success" />
         <span>Nothing needs your attention.</span>
-        <Link
+        <PageLink
           to="/doctor"
           className="ml-auto text-muted-foreground hover:text-foreground hover:underline"
         >
           Run all checks
-        </Link>
+        </PageLink>
       </div>
     );
   }
 
   return (
     <ul className="divide-y overflow-hidden rounded-xl border">
+      {gone.map(({ origin }) => (
+        <li key={origin}>
+          <PageLink
+            to="/sets"
+            className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">
+                {origin}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                Set · every sync stops until you unsubscribe
+              </span>
+            </span>
+            <StateBadge state="unavailable" />
+          </PageLink>
+        </li>
+      ))}
       {tools.map((tool) => (
         <li key={tool.id}>
-          <Link
+          <PageLink
             to="/tools"
             className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
           >
@@ -141,12 +169,12 @@ function AttentionList({ state }: { state: AppState }) {
               </span>
             </span>
             <span className="text-xs font-medium text-warning">Not found</span>
-          </Link>
+          </PageLink>
         </li>
       ))}
       {items.slice(0, 8).map((asset) => (
         <li key={asset.id}>
-          <Link
+          <PageLink
             to={`${kinds[asset.kind].path}?asset=${asset.id}`}
             className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
           >
@@ -155,10 +183,9 @@ function AttentionList({ state }: { state: AppState }) {
                 {asset.installedName}
               </span>
               <span className="block truncate text-xs text-muted-foreground">
-                {kinds[asset.kind].one}
-                {asset.unsetVariables?.length
-                  ? ` · needs ${asset.unsetVariables.join(", ")}`
-                  : ""}
+                {[kinds[asset.kind].one, troubleText(asset)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </span>
             {needsAttention(asset.state) ? (
@@ -168,15 +195,15 @@ function AttentionList({ state }: { state: AppState }) {
                 Missing variables
               </span>
             )}
-          </Link>
+          </PageLink>
         </li>
       ))}
       {items.length > 8 ? (
         <li className="px-4 py-2.5 text-sm text-muted-foreground">
           And {items.length - 8} more.{" "}
-          <Link to="/doctor" className="underline">
+          <PageLink to="/doctor" className="underline">
             See them in Doctor
-          </Link>
+          </PageLink>
         </li>
       ) : null}
     </ul>
@@ -209,7 +236,7 @@ function ToolIcon({ tool }: { tool: Tool }) {
 
 function Tools({ state }: { state: AppState }) {
   return (
-    <ul className="grid gap-2 sm:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {state.harnesses.map((h) => (
         <li
           key={h.id}
@@ -253,6 +280,7 @@ function Section({
 
 export function OverviewPage() {
   const state = useAppState();
+  const sets = useRoute("listSets", {});
 
   if (state.isPending) {
     return (
@@ -291,11 +319,8 @@ export function OverviewPage() {
     <div className="space-y-8">
       <PageHeader title="Overview" description={source} />
 
-      {data.offline ? (
-        <Notice tone="warning" title="Showing what's on this machine only">
-          {data.offline}
-        </Notice>
-      ) : null}
+      <WorkspaceNotice state={data} />
+      <NoToolsNotice state={data} />
 
       {data.moving.length ? (
         <Notice
@@ -331,19 +356,22 @@ export function OverviewPage() {
         ))}
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <Section title="Needs attention">
-          <AttentionList state={data} />
+          <AttentionList
+            state={data}
+            sets={sets.isPending ? undefined : (sets.data?.subscriptions ?? [])}
+          />
         </Section>
         <Section
           title="Coding tools"
           action={
-            <Link
+            <PageLink
               to="/tools"
               className="text-sm text-muted-foreground hover:text-foreground hover:underline"
             >
               Manage
-            </Link>
+            </PageLink>
           }
         >
           <Tools state={data} />

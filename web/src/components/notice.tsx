@@ -38,9 +38,7 @@ export function Notice({
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="font-medium">{title}</p>
         {children ? (
-          <div className="text-pretty break-words text-muted-foreground">
-            {children}
-          </div>
+          <div className="text-pretty text-muted-foreground">{children}</div>
         ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
+import { useCopy } from "@/lib/use-copy";
 import { cn } from "@/lib/utils";
 
 /** A shell command to run in a terminal, with a copy button. */
@@ -10,12 +11,14 @@ export function CopyCommand({
   command: string;
   className?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy();
+  const text = useRef<HTMLElement>(null);
 
-  const copy = async () => {
-    await navigator.clipboard.writeText(command).catch(() => undefined);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
+  // A browser that refuses leaves the command selected, ready to copy by hand.
+  const copyOrSelect = async () => {
+    if (!(await copy(command)) && text.current) {
+      window.getSelection()?.selectAllChildren(text.current);
+    }
   };
 
   return (
@@ -28,12 +31,12 @@ export function CopyCommand({
       <span aria-hidden className="text-muted-foreground select-none">
         $
       </span>
-      <code className="min-w-0 flex-1 truncate" title={command}>
+      <code ref={text} className="min-w-0 flex-1 truncate" title={command}>
         {command}
       </code>
       <button
         type="button"
-        onClick={copy}
+        onClick={() => void copyOrSelect()}
         aria-label={copied ? "Copied" : "Copy command"}
         className="grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >

@@ -12,8 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
-export const pageSizes = [20, 50, 100] as const;
+import { pageSizes } from "@/lib/use-paging";
 
 /** Rows per page, where we are, and the way to the next page. */
 export function Paginator({

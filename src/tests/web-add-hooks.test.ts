@@ -141,7 +141,7 @@ test("adding a chosen Hook from a repo adds only that one", async () => {
     runtime,
   );
 
-  expect(report.lines.join("\n")).toContain("two-hook");
+  expect(report.added).toStrictEqual(["two-hook"]);
   expect(await readdir(join(workspace, "org", "hooks"))).toStrictEqual([
     "two-hook",
   ]);

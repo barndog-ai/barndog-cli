@@ -4,8 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -27,20 +25,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
+import { BusyButton } from "@/components/busy-button";
 import { Choice } from "@/components/choice";
 import { confirm } from "@/components/dialogs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Paginator } from "@/components/paginator";
+import { RequestDialog } from "@/components/request-dialog";
 import { SearchInput } from "@/components/search-input";
 import { CopyCommand } from "@/components/copy-command";
-import { useRun } from "@/lib/actions";
+import { useDialogRun, useRun } from "@/lib/actions";
 import type { Output } from "@/lib/api";
-import { kinds, originLabel, plural, scopeTypes } from "@/lib/labels";
+import { byName, kinds, plural, scopeTypes, states } from "@/lib/labels";
 import { useAppState, useRoute } from "@/lib/queries";
 import { useQueryParam } from "@/lib/router";
+import { pageSizes, usePaging } from "@/lib/use-paging";
+import { useStepTitle } from "@/lib/use-step-title";
+import { cn } from "@/lib/utils";
 
 type SetsList = Output<"listSets">;
 
@@ -56,15 +58,17 @@ const modeLabels: Record<Mode, string> = {
   all: "Everything",
 };
 
+/** The kind of set to show and filter by; the local folder is one of its own. */
+const setKind = (scope: Scope) =>
+  scope.origin === "local" ? "local" : scope.type;
+
 /** The scope a subscription names, when the developer can still see it. */
 const scopeOf = (list: SetsList, subscription: Subscription) =>
   list.available.find(
     (s) => s.id === subscription.scope.id && s.type === subscription.scope.type,
   );
 
-/* ---------- Subscribe ---------- */
-
-type InstallChoice = "recommended" | "all" | "custom";
+/* ---------- Choose assets ---------- */
 
 function PickAssets({
   origin,
@@ -76,10 +80,10 @@ function PickAssets({
   onBack: () => void;
 }) {
   const preview = useRoute("previewSet", { origin });
-  const run = useRun();
+  const state = useAppState();
+  const { busy, submit } = useDialogRun(onDone);
   const [filter, setFilter] = useState("");
-  const [chosen, setChosen] = useState<Set<string> | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   if (preview.isPending) {
     return (
@@ -97,43 +101,7 @@ function PickAssets({
     );
   }
 
-  const { assets, selectedAssetIds } = preview.data;
-  const picked = chosen ?? new Set(selectedAssetIds);
-  const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const visible = assets.filter((a) =>
-    terms.every((t) =>
-      `${a.name} ${kinds[a.kind].one}`.toLowerCase().includes(t),
-    ),
-  );
-
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(picked);
-    if (on) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-
-    setChosen(next);
-  };
-
-  const install = async () => {
-    setBusy(true);
-    const done = await run(
-      "installSetAssets",
-      { origin, assetIds: [...picked] },
-      {
-        pending: `Installing ${plural(picked.size, "asset")}…`,
-        done: `Installed ${plural(picked.size, "asset")} from ${origin}`,
-      },
-    );
-
-    setBusy(false);
-    if (done) {
-      onDone();
-    }
-  };
-
+  const { assets } = preview.data;
   if (!assets.length) {
     return (
       <>
@@ -149,30 +117,70 @@ function PickAssets({
     );
   }
 
+  const selected = new Set(preview.data.selectedAssetIds);
+  const stateOf = new Map(state.data?.assets.map((a) => [a.id, a.state]));
+  const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const visible = assets
+    .filter((a) =>
+      terms.every((t) =>
+        `${a.name} ${kinds[a.kind].one}`.toLowerCase().includes(t),
+      ),
+    )
+    .sort((a, b) => byName(a.name, b.name));
+
+  const toggle = (id: string, on: boolean) =>
+    setChosen((current) => {
+      const next = new Set(current);
+      if (on) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+
+      return next;
+    });
+
+  const count = plural(chosen.size, "asset");
+  const install = () =>
+    void submit(
+      "installSetAssets",
+      { origin, assetIds: [...chosen] },
+      {
+        pending: `Installing ${count}…`,
+        done: `Installed ${count} from ${origin}`,
+      },
+    );
+
   return (
     <>
-      <div className="space-y-2">
+      <div className="min-w-0 space-y-2">
         {assets.length > 7 ? (
           <SearchInput
             value={filter}
             onChange={setFilter}
-            placeholder="Filter assets…"
+            placeholder={`Filter ${assets.length} assets…`}
             shortcut={false}
           />
         ) : null}
-        <ul className="max-h-72 divide-y overflow-y-auto overscroll-contain rounded-lg border">
+        <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
           {visible.map((asset) => {
             const id = `set-asset-${asset.id}`;
+            const already = selected.has(asset.id);
+            const known = stateOf.get(asset.id) ?? "installed";
 
             return (
               <li key={asset.id}>
                 <label
                   htmlFor={id}
-                  className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2.5",
+                    already ? "" : "cursor-pointer hover:bg-muted/40",
+                  )}
                 >
                   <Checkbox
                     id={id}
-                    checked={picked.has(asset.id)}
+                    checked={already || chosen.has(asset.id)}
+                    disabled={already}
                     onCheckedChange={(on) => toggle(asset.id, on === true)}
                   />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -180,6 +188,7 @@ function PickAssets({
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {kinds[asset.kind].one}
+                    {already ? ` · ${states[known].label}` : ""}
                   </span>
                 </label>
               </li>
@@ -197,16 +206,50 @@ function PickAssets({
         </p>
       </div>
       <DialogFooter className="sm:justify-between">
-        <Button variant="ghost" onClick={onBack}>
+        <Button variant="ghost" onClick={onBack} disabled={busy}>
           Back
         </Button>
-        <Button onClick={() => void install()} disabled={busy || !picked.size}>
-          {busy ? <Spinner data-icon="inline-start" /> : null}
-          Install {plural(picked.size, "asset")}
-        </Button>
+        <BusyButton busy={busy} onClick={install} disabled={!chosen.size}>
+          Install {chosen.size ? count : "assets"}
+        </BusyButton>
       </DialogFooter>
     </>
   );
+}
+
+/* ---------- Subscribe ---------- */
+
+type InstallChoice = Mode | "custom";
+
+/** What each choice installs; `custom` picks assets one by one instead. */
+const choices: Record<InstallChoice, { title: string; detail: string }> = {
+  recommended: {
+    title: "Recommended only",
+    detail: "What the set's maintainers recommend to everyone.",
+  },
+  all: {
+    title: "Everything",
+    detail: "Every asset the set shares, optional ones too.",
+  },
+  optional: {
+    title: "Optional only",
+    detail: "What the set shares without recommending it.",
+  },
+  custom: {
+    title: "Choose assets",
+    detail: "Pick assets one by one, without subscribing.",
+  },
+};
+
+/** Optional only is offered as in the CLI's prompt: not at all, unless it's the choice now. */
+function offeredChoices(current: Mode | undefined): InstallChoice[] {
+  if (!current) {
+    return ["recommended", "all", "custom"];
+  }
+
+  return current === "optional"
+    ? ["recommended", "all", "optional"]
+    : ["recommended", "all"];
 }
 
 function submitLabel(choice: InstallChoice, changing: boolean) {
@@ -217,145 +260,128 @@ function submitLabel(choice: InstallChoice, changing: boolean) {
   return changing ? "Save" : "Subscribe";
 }
 
-function SubscribeDialog({
-  scope,
-  current,
-  onClose,
-}: {
-  scope: Scope | null;
-  /** Set when changing what an existing subscription includes. */
+/** A set to subscribe to, or whose subscription's contents to change. */
+type SubscribeRequest = {
+  scope: Scope;
+  /** What an existing subscription includes now. */
   current?: Mode;
-  onClose: () => void;
+};
+
+function SubscribeForm({
+  request: { scope, current },
+  onDone,
+}: {
+  request: SubscribeRequest;
+  onDone: () => void;
 }) {
-  const run = useRun();
-  const [choice, setChoice] = useState<InstallChoice>(
-    current === "all" ? "all" : "recommended",
-  );
-
+  const { origin } = scope;
+  const { busy, submit } = useDialogRun(onDone);
+  const [choice, setChoice] = useState<InstallChoice>(current ?? "recommended");
   const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const origin = scope ? originLabel(scope) : "";
+  const title = useStepTitle(picking);
 
-  const subscribe = async () => {
+  const subscribe = () => {
     if (choice === "custom") {
       setPicking(true);
 
       return;
     }
 
-    setBusy(true);
-    const done = await run(
+    void submit(
       "installSet",
       { origin, mode: choice },
       {
-        pending: `Subscribing to ${origin}…`,
+        pending: `${current ? "Updating" : "Subscribing to"} ${origin}…`,
         done: current ? `Updated ${origin}` : `Subscribed to ${origin}`,
       },
     );
-
-    setBusy(false);
-    if (done) {
-      onClose();
-    }
   };
 
-  return (
-    <Dialog
-      open={scope !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          setPicking(false);
-          onClose();
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-lg">
+  if (picking) {
+    return (
+      <>
         <DialogHeader>
-          <DialogTitle>
-            {current
-              ? `Change what ${scope?.name} includes`
-              : `Subscribe to ${scope?.name}`}
+          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+            Choose assets from {scope.name}
           </DialogTitle>
           <DialogDescription>
-            {picking
-              ? `Choose assets from ${origin}.`
-              : "A subscription installs what this set shares now, and what it adds later."}
+            Install some of what {origin} shares, without subscribing.
           </DialogDescription>
         </DialogHeader>
-        {picking ? (
-          <PickAssets
-            origin={origin}
-            onDone={onClose}
-            onBack={() => setPicking(false)}
+        <PickAssets
+          origin={origin}
+          onDone={onDone}
+          onBack={() => setPicking(false)}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+          {current
+            ? `Change what ${scope.name} includes`
+            : `Subscribe to ${scope.name}`}
+        </DialogTitle>
+        <DialogDescription>
+          A subscription installs what this set shares now, and what it adds
+          later.
+        </DialogDescription>
+      </DialogHeader>
+      <RadioGroup
+        value={choice}
+        onValueChange={(value) => setChoice(value as InstallChoice)}
+      >
+        {offeredChoices(current).map((value) => (
+          <Choice
+            key={value}
+            id={`set-${value}`}
+            value={value}
+            current={choice}
+            {...choices[value]}
           />
-        ) : (
-          <>
-            <RadioGroup
-              value={choice}
-              onValueChange={(value) =>
-                setChoice(
-                  value === "all" || value === "custom" ? value : "recommended",
-                )
-              }
-            >
-              <Choice
-                id="set-recommended"
-                value="recommended"
-                current={choice}
-                title="Recommended only"
-                detail="What the set's maintainers recommend to everyone."
-              />
-              <Choice
-                id="set-all"
-                value="all"
-                current={choice}
-                title="Everything"
-                detail="Every asset the set shares, optional ones too."
-              />
-              {current ? null : (
-                <Choice
-                  id="set-custom"
-                  value="custom"
-                  current={choice}
-                  title="Choose assets"
-                  detail="Pick assets one by one, without subscribing."
-                />
-              )}
-            </RadioGroup>
-            <DialogFooter>
-              <Button variant="outline" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button onClick={() => void subscribe()} disabled={busy}>
-                {busy ? <Spinner data-icon="inline-start" /> : null}
-                {submitLabel(choice, Boolean(current))}
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+        ))}
+      </RadioGroup>
+      <DialogFooter>
+        <Button variant="outline" onClick={onDone} disabled={busy}>
+          Cancel
+        </Button>
+        <BusyButton
+          busy={busy}
+          onClick={subscribe}
+          disabled={choice === current}
+        >
+          {submitLabel(choice, Boolean(current))}
+        </BusyButton>
+      </DialogFooter>
+    </>
   );
 }
 
 /* ---------- Subscribed ---------- */
 
+/** Why a subscription installs nothing now, in the CLI's words. */
+const emptyHint = (origin: string) =>
+  origin === "local"
+    ? "Nothing to install now. Assets you add to local install automatically."
+    : "Nothing in the set to install right now.";
+
 function SubscriptionRow({
-  list,
+  scope,
   subscription,
   onChangeMode,
 }: {
-  list: SetsList;
+  /** Missing once the developer can't see the set any more. */
+  scope: Scope | undefined;
   subscription: Subscription;
-  onChangeMode: (scope: Scope, mode: Mode) => void;
+  onChangeMode: (request: SubscribeRequest) => void;
 }) {
   const run = useRun();
-  const scope = scopeOf(list, subscription);
-  const origin = scope
-    ? originLabel(scope)
-    : `${subscription.scope.type}/${subscription.scope.id}`;
-
+  const { origin, enabled, mode, assetCount } = subscription;
   const name = scope?.name ?? "No longer available to you";
+  const empty = enabled && assetCount === 0;
 
   const change = (change: "enable" | "disable") =>
     void run(
@@ -393,22 +419,27 @@ function SubscriptionRow({
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <p
-          className={
-            scope
-              ? "truncate text-sm font-medium"
-              : "truncate text-sm text-muted-foreground"
-          }
+          className={cn(
+            "truncate text-sm",
+            scope ? "font-medium" : "text-muted-foreground",
+          )}
         >
           {name}
         </p>
         <p className="truncate font-mono text-xs text-muted-foreground">
           {origin}
         </p>
+        {empty ? (
+          <p className="text-xs text-pretty text-muted-foreground">
+            {emptyHint(origin)}
+          </p>
+        ) : null}
       </div>
       <span className="hidden text-sm text-muted-foreground sm:inline">
-        {modeLabels[subscription.mode]}
+        {modeLabels[mode]}
       </span>
-      {subscription.enabled ? null : <Badge variant="outline">Paused</Badge>}
+      {enabled ? null : <Badge variant="outline">Paused</Badge>}
+      {empty ? <Badge variant="outline">Empty</Badge> : null}
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -424,22 +455,20 @@ function SubscriptionRow({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-48">
           {scope ? (
-            <DropdownMenuItem
-              onClick={() => onChangeMode(scope, subscription.mode)}
-            >
-              Change what it includes…
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem
+                onClick={() => onChangeMode({ scope, current: mode })}
+              >
+                Change what it includes…
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => change(enabled ? "disable" : "enable")}
+              >
+                {enabled ? "Pause" : "Resume"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
           ) : null}
-          {subscription.enabled ? (
-            <DropdownMenuItem onClick={() => change("disable")}>
-              Pause
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem onClick={() => change("enable")}>
-              Resume
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
             onClick={() => void unsubscribe()}
@@ -454,22 +483,13 @@ function SubscriptionRow({
 
 /* ---------- Page ---------- */
 
-const PAGE_SIZE = 20;
-
 export function SetsPage() {
   const sets = useRoute("listSets", {});
   const state = useAppState();
   const [query, setQuery] = useQueryParam("q", "");
   const [type, setType] = useQueryParam("type", "any");
-  const [pageText, setPage] = useQueryParam("page", "1");
-  const [rowsText, setRows] = useQueryParam("rows", String(PAGE_SIZE));
-  const [subscribing, setSubscribing] = useState<{
-    scope: Scope;
-    current?: Mode;
-  } | null>(null);
-
-  const rows = Number(rowsText) || PAGE_SIZE;
-  const page = Math.max(1, Number(pageText) || 1);
+  const { toFirstPage, pageOf } = usePaging();
+  const [subscribing, setSubscribing] = useState<SubscribeRequest | null>(null);
 
   const available = useMemo(() => {
     if (!sets.data) {
@@ -485,13 +505,11 @@ export function SetsPage() {
             (sub) => sub.scope.id === s.id && sub.scope.type === s.type,
           ),
       )
-      .filter((s) => type === "any" || s.type === type)
+      .filter((s) => type === "any" || setKind(s) === type)
       .filter((s) =>
-        terms.every((t) =>
-          `${originLabel(s)} ${s.name}`.toLowerCase().includes(t),
-        ),
+        terms.every((t) => `${s.origin} ${s.name}`.toLowerCase().includes(t)),
       )
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => byName(a.name, b.name));
   }, [sets.data, query, type]);
 
   const header = (
@@ -523,7 +541,7 @@ export function SetsPage() {
 
   if (
     state.data?.workspace.mode === "local" ||
-    list.available.every((s) => originLabel(s) === "local")
+    list.available.every((s) => s.origin === "local")
   ) {
     return (
       <>
@@ -543,10 +561,8 @@ export function SetsPage() {
     );
   }
 
-  const types = [...new Set(list.available.map((s) => s.type))];
-  const lastPage = Math.max(1, Math.ceil(available.length / rows));
-  const current = Math.min(page, lastPage);
-  const shown = available.slice((current - 1) * rows, current * rows);
+  const types = [...new Set(list.available.map(setKind))];
+  const { rows, paging } = pageOf(available);
   const missing = list.diagnostics.filter(
     (d) => d.type === "missing-scope",
   ).length;
@@ -577,11 +593,9 @@ export function SetsPage() {
               {list.subscriptions.map((subscription) => (
                 <SubscriptionRow
                   key={`${subscription.scope.type}/${subscription.scope.id}`}
-                  list={list}
+                  scope={scopeOf(list, subscription)}
                   subscription={subscription}
-                  onChangeMode={(scope, mode) =>
-                    setSubscribing({ scope, current: mode })
-                  }
+                  onChangeMode={setSubscribing}
                 />
               ))}
             </ul>
@@ -605,7 +619,7 @@ export function SetsPage() {
                 value={query}
                 onChange={(value) => {
                   setQuery(value);
-                  setPage("1");
+                  toFirstPage();
                 }}
                 placeholder="Search sets…"
                 className="flex-1 sm:w-64"
@@ -615,7 +629,7 @@ export function SetsPage() {
                   value={type}
                   onValueChange={(value) => {
                     setType(typeof value === "string" ? value : "any");
-                    setPage("1");
+                    toFirstPage();
                   }}
                 >
                   <SelectTrigger className="w-36" aria-label="Kind of set">
@@ -637,9 +651,9 @@ export function SetsPage() {
               ) : null}
             </div>
           </div>
-          {shown.length ? (
+          {rows.length ? (
             <ul className="divide-y overflow-hidden rounded-xl border">
-              {shown.map((scope) => (
+              {rows.map((scope) => (
                 <li
                   key={`${scope.type}/${scope.id}`}
                   className="flex items-center gap-3 px-4 py-3"
@@ -647,8 +661,8 @@ export function SetsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{scope.name}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {scopeTypes[scope.type] ?? scope.type} ·{" "}
-                      <span className="font-mono">{originLabel(scope)}</span>
+                      {scopeTypes[setKind(scope)] ?? scope.type} ·{" "}
+                      <span className="font-mono">{scope.origin}</span>
                     </p>
                   </div>
                   <Button
@@ -668,31 +682,23 @@ export function SetsPage() {
                 : "You're subscribed to every set you can see."}
             </p>
           )}
-          {available.length > PAGE_SIZE ? (
-            <Paginator
-              page={current}
-              pageSize={rows}
-              total={available.length}
-              noun="sets"
-              onPage={(next) => setPage(String(next))}
-              onPageSize={(size) => {
-                setRows(String(size));
-                setPage("1");
-              }}
-            />
+          {available.length > pageSizes[0] ? (
+            <Paginator {...paging} noun="sets" />
           ) : null}
         </section>
       </div>
-      <SubscribeDialog
-        key={
-          subscribing
-            ? `${subscribing.scope.id}-${subscribing.current ?? "new"}`
-            : "none"
-        }
-        scope={subscribing?.scope ?? null}
-        current={subscribing?.current}
+      <RequestDialog
+        request={subscribing}
         onClose={() => setSubscribing(null)}
-      />
+        className="sm:max-w-lg"
+      >
+        {(request) => (
+          <SubscribeForm
+            request={request}
+            onDone={() => setSubscribing(null)}
+          />
+        )}
+      </RequestDialog>
     </>
   );
 }

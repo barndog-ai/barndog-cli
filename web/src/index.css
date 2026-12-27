@@ -130,8 +130,9 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* A long path or name breaks instead of running past its box. */
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background wrap-break-word text-foreground;
   }
 
   /* Counts and sizes line up in tables and badges. */

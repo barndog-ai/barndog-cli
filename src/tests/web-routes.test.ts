@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ZodError } from "zod";
 import { saveSettings, SetupRequiredError } from "../config/settings.js";
 import { CliError } from "../errors.js";
+import { ensureLocalWorkspace } from "../features/imports/local.js";
 import { handlers, isRouteName, type WebOperations } from "../ui/web/routes.js";
 import type { RuntimeContext } from "../runtime.js";
 import { testRuntime } from "./runtime.js";
@@ -78,8 +79,6 @@ for (const [route, body, expected] of [
     { name: "github", origin: "org" },
     ["showMcp", ["github", "org"]],
   ],
-  ["listSets", {}, ["listSets", []]],
-  ["previewSet", { origin: "team/web" }, ["previewSet", ["team/web"]]],
   [
     "installSet",
     { origin: "team/web", mode: "all" },
@@ -117,8 +116,8 @@ for (const [route, body, expected] of [
   ["listAdoptions", {}, ["listAdoptions", []]],
   [
     "undoAdoption",
-    { id: "a1", force: true },
-    ["undoAdoption", [{ id: "a1", force: true }]],
+    { id: "a1", only: ["claude/skill/review"] },
+    ["undoAdoption", [{ id: "a1", only: ["claude/skill/review"] }]],
   ],
   [
     "keepMcpValue",
@@ -143,7 +142,6 @@ for (const [route, body, expected] of [
     { variable: "TOKEN" },
     ["forgetUnassignedValue", ["TOKEN"]],
   ],
-  ["hookMatrix", {}, ["allHookCompatibility", []]],
   [
     "adaptHook",
     { name: "guard", origin: "local", targets: ["codex"] },
@@ -157,21 +155,18 @@ for (const [route, body, expected] of [
       harness: "claude",
       input: "{}",
       event: "Stop",
+      handler: 2,
     },
     [
       "testHook",
-      ["guard", "local", { harness: "claude", input: "{}", event: "Stop" }],
+      [
+        "guard",
+        "local",
+        { harness: "claude", input: { json: "{}" }, event: "Stop", handler: 2 },
+      ],
     ],
   ],
-  [
-    "updateImported",
-    { kind: "skill", dryRun: true },
-    [
-      "updateImported",
-      ["skill", undefined, { force: undefined, dryRun: true }],
-    ],
-  ],
-  ["knowledgeList", {}, ["knowledgeList", []]],
+  ["checkImports", { kind: "hook" }, ["checkImports", ["hook"]]],
   ["knowledgeGet", { name: "style" }, ["knowledgeGet", ["style"]]],
 ] as const) {
   test(`route ${route} calls its operation`, async () => {
@@ -196,8 +191,16 @@ test("routes refuse bodies their schema doesn't accept, before calling anything"
     ["keepMcpValue", { server: "github", variable: "TOKEN", kept: {} }],
     [
       "testHook",
-      { name: "guard", origin: "local", harness: "opencode", input: "{}" },
+      {
+        name: "guard",
+        origin: "local",
+        harness: "opencode",
+        input: "{}",
+        event: "Stop",
+        handler: 1,
+      },
     ],
+    ["updateImported", { kind: "skill", names: [] }],
   ] as const) {
     await expect(
       handlers[route](body, ops),
@@ -212,14 +215,198 @@ test("routes refuse bodies their schema doesn't accept, before calling anything"
 
 test("MCP values read the servers sync recorded and the values BarnDog keeps", async () => {
   const { ops } = recorder({
-    recordedMcpServers: [{ id }],
+    checkedMcpServers: [{ id, unset: ["TOKEN"] }],
     listKeptValues: [],
   });
 
   expect(await handlers.mcpValues({}, ops)).toStrictEqual({
-    servers: [{ id }],
+    servers: [{ id, unset: ["TOKEN"] }],
     kept: [],
   });
+});
+
+test("documents come with the files that can't be read, looked for once the list is up to date", async () => {
+  const documents = [{ name: "style" }];
+  const problems = [{ path: "org/knowledge/broken.md", reason: "No" }];
+  const { ops, calls } = recorder({
+    knowledgeList: documents,
+    knowledgeProblems: problems,
+  });
+
+  expect(await handlers.knowledgeList({}, ops)).toStrictEqual({
+    documents,
+    problems,
+  });
+
+  expect(calls).toStrictEqual([
+    ["knowledgeList", []],
+    ["knowledgeProblems", []],
+  ]);
+
+  // As in `knowledge list`, a check that fails doesn't take the list with it.
+  const failing = recorder({
+    knowledgeList: documents,
+    knowledgeProblems: new Error("No permission"),
+  });
+
+  expect(await handlers.knowledgeList({}, failing.ops)).toStrictEqual({
+    documents,
+    problems: [],
+  });
+});
+
+/* ---------- Sets ---------- */
+
+test("each set is named by the selector the other set routes take", async () => {
+  const ids = {
+    org: "10000000-0000-4000-8000-000000000001",
+    local: "10000000-0000-4000-8000-000000000002",
+    left: "10000000-0000-4000-8000-000000000003",
+  };
+
+  const org = { type: "org", id: ids.org, slug: "acme", name: "Acme" };
+  // A local folder kept beside a shared workspace is also a scope of type org.
+  const local = {
+    type: "org",
+    id: ids.local,
+    slug: "local",
+    name: "My workspace",
+    localOnly: true,
+  };
+
+  const subscribed = (type: string, scopeId: string, count: number | null) => ({
+    scope: { type, id: scopeId },
+    mode: "all",
+    enabled: true,
+    assetCount: count,
+  });
+
+  const { ops } = recorder({
+    listSets: {
+      available: [org, local],
+      subscriptions: [
+        subscribed("org", ids.org, 4),
+        subscribed("org", ids.local, 1),
+        subscribed("team", ids.left, null),
+      ],
+      diagnostics: [],
+    },
+  });
+
+  const sets = await handlers.listSets({}, ops);
+  expect(sets.available.map((s) => s.origin)).toStrictEqual(["org", "local"]);
+  expect(sets.subscriptions.map((s) => s.origin)).toStrictEqual([
+    "org",
+    "local",
+    `team/${ids.left}`,
+  ]);
+});
+
+test("a set's preview names its assets without sending their files", async () => {
+  const asset = { id, kind: "skill", name: "review" };
+  const { ops, calls } = recorder({
+    previewSet: {
+      assets: [
+        {
+          ...asset,
+          description: "Reviews diffs",
+          entries: [{ path: "SKILL.md", data: Buffer.from("Steps.") }],
+        },
+      ],
+      selectedAssetIds: [id],
+    },
+  });
+
+  expect(await handlers.previewSet({ origin: "team/web" }, ops)).toStrictEqual({
+    assets: [asset],
+    selectedAssetIds: [id],
+  });
+
+  expect(calls).toStrictEqual([["previewSet", ["team/web"]]]);
+});
+
+/* ---------- Updating imported assets ---------- */
+
+/** An update of every asset but `unchanged`, which already matches its repo, and `broken`, which fails. */
+const fakeUpdate = async (_kind: string, name: string | undefined) => {
+  if (name === "broken") {
+    throw new CliError("broken was edited locally.");
+  }
+
+  return [
+    {
+      name: String(name),
+      commit: "c1",
+      changes: name === "unchanged" ? [] : [{ path: "SKILL.md" }],
+    },
+  ];
+};
+
+function updating() {
+  const { ops, calls } = recorder({ synchronize: [{ type: "notice" }] });
+
+  return {
+    calls,
+    ops: new Proxy(ops, {
+      get: (target, property, receiver) =>
+        property === "updateImported"
+          ? async (...args: [string, string | undefined, unknown]) => {
+              calls.push(["updateImported", args]);
+
+              return fakeUpdate(args[0], args[1]);
+            }
+          : Reflect.get(target, property, receiver),
+    }),
+  };
+}
+
+test("updating imported assets takes each by name without prompting, then syncs once", async () => {
+  const { ops, calls } = updating();
+
+  expect(
+    await handlers.updateImported(
+      { kind: "skill", names: ["review", "unchanged", "lint"] },
+      ops,
+    ),
+  ).toStrictEqual({
+    updated: ["review", "lint"],
+    events: [{ type: "notice" }],
+  });
+
+  expect(calls).toStrictEqual([
+    ["updateImported", ["skill", "review", { allowPrompt: false }]],
+    ["updateImported", ["skill", "unchanged", { allowPrompt: false }]],
+    ["updateImported", ["skill", "lint", { allowPrompt: false }]],
+    ["synchronize", [undefined, { prompt: false }]],
+  ]);
+});
+
+test("an update that fails still installs the ones before it, and one that changes nothing syncs nothing", async () => {
+  const failing = updating();
+  await expect(
+    handlers.updateImported(
+      { kind: "skill", names: ["review", "broken", "lint"] },
+      failing.ops,
+    ),
+  ).rejects.toThrow("broken was edited locally.");
+
+  expect(failing.calls.map(([operation]) => operation)).toStrictEqual([
+    "updateImported",
+    "updateImported",
+    "synchronize",
+  ]);
+
+  const idle = updating();
+  expect(
+    await handlers.updateImported(
+      { kind: "hook", names: ["unchanged"] },
+      idle.ops,
+    ),
+  ).toStrictEqual({ updated: [], events: [] });
+
+  expect(idle.calls.map(([operation]) => operation)).toStrictEqual([
+    "updateImported",
+  ]);
 });
 
 /* ---------- State ---------- */
@@ -315,6 +502,102 @@ test("state lists what's on this machine first, and offers only the rest of the 
   expect(listed).toStrictEqual(["review installed", "lint available"]);
 });
 
+test("state tells an asset the workspace dropped from one that's no longer selected", async () => {
+  const goneId = "8f2c3d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+  await saveSettings(
+    {
+      harnesses: ["claude"],
+      connection: {
+        server: "https://barndog.example",
+        organizationId: id,
+        developerId: id,
+      },
+      environment: {
+        subscriptions: [],
+        individualAssetIds: [goneId],
+        excludedAssetIds: [],
+        disabledAssetIds: [],
+      },
+    },
+    home,
+  );
+
+  const leftover = (assetId: string, name: string) => ({
+    id: assetId,
+    kind: "skill",
+    name,
+    installedName: name,
+    origin: "—",
+    via: [],
+    state: "removing",
+    harnesses: ["claude"],
+    paths: [],
+  });
+
+  const { ops } = recorder({
+    inventory: {
+      ...emptyInventory,
+      items: [leftover(goneId, "lint"), leftover(id, "review")],
+    },
+    listHarnesses: [],
+    searchCatalog: [],
+  });
+
+  const { assets } = await handlers.state({}, ops);
+  expect(assets.map((a) => [a.name, a.state])).toStrictEqual([
+    ["lint", "unavailable"],
+    ["review", "removing"],
+  ]);
+});
+
+test("state calls an asset invalid when that keeps a sync from installing or updating it", async () => {
+  await saveSettings({ harnesses: ["claude"] }, home);
+  const reason = "SKILL.md needs a description";
+  const item = (name: string, state: string, invalid?: string) => ({
+    id: name,
+    kind: "skill",
+    name,
+    installedName: name,
+    origin: "org",
+    via: ["org"],
+    state,
+    harnesses: [],
+    paths: [],
+    ...(invalid ? { invalid } : {}),
+  });
+
+  const { ops, calls } = recorder({
+    inventory: {
+      ...emptyInventory,
+      items: [
+        item("fine", "pending"),
+        item("new", "pending", reason),
+        item("newer", "outdated", reason),
+        item("server", "installed", reason),
+        item("edited", "modified", reason),
+        item("off", "disabled", reason),
+      ],
+    },
+    listHarnesses: [],
+    searchCatalog: [],
+  });
+
+  const { assets } = await handlers.state({}, ops);
+  expect(assets.map((a) => [a.name, a.state, a.invalid])).toStrictEqual([
+    ["fine", "pending", undefined],
+    ["new", "invalid", reason],
+    ["newer", "invalid", reason],
+    ["server", "invalid", reason],
+    ["edited", "modified", reason],
+    ["off", "disabled", reason],
+  ]);
+
+  expect(calls).toContainEqual([
+    "inventory",
+    [{ checkVariables: true, explainInvalid: true }],
+  ]);
+});
+
 test("state still loads when a catalog can't, and says why", async () => {
   await saveSettings({ harnesses: ["claude"] }, home);
   const { ops } = recorder({
@@ -333,7 +616,11 @@ test("state still loads when a catalog can't, and says why", async () => {
     localFolder: null,
   });
 
-  expect(state.catalogProblem).toContain("can't be reached");
+  expect(state.catalogProblem).toMatchObject({
+    message: "The server can't be reached.",
+    fix: "barndog doctor",
+  });
+
   expect(state.assets).toStrictEqual([]);
 });
 
@@ -361,24 +648,18 @@ test("a Cloud workspace is named by its server", async () => {
 
 /* ---------- Adding from a folder ---------- */
 
+/** A local folder set up and subscribed to, as the first asset added leaves it. */
 async function localWorkspace() {
-  const folder = join(home, ".barndog", "workspace");
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, "barndog.yaml"),
-    `version: 1\nworkspaceId: ${id}\nname: Local\nteams: {}\nrepositories: {}\noptional: []\n`,
-  );
+  await saveSettings({ harnesses: ["claude"] }, home);
 
-  await saveSettings(
-    {
-      harnesses: ["claude"],
-      localWorkspace: { path: folder, workspaceId: id },
-    },
-    home,
-  );
-
-  return folder;
+  return (await ensureLocalWorkspace(runtime)).path;
 }
+
+/** The local folder's assets of one kind, without the file that keeps an empty folder in Git. */
+const held = async (workspace: string, kind: "skills" | "mcp") =>
+  (await readdir(join(workspace, "org", kind))).filter(
+    (name) => name !== ".gitkeep",
+  );
 
 async function skillFolder(names: string[]) {
   const source = join(home, "skills");
@@ -437,12 +718,63 @@ test("adding chosen Skills copies only those and reports what happened", async (
     ops,
   );
 
-  expect(report.lines.join("\n")).toContain("Added review");
-  expect(report.lines.join("\n")).not.toContain("\u001b[");
+  expect(report).toMatchObject({ added: ["review"], notes: [] });
+  expect(report.events).toContainEqual({
+    type: "installed",
+    link: expect.objectContaining({
+      harness: "claude",
+      target: join(home, ".claude", "skills", "review"),
+    }),
+  });
+
   expect(await readdir(source)).toContain("review");
 
-  const added = await readdir(join(workspace, "org", "skills"));
+  const added = await held(workspace, "skills");
   expect(added).toStrictEqual(["review"]);
+});
+
+test("adding several Skills writes none of them when one name is taken", async () => {
+  const workspace = await localWorkspace();
+  const { ops } = recorder();
+  await handlers.addPackages(
+    {
+      kind: "skill",
+      source: await skillFolder(["review"]),
+      only: ["review"],
+      transfer: "copy",
+    },
+    ops,
+  );
+
+  const source = await skillFolder(["deploy", "review"]);
+  await expect(
+    handlers.addPackages(
+      { kind: "skill", source, only: ["deploy", "review"], transfer: "move" },
+      ops,
+    ),
+  ).rejects.toThrow(/A local Skill named review already exists/);
+
+  expect(await held(workspace, "skills")).toStrictEqual(["review"]);
+
+  // Nothing was moved out of the source either.
+  expect((await readdir(source)).sort()).toStrictEqual([
+    "deploy",
+    "notes",
+    "review",
+  ]);
+});
+
+test("a server pasted without a name is added under the name the page asked for", async () => {
+  const workspace = await localWorkspace();
+  const { ops } = recorder();
+  const json = JSON.stringify({ command: "npx", args: ["docs-mcp"] });
+
+  await expect(handlers.addMcp({ json }, ops)).rejects.toBeInstanceOf(CliError);
+  expect(await handlers.addMcp({ json, name: "docs" }, ops)).toMatchObject({
+    added: ["docs"],
+  });
+
+  expect(await held(workspace, "mcp")).toStrictEqual(["docs.yaml"]);
 });
 
 test("adding MCP servers from pasted JSON reports each server", async () => {
@@ -458,8 +790,6 @@ test("adding MCP servers from pasted JSON reports each server", async () => {
     ops,
   );
 
-  expect(report.lines.join("\n")).toContain("Added github");
-  expect(await readdir(join(workspace, "org", "mcp"))).toStrictEqual([
-    "github.yaml",
-  ]);
+  expect(report.added).toStrictEqual(["github"]);
+  expect(await held(workspace, "mcp")).toStrictEqual(["github.yaml"]);
 });

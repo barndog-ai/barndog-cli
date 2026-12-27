@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import type { CommandContext } from "./context.js";
-import { positiveInteger } from "../ui/options.js";
+import { portNumber } from "../ui/options.js";
 
 /** `barndog ui`: manage this machine's Skills, MCP servers and Hooks in a browser. */
 export function registerUi(program: Command, context: CommandContext): void {
@@ -12,7 +12,7 @@ export function registerUi(program: Command, context: CommandContext): void {
     .option(
       "--port <number>",
       "Listen on this port instead of a free one",
-      positiveInteger,
+      portNumber,
     )
     .option("--no-browser", "Print the link without opening a browser")
     .action((options: { port?: number; browser: boolean }) =>

@@ -168,7 +168,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
   return (
     <span
       data-slot="toast-icon"
-      className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+      className="flex h-7 shrink-0 items-center [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
     >
       {icon}
     </span>
@@ -187,13 +187,17 @@ function Toaster({
       <ToastRegion {...props}>
         {(toastItem) => (
           <Toast>
-            <ToastContent>
+            {/* Icon, first line and buttons share a row; an action that would
+                squeeze the text goes under it. */}
+            <ToastContent className="items-start">
               <ToastIcon type={toastItem.type} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <ToastTitle />
-                <ToastDescription />
+              <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1.5">
+                <div className="flex min-w-0 flex-[1_1_11rem] flex-col gap-1 py-1">
+                  <ToastTitle />
+                  <ToastDescription />
+                </div>
+                <ToastAction />
               </div>
-              <ToastAction />
               <ToastClose />
             </ToastContent>
           </Toast>

@@ -1,19 +1,30 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Server, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { CommanderError } from "commander";
 import { createProgram } from "../program.js";
 import { saveSettings, SetupRequiredError } from "../config/settings.js";
+import { barndogPaths } from "../config/paths.js";
 import { CliError } from "../errors.js";
+import { LoginRequiredError } from "../features/auth/transport.js";
+import { readStoredSecrets } from "../features/secrets/index.js";
 import { HTTP_STATUS } from "../shared/constants.js";
 import type { UiOptions } from "../ui/web/serve.js";
 import { serveUi } from "../ui/web/serve.js";
 import { startWebServer, type WebServer } from "../ui/web/server.js";
 import type { WebOperations } from "../ui/web/routes.js";
+import { openBrowser } from "../ui/auth.js";
 import { testRuntime } from "./runtime.js";
+
+// A machine without a browser; no test may open a real one.
+vi.mock("../ui/auth.js", async (original) => ({
+  ...(await original<typeof import("../ui/auth.js")>()),
+  openBrowser: vi.fn().mockRejectedValue(new Error("spawn xdg-open ENOENT")),
+}));
 
 let home: string;
 let client: string;
@@ -150,6 +161,7 @@ for (const [args, expected] of [
 for (const args of [
   ["ui", "--port", "0"],
   ["ui", "--port", "web"],
+  ["ui", "--port", "65536"],
   ["ui", "extra"],
 ]) {
   test(`ui rejects invalid arguments before starting: ${args.join(" ")}`, async () => {
@@ -188,9 +200,17 @@ test("the page and its files are served with headers that keep the token on the 
     "<title>BarnDog</title>",
   );
 
-  expect((await send(server, "/assets/missing.js")).status).toBe(
-    HTTP_STATUS.notFound,
-  );
+  // So does a path whose percent-encoding is broken, or with a slash too many.
+  for (const path of ["/%", "//", "//skills"]) {
+    const { body } = await send(server, path);
+    expect(body, path).toContain("<title>BarnDog</title>");
+  }
+
+  const missing = await send(server, "/assets/missing.js");
+  expect(missing.status).toBe(HTTP_STATUS.notFound);
+  expect(JSON.parse(missing.body)).toStrictEqual({
+    error: { message: "No file /assets/missing.js." },
+  });
 });
 
 test("the page refuses paths outside the client, other hosts and other methods", async () => {
@@ -298,9 +318,22 @@ test("API calls need POST, a known route and a valid body", async () => {
   });
 
   expect(broken.status).toBe(HTTP_STATUS.badRequest);
+});
 
-  const huge = await api(server, "addMcp", { json: "x".repeat(1_100_000) });
-  expect(huge.status).toBe(HTTP_STATUS.payloadTooLarge);
+test("a body over the limit is always answered, however large", async () => {
+  const server = await start();
+
+  // A connection closed before the page has sent it all loses the answer, though not every time.
+  const replies = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      api(server, "addMcp", { json: "x".repeat(4_000_000) }),
+    ),
+  );
+
+  for (const { status, body } of replies) {
+    expect(status).toBe(HTTP_STATUS.payloadTooLarge);
+    expect(body).toContain("over 1 MiB");
+  }
 });
 
 test("failures come back shaped like --json errors", async () => {
@@ -328,6 +361,80 @@ test("failures come back shaped like --json errors", async () => {
   const broken = await api(server, "listSets");
   expect(broken.status).toBe(HTTP_STATUS.internalServerError);
   expect(JSON.parse(broken.body)).toHaveProperty("error.message");
+});
+
+test("signing in and setting up are fixes for the person, not server errors", async () => {
+  const problems = [
+    new LoginRequiredError({ server: "https://barndog.example" }),
+    new SetupRequiredError(),
+  ];
+
+  const server = await start({
+    listSets: async () => {
+      throw problems.shift()!;
+    },
+  });
+
+  for (const fix of [
+    "barndog login --server https://barndog.example",
+    "barndog init",
+  ]) {
+    const reply = await api(server, "listSets");
+    expect(reply.status).toBe(HTTP_STATUS.unprocessableContent);
+    expect(JSON.parse(reply.body)).toHaveProperty("error.fix", fix);
+  }
+});
+
+/** Lets one side of a test wait until the other gives the signal. */
+function signal() {
+  let give = () => {};
+
+  const given = new Promise<void>((resolve) => {
+    give = resolve;
+  });
+
+  return { given, give: () => give() };
+}
+
+test("requests that take the sync lock wait for each other, even after one fails; the rest don't wait", async () => {
+  const log: string[] = [];
+  const began = signal();
+  const release = signal();
+  const server = await start({
+    synchronize: async () => {
+      log.push("sync began");
+      began.give();
+      await release.given;
+      log.push("sync failed");
+      throw new CliError("Nothing was synced.");
+    },
+    listSets: async () => {
+      log.push("sets listed");
+
+      return sets;
+    },
+    knowledgeList: async () => {
+      log.push("knowledge listed");
+
+      return [];
+    },
+    knowledgeProblems: async () => [],
+  });
+
+  const sync = api(server, "sync");
+  await began.given;
+  const listed = api(server, "listSets");
+  expect((await api(server, "knowledgeList")).status).toBe(HTTP_STATUS.ok);
+
+  release.give();
+  expect((await sync).status).toBe(HTTP_STATUS.unprocessableContent);
+  expect((await listed).status).toBe(HTTP_STATUS.ok);
+  expect(log).toStrictEqual([
+    "sync began",
+    "knowledge listed",
+    "sync failed",
+    "sets listed",
+  ]);
 });
 
 /* ---------- barndog ui ---------- */
@@ -362,6 +469,64 @@ test("barndog ui prints its link, then stops", async () => {
   expect(lines.at(-1)).toContain("stopped");
 });
 
+test("barndog ui runs without a browser to open, and says to open the link", async () => {
+  await saveSettings({ harnesses: ["claude"] }, home);
+  const lines: string[] = [];
+
+  await serveUi({
+    port: 0,
+    browser: true,
+    operations: operations(),
+    write: (line) => lines.push(line),
+    runtime: testRuntime(home),
+    stopped: Promise.resolve(),
+  });
+
+  const [url] = /http:\S+/.exec(stripVTControlCharacters(lines[0]!))!;
+  expect(vi.mocked(openBrowser)).toHaveBeenCalledWith(url);
+  expect(lines.join("\n")).toContain(
+    "Couldn't open a browser; open the link above.",
+  );
+
+  expect(lines.at(-1)).toContain("stopped");
+});
+
+test("barndog ui converts kept values an older BarnDog wrote before the page asks for them", async () => {
+  await saveSettings({ harnesses: ["claude"] }, home);
+  const runtime = testRuntime(home);
+  const path = barndogPaths(home).secrets;
+  await writeFile(
+    path,
+    JSON.stringify({ version: 1, values: { API_KEY: "kept" } }),
+    { mode: 0o600 },
+  );
+
+  await serveUi({
+    port: 0,
+    browser: false,
+    operations: operations(),
+    write: () => {},
+    runtime,
+    stopped: Promise.resolve(),
+  });
+
+  expect(await readStoredSecrets(runtime)).toStrictEqual({
+    version: 2,
+    servers: {},
+    unassigned: { API_KEY: "kept" },
+  });
+});
+
+const serveOn = (port: number) =>
+  serveUi({
+    port,
+    browser: false,
+    operations: operations(),
+    write: () => {},
+    runtime: testRuntime(home),
+    stopped: Promise.resolve(),
+  });
+
 test("barndog ui on a port in use says how to choose another", async () => {
   await saveSettings({ harnesses: ["claude"] }, home);
   const blocker = createServer();
@@ -369,20 +534,36 @@ test("barndog ui on a port in use says how to choose another", async () => {
   const { port } = blocker.address() as AddressInfo;
 
   try {
-    await expect(
-      serveUi({
-        port,
-        browser: false,
-        operations: operations(),
-        write: () => {},
-        runtime: testRuntime(home),
-        stopped: Promise.resolve(),
-      }),
-    ).rejects.toSatisfy(
-      (error) =>
-        error instanceof CliError && error.message.includes(String(port)),
-    );
+    await expect(serveOn(port)).rejects.toMatchObject({
+      message: `Port ${port} is already in use.`,
+      hint: "barndog ui --port <another port>",
+    });
   } finally {
     blocker.close();
+  }
+});
+
+test("barndog ui on a port the system reserves says how to choose another", async () => {
+  await saveSettings({ harnesses: ["claude"] }, home);
+  // What Linux answers below 1024, except to root.
+  const listen = vi
+    .spyOn(Server.prototype, "listen")
+    .mockImplementation(function (this: Server) {
+      const denied = Object.assign(new Error("listen EACCES"), {
+        code: "EACCES",
+      });
+
+      process.nextTick(() => this.emit("error", denied));
+
+      return this;
+    });
+
+  try {
+    await expect(serveOn(80)).rejects.toMatchObject({
+      message: "Port 80 is reserved by the system.",
+      hint: "barndog ui --port <another port>",
+    });
+  } finally {
+    listen.mockRestore();
   }
 });

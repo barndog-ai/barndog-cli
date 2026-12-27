@@ -20,6 +20,7 @@ import { synchronize } from "../environment/sync.js";
 import {
   assertVariableName,
   literalOf,
+  missingVariables,
   readsFrom,
   type KeptValue,
 } from "../secrets/index.js";
@@ -77,6 +78,30 @@ export async function recordedMcpServers(
   }
 
   return mcpServers;
+}
+
+/** A recorded server, and which of its variables have no value on this machine. */
+export type CheckedMcpServer = McpServerRecord & { unset: string[] };
+
+/**
+ * `recordedMcpServers()`, with each server's variables checked against the
+ * values BarnDog keeps and this environment. It never asks the workspace, so
+ * the answer also holds offline.
+ */
+export async function checkedMcpServers(
+  runtime: RuntimeContext,
+): Promise<CheckedMcpServer[]> {
+  const servers = await recordedMcpServers(runtime);
+  const kept = await keptValues(runtime);
+
+  return servers.map((server) => ({
+    ...server,
+    unset: missingVariables(
+      server.variables,
+      kept.servers[server.id] ?? {},
+      runtime.env,
+    ).map((missing) => missing.variable),
+  }));
 }
 
 /** The MCP server called `name` on this machine: its installed name, published name or asset ID. */

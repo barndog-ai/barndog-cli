@@ -1,4 +1,5 @@
 import * as React from "react";
+import { readCookie, writeCookie } from "@/lib/cookies";
 
 type Theme = "dark" | "light" | "system";
 
@@ -7,7 +8,8 @@ type ResolvedTheme = "dark" | "light";
 type ThemeProviderProps = {
   children: React.ReactNode;
   defaultTheme?: Theme;
-  storageKey?: string;
+  /** The cookie that keeps the choice. */
+  cookieName?: string;
   disableTransitionOnChange?: boolean;
 };
 
@@ -62,25 +64,24 @@ function disableTransitionsTemporarily() {
 export function ThemeProvider({
   children,
   defaultTheme = "system",
-  storageKey = "theme",
+  cookieName = "theme",
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(() => {
-    const storedTheme = localStorage.getItem(storageKey);
-    if (isTheme(storedTheme)) {
-      return storedTheme;
-    }
+  const savedTheme = React.useCallback(() => {
+    const saved = readCookie(cookieName);
 
-    return defaultTheme;
-  });
+    return isTheme(saved) ? saved : defaultTheme;
+  }, [cookieName, defaultTheme]);
+
+  const [theme, setThemeState] = React.useState<Theme>(savedTheme);
 
   const setTheme = React.useCallback(
     (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme);
+      writeCookie(cookieName, nextTheme);
       setThemeState(nextTheme);
     },
-    [storageKey],
+    [cookieName],
   );
 
   const applyTheme = React.useCallback(
@@ -122,31 +123,14 @@ export function ThemeProvider({
     };
   }, [theme, applyTheme]);
 
+  // Another tab may have changed it meanwhile.
   React.useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage) {
-        return;
-      }
+    const handleFocus = () => setThemeState(savedTheme());
 
-      if (event.key !== storageKey) {
-        return;
-      }
+    window.addEventListener("focus", handleFocus);
 
-      if (isTheme(event.newValue)) {
-        setThemeState(event.newValue);
-
-        return;
-      }
-
-      setThemeState(defaultTheme);
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-    };
-  }, [defaultTheme, storageKey]);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [savedTheme]);
 
   const value = React.useMemo(
     () => ({

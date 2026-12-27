@@ -25,10 +25,11 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <ThemeProvider storageKey="barndog-theme">
+      <ThemeProvider cookieName="barndog-theme">
         <QueryClientProvider client={queries}>
           <App />
-          <Toaster />
+          {/* Messages sit above the bar of chosen rows, not over it. */}
+          <Toaster className="in-[:root:has([data-slot=selection-bar])]:bottom-20" />
         </QueryClientProvider>
       </ThemeProvider>
     </StrictMode>,

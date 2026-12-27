@@ -3,7 +3,6 @@
  * toast can ask a question and wait for the answer.
  */
 import { useMemo, useState, type FormEvent } from "react";
-import { validAssetName, validMcpName } from "../../../src/shared/patterns";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,8 +15,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -32,18 +29,24 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
+import { Choice } from "./choice";
+import { BusyButton } from "./busy-button";
+import { Message } from "./message";
+import { RequestDialog } from "./request-dialog";
 import {
   clashRequest,
   decisionRequest,
-  syncReport,
-  useRun,
+  reportRequest,
+  useDialogRun,
+  type Conflict,
   type Resolution,
 } from "@/lib/actions";
 import { createStore } from "@/lib/store";
-import { kinds, type AssetKind, type WebAsset } from "@/lib/labels";
+import { kinds, tildePath, type WebAsset } from "@/lib/labels";
+import { nameProblem, nameRule } from "@/lib/names";
 import { useAppState } from "@/lib/queries";
-import { summarize } from "@/lib/sync-summary";
-import { cn } from "@/lib/utils";
+import type { ClashEvent } from "@/lib/sync-summary";
+import { useLast } from "@/lib/use-last";
 
 /* ---------- Confirm ---------- */
 
@@ -73,6 +76,7 @@ export function confirm(question: ConfirmQuestion) {
 
 function ConfirmDialog() {
   const request = confirmRequest.use();
+  const shown = useLast(request);
 
   return (
     <AlertDialog
@@ -81,20 +85,18 @@ function ConfirmDialog() {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{request?.title}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {request?.description}
-          </AlertDialogDescription>
+          <AlertDialogTitle>{shown?.title}</AlertDialogTitle>
+          <AlertDialogDescription>{shown?.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={() => request?.answer(false)}>
             Cancel
           </AlertDialogCancel>
           <AlertDialogAction
-            variant={request?.destructive ? "destructive" : "default"}
+            variant={shown?.destructive ? "destructive" : "default"}
             onClick={() => request?.answer(true)}
           >
-            {request?.confirm}
+            {shown?.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -107,139 +109,114 @@ function ConfirmDialog() {
 /** The asset the rename dialog is for. */
 export const renameRequest = createStore<WebAsset | null>(null);
 
-function nameProblem(kind: AssetKind, name: string) {
-  if (!name) {
-    return "Enter a name.";
-  }
-
-  const valid = kind === "mcp" ? validMcpName(name) : validAssetName(name);
-  if (valid) {
-    return null;
-  }
-
-  return kind === "mcp"
-    ? "Use letters, numbers, underscores and hyphens, at most 64 characters."
-    : "Use lowercase letters, numbers and single hyphens, at most 64 characters.";
-}
-
 function RenameDialog() {
-  const asset = renameRequest.use();
-  const run = useRun();
-  const [name, setName] = useState("");
-  const [touched, setTouched] = useState(false);
-
-  // Each new request starts from the asset's current name.
-  const [shown, setShown] = useState(asset);
-  if (asset !== shown) {
-    setShown(asset);
-    if (asset) {
-      setName(asset.installedName);
-      setTouched(false);
-    }
-  }
-
-  if (!asset) {
-    return <Dialog open={false} />;
-  }
-
-  const problem = nameProblem(asset.kind, name.trim());
-  const renamed = asset.installedName !== asset.name;
   const close = () => renameRequest.set(null);
 
-  const submit = async (event: FormEvent) => {
+  return (
+    <RequestDialog
+      request={renameRequest.use()}
+      onClose={close}
+      className="sm:max-w-md"
+    >
+      {(asset) => <RenameForm asset={asset} onDone={close} />}
+    </RequestDialog>
+  );
+}
+
+function RenameForm({
+  asset,
+  onDone,
+}: {
+  asset: WebAsset;
+  onDone: () => void;
+}) {
+  const { busy, submit } = useDialogRun(onDone);
+  const [text, setText] = useState(asset.installedName);
+  const [touched, setTouched] = useState(false);
+
+  const name = text.trim();
+  const problem = nameProblem(asset.kind, name);
+  const renamed = asset.installedName !== asset.name;
+  const target = { kind: asset.kind, name: asset.name, origin: asset.origin };
+  const pending = `Renaming ${asset.installedName}…`;
+
+  const rename = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (problem || name.trim() === asset.installedName) {
-      return;
+    if (!problem && name !== asset.installedName) {
+      void submit(
+        "renameAsset",
+        { ...target, as: name },
+        { pending, done: `Renamed ${asset.installedName} to ${name}` },
+      );
     }
-
-    close();
-    await run(
-      "renameAsset",
-      {
-        kind: asset.kind,
-        name: asset.name,
-        origin: asset.origin,
-        as: name.trim(),
-      },
-      {
-        pending: `Renaming ${asset.installedName}…`,
-        done: `Renamed ${asset.installedName} to ${name.trim()}`,
-      },
-    );
   };
 
-  const reset = async () => {
-    close();
-    await run(
+  const reset = () =>
+    void submit(
       "renameAsset",
-      { kind: asset.kind, name: asset.name, origin: asset.origin, reset: true },
-      {
-        pending: `Renaming ${asset.installedName}…`,
-        done: `${asset.name} uses its published name again`,
-      },
+      { ...target, reset: true },
+      { pending, done: `${asset.name} uses its published name again` },
     );
-  };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} className="grid gap-5">
-          <DialogHeader>
-            <DialogTitle>Rename {asset.installedName}</DialogTitle>
-            <DialogDescription>
-              Changes the name your coding tools see on this machine. The{" "}
-              {kinds[asset.kind].one} keeps its published name{" "}
-              <span className="font-medium text-foreground">{asset.name}</span>{" "}
-              in the workspace.
-            </DialogDescription>
-          </DialogHeader>
-          <Field data-invalid={touched && problem ? true : undefined}>
-            <FieldLabel htmlFor="rename-input">Installed name</FieldLabel>
-            <Input
-              id="rename-input"
-              autoFocus
-              value={name}
-              spellCheck={false}
-              autoComplete="off"
-              className="font-mono"
-              aria-invalid={touched && problem ? true : undefined}
-              onChange={(event) => setName(event.target.value)}
-              onBlur={() => setTouched(true)}
-            />
-            {touched && problem ? (
-              <FieldError>{problem}</FieldError>
-            ) : (
-              <FieldDescription>
-                {asset.kind === "mcp"
-                  ? "Letters, numbers, underscores and hyphens."
-                  : "Lowercase letters, numbers and single hyphens."}
-              </FieldDescription>
-            )}
-          </Field>
-          <DialogFooter className="sm:justify-between">
-            {renamed ? (
-              <Button type="button" variant="ghost" onClick={reset}>
-                Use published name
-              </Button>
-            ) : (
-              <span />
-            )}
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={close}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={name.trim() === asset.installedName}
-              >
-                Rename
-              </Button>
-            </div>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={rename} className="grid gap-5">
+      <DialogHeader>
+        <DialogTitle>Rename {asset.installedName}</DialogTitle>
+        <DialogDescription>
+          Changes the name your coding tools see on this machine. The{" "}
+          {kinds[asset.kind].one} keeps its published name{" "}
+          <span className="font-medium text-foreground">{asset.name}</span> in
+          the workspace.
+        </DialogDescription>
+      </DialogHeader>
+      <Field data-invalid={touched && problem ? true : undefined}>
+        <FieldLabel htmlFor="rename-input">Installed name</FieldLabel>
+        <Input
+          id="rename-input"
+          value={text}
+          spellCheck={false}
+          autoComplete="off"
+          className="font-mono"
+          aria-invalid={touched && problem ? true : undefined}
+          onChange={(event) => setText(event.target.value)}
+          onBlur={() => setTouched(true)}
+        />
+        {touched && problem ? (
+          <FieldError>{problem}</FieldError>
+        ) : (
+          <FieldDescription>{nameRule(asset.kind)}</FieldDescription>
+        )}
+      </Field>
+      <DialogFooter>
+        {renamed ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="sm:mr-auto"
+            onClick={reset}
+            disabled={busy}
+          >
+            Use published name
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onDone}
+          disabled={busy}
+        >
+          Cancel
+        </Button>
+        <BusyButton
+          type="submit"
+          busy={busy}
+          disabled={name === asset.installedName}
+        >
+          Rename
+        </BusyButton>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -248,58 +225,66 @@ function RenameDialog() {
 type ClashChoice = "rename-new" | "rename-installed" | "skip";
 
 function ClashDialog() {
-  const clash = clashRequest.use();
+  const close = () => clashRequest.set(null);
+
+  return (
+    <RequestDialog
+      request={clashRequest.use()}
+      onClose={close}
+      className="sm:max-w-lg"
+    >
+      {(clash) => <ClashForm clash={clash} onDone={close} />}
+    </RequestDialog>
+  );
+}
+
+/** The name a clash rename suggests for the asset installed first: `team-web-lint`. */
+const suggestedName = ({ name, origin }: ClashEvent["installed"]) =>
+  `${origin.replaceAll("/", "-")}-${name}`;
+
+function ClashForm({
+  clash,
+  onDone,
+}: {
+  clash: ClashEvent;
+  onDone: () => void;
+}) {
+  const { kind, skipped, installed } = clash;
+  const { one, many } = kinds[kind];
   const state = useAppState();
-  const run = useRun();
+  const { busy, submit } = useDialogRun(onDone);
   const [choice, setChoice] = useState<ClashChoice>("rename-new");
-  const [name, setName] = useState("");
+  const [text, setText] = useState(skipped.rename);
 
-  const [shown, setShown] = useState(clash);
-  if (clash !== shown) {
-    setShown(clash);
-    if (clash) {
-      setChoice("rename-new");
-      setName(clash.skipped.rename);
-    }
-  }
-
-  const skipped = useMemo(
+  // Skipping disables the asset, which takes its ID.
+  const skippedId = useMemo(
     () =>
-      clash
-        ? state.data?.assets.find(
-            (a) =>
-              a.kind === clash.kind &&
-              a.name === clash.skipped.name &&
-              a.origin === clash.skipped.origin,
-          )
-        : undefined,
-    [clash, state.data],
+      state.data?.assets.find(
+        (a) =>
+          a.kind === kind &&
+          a.name === skipped.name &&
+          a.origin === skipped.origin,
+      )?.id,
+    [state.data, kind, skipped],
   );
 
-  if (!clash) {
-    return <Dialog open={false} />;
-  }
+  const name = text.trim();
+  const problem = choice === "skip" ? null : nameProblem(kind, name);
 
-  const close = () => clashRequest.set(null);
-  const renaming = choice !== "skip";
-  const problem = renaming ? nameProblem(clash.kind, name.trim()) : null;
-  const one = kinds[clash.kind].one;
-
-  const submit = async (event: FormEvent) => {
+  const settle = (event: FormEvent) => {
     event.preventDefault();
     if (problem) {
       return;
     }
 
-    close();
     if (choice === "skip") {
-      if (skipped) {
-        await run(
+      if (skippedId) {
+        void submit(
           "changeAssets",
-          { change: "disable", kind: clash.kind, ids: [skipped.id] },
+          { change: "disable", kind, ids: [skippedId] },
           {
-            pending: `Skipping ${clash.skipped.name}…`,
-            done: `Skipped ${clash.skipped.name} from ${clash.skipped.origin}`,
+            pending: `Skipping ${skipped.name}…`,
+            done: `Skipped ${skipped.name} from ${skipped.origin}`,
           },
         );
       }
@@ -307,115 +292,95 @@ function ClashDialog() {
       return;
     }
 
-    const target = choice === "rename-new" ? clash.skipped : clash.installed;
+    const target = choice === "rename-new" ? skipped : installed;
 
-    await run(
+    void submit(
       "renameAsset",
-      {
-        kind: clash.kind,
-        name: target.name,
-        origin: target.origin,
-        as: name.trim(),
-      },
+      { kind, name: target.name, origin: target.origin, as: name },
       {
         pending: `Renaming ${target.name}…`,
-        done: `Installed ${target.name} from ${target.origin} as ${name.trim()}`,
+        done: `Installed ${target.name} from ${target.origin} as ${name}`,
       },
     );
   };
 
-  const options: { value: ClashChoice; title: string; detail: string }[] = [
-    {
-      value: "rename-new",
-      title: `Rename the new ${one}`,
-      detail: `Install ${clash.skipped.name} from ${clash.skipped.origin} under another name.`,
-    },
-    {
-      value: "rename-installed",
-      title: `Rename the installed ${one}`,
-      detail: `Give ${clash.installed.name} from ${clash.installed.origin} another name, so the new one keeps it.`,
-    },
-    {
-      value: "skip",
-      title: `Skip the new ${one}`,
-      detail: "Disable it on this machine. You can enable it later.",
-    },
-  ];
-
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-lg">
-        <form onSubmit={submit} className="grid gap-5">
-          <DialogHeader>
-            <DialogTitle>
-              Two {kinds[clash.kind].many} named {clash.installed.name}
-            </DialogTitle>
-            <DialogDescription>
-              Your coding tools can only have one {one} per name, so sync
-              skipped {clash.skipped.name} from {clash.skipped.origin}. Choose
-              what to do.
-            </DialogDescription>
-          </DialogHeader>
-          <RadioGroup
-            value={choice}
-            onValueChange={(value) => {
-              const next = value as ClashChoice;
-              setChoice(next);
-              setName(
-                next === "rename-installed"
-                  ? `${clash.installed.origin.replaceAll("/", "-")}-${clash.installed.name}`
-                  : clash.skipped.rename,
-              );
-            }}
-            className="gap-2"
-          >
-            {options.map((option) => (
-              <Label
-                key={option.value}
-                htmlFor={`clash-${option.value}`}
-                className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-lg border p-3 font-normal transition-colors hover:bg-muted/50",
-                  choice === option.value && "border-primary/50 bg-primary/5",
-                )}
-              >
-                <RadioGroupItem
-                  id={`clash-${option.value}`}
-                  value={option.value}
-                  className="mt-0.5"
-                />
-                <span className="grid gap-0.5">
-                  <span className="text-sm font-medium">{option.title}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {option.detail}
-                  </span>
-                </span>
-              </Label>
-            ))}
-          </RadioGroup>
-          {renaming ? (
-            <Field data-invalid={problem ? true : undefined}>
-              <FieldLabel htmlFor="clash-name">New name</FieldLabel>
-              <Input
-                id="clash-name"
-                value={name}
-                spellCheck={false}
-                className="font-mono"
-                onChange={(event) => setName(event.target.value)}
-              />
-              {problem ? <FieldError>{problem}</FieldError> : null}
-            </Field>
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button type="submit">
-              {choice === "skip" ? "Skip it" : "Rename and sync"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={settle} className="grid gap-5">
+      <DialogHeader>
+        <DialogTitle>
+          Two {many} named {installed.name}
+        </DialogTitle>
+        <DialogDescription>
+          Your coding tools can only have one {one} per name, so sync skipped{" "}
+          {skipped.name} from {skipped.origin}. Choose what to do.
+        </DialogDescription>
+      </DialogHeader>
+      <RadioGroup
+        value={choice}
+        onValueChange={(value) => {
+          const next = value as ClashChoice;
+          setChoice(next);
+          setText(
+            next === "rename-installed"
+              ? suggestedName(installed)
+              : skipped.rename,
+          );
+        }}
+        className="gap-2"
+      >
+        <Choice
+          id="clash-rename-new"
+          value="rename-new"
+          current={choice}
+          title={`Rename the new ${one}`}
+          detail={`Install ${skipped.name} from ${skipped.origin} under another name.`}
+        />
+        <Choice
+          id="clash-rename-installed"
+          value="rename-installed"
+          current={choice}
+          title={`Rename the installed ${one}`}
+          detail={`Give ${installed.name} from ${installed.origin} another name, so the new one keeps it.`}
+        />
+        {skippedId ? (
+          <Choice
+            id="clash-skip"
+            value="skip"
+            current={choice}
+            title={`Skip the new ${one}`}
+            detail="Disable it on this machine. You can enable it later."
+          />
+        ) : null}
+      </RadioGroup>
+      {choice === "skip" ? null : (
+        <Field data-invalid={problem ? true : undefined}>
+          <FieldLabel htmlFor="clash-name">New name</FieldLabel>
+          <Input
+            id="clash-name"
+            value={text}
+            spellCheck={false}
+            autoComplete="off"
+            className="font-mono"
+            aria-invalid={problem ? true : undefined}
+            onChange={(event) => setText(event.target.value)}
+          />
+          {problem ? <FieldError>{problem}</FieldError> : null}
+        </Field>
+      )}
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onDone}
+          disabled={busy}
+        >
+          Cancel
+        </Button>
+        <BusyButton type="submit" busy={busy}>
+          {choice === "skip" ? "Skip it" : "Rename and sync"}
+        </BusyButton>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -423,181 +388,146 @@ function ClashDialog() {
 
 function DecisionDialog() {
   const request = decisionRequest.use();
-  const [choices, setChoices] = useState<Record<string, "preserve" | "clear">>(
-    {},
-  );
-
-  // Each request starts with every asset keeping its own choices.
-  const [shown, setShown] = useState(request);
-  if (request !== shown) {
-    setShown(request);
-    if (request) {
-      setChoices(
-        Object.fromEntries(
-          request.conflicts.map((c) => [c.asset.id, "preserve" as const]),
-        ),
-      );
-    }
-  }
-
-  if (!request) {
-    return <Dialog open={false} />;
-  }
-
-  const resolve = (all?: "preserve" | "clear") => {
-    const resolution: Resolution = {
-      type: "per-asset",
-      decisions: request.conflicts.map((c) => ({
-        assetId: c.asset.id,
-        choice: all ?? choices[c.asset.id] ?? "preserve",
-      })),
-    };
-
-    request.answer(resolution);
-  };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && request.answer(null)}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Keep your earlier choices?</DialogTitle>
-          <DialogDescription>
-            This change would bring back assets you removed or disabled on this
-            machine. Keep each choice, or clear it so the asset comes back.
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="-mx-1 max-h-72 divide-y overflow-y-auto rounded-lg border">
-          {request.conflicts.map((conflict) => {
-            const id = conflict.asset.id;
-            const what = conflict.excluded ? "Removed" : "Disabled";
-
-            return (
-              <li key={id} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">
-                    {conflict.asset.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {what} by you · {kinds[conflict.asset.kind].one}
-                  </p>
-                </div>
-                <RadioGroup
-                  value={choices[id] ?? "preserve"}
-                  onValueChange={(value) =>
-                    setChoices((current) => ({
-                      ...current,
-                      [id]: value === "clear" ? "clear" : "preserve",
-                    }))
-                  }
-                  className="flex gap-3"
-                  aria-label={`What to do with ${conflict.asset.name}`}
-                >
-                  <Label className="gap-1.5 font-normal">
-                    <RadioGroupItem value="preserve" />
-                    Keep {what.toLowerCase()}
-                  </Label>
-                  <Label className="gap-1.5 font-normal">
-                    <RadioGroupItem value="clear" />
-                    Bring back
-                  </Label>
-                </RadioGroup>
-              </li>
-            );
-          })}
-        </ul>
-        <DialogFooter className="sm:justify-between">
-          <Button variant="ghost" onClick={() => request.answer(null)}>
-            Cancel
-          </Button>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => resolve("clear")}>
-              Bring all back
-            </Button>
-            <Button onClick={() => resolve()}>Continue</Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <RequestDialog
+      request={request}
+      onClose={() => request?.answer(null)}
+      className="sm:max-w-lg"
+    >
+      {({ conflicts, answer }) => (
+        <DecisionForm conflicts={conflicts} answer={answer} />
+      )}
+    </RequestDialog>
   );
 }
 
-/* ---------- Sync report ---------- */
+function DecisionForm({
+  conflicts,
+  answer,
+}: {
+  conflicts: readonly Conflict[];
+  answer: (resolution: Resolution | null) => void;
+}) {
+  // Every asset keeps the person's earlier choice unless they say otherwise.
+  const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set());
 
-function SyncReportDialog() {
-  const report = syncReport.use();
-  if (!report) {
-    return <Dialog open={false} />;
-  }
-
-  const summary = summarize(report.events);
-  const rows = report.events.flatMap((event) => {
-    if (
-      event.type === "native" &&
-      event.kind !== "knowledge" &&
-      event.kind !== "sync"
-    ) {
-      return event.action === "unchanged"
-        ? []
-        : [`${event.action} ${event.name} (${event.kind}) in ${event.harness}`];
-    }
-
-    if (
-      event.type === "installed" ||
-      event.type === "updated" ||
-      event.type === "removed"
-    ) {
-      return [`${event.type} Skill link ${event.link.target}`];
-    }
-
-    if (event.type === "unsupported") {
-      return [`${event.name}: ${event.reason}`];
-    }
-
-    if (event.type === "invalid") {
-      return [`${event.name} is invalid: ${event.reason}`];
-    }
-
-    if (event.type === "unset-variable") {
-      return [
-        `${event.server} needs ${event.variable}, which has no value here`,
-      ];
-    }
-
-    if (event.type === "notice") {
-      return [event.message];
-    }
-
-    if (event.type === "clash") {
-      return [
-        `${event.skipped.name} from ${event.skipped.origin} was skipped: ${event.installed.name} from ${event.installed.origin} has the name`,
-      ];
-    }
-
-    return [];
-  });
+  const resolve = (clears: (id: string) => boolean) =>
+    answer({
+      type: "per-asset",
+      decisions: conflicts.map(({ asset }) => ({
+        assetId: asset.id,
+        choice: clears(asset.id) ? "clear" : "preserve",
+      })),
+    });
 
   return (
-    <Dialog open onOpenChange={(open) => !open && syncReport.set(null)}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{report.title}</DialogTitle>
-          <DialogDescription>{summary.headline}</DialogDescription>
-        </DialogHeader>
-        {rows.length ? (
-          <ul className="max-h-80 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs">
-            {rows.map((row, index) => (
-              <li key={index} className="break-words">
-                {row}
+    <>
+      <DialogHeader>
+        <DialogTitle>Keep your earlier choices?</DialogTitle>
+        <DialogDescription>
+          This change would bring back assets you removed or disabled on this
+          machine. Keep each choice, or clear it so the asset comes back.
+        </DialogDescription>
+      </DialogHeader>
+      <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
+        {conflicts.map(({ asset, excluded }) => {
+          const what = excluded ? "Removed" : "Disabled";
+
+          return (
+            <li
+              key={asset.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
+            >
+              <div className="min-w-32 flex-1">
+                <p className="truncate text-sm font-medium">{asset.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {what} by you · {kinds[asset.kind].one}
+                </p>
+              </div>
+              <RadioGroup
+                value={cleared.has(asset.id) ? "clear" : "preserve"}
+                onValueChange={(value) =>
+                  setCleared((current) => {
+                    const next = new Set(current);
+                    if (value === "clear") {
+                      next.add(asset.id);
+                    } else {
+                      next.delete(asset.id);
+                    }
+
+                    return next;
+                  })
+                }
+                className="flex w-auto gap-3"
+                aria-label={`What to do with ${asset.name}`}
+              >
+                <Label className="gap-1.5 font-normal">
+                  <RadioGroupItem value="preserve" />
+                  Keep {what.toLowerCase()}
+                </Label>
+                <Label className="gap-1.5 font-normal">
+                  <RadioGroupItem value="clear" />
+                  Bring back
+                </Label>
+              </RadioGroup>
+            </li>
+          );
+        })}
+      </ul>
+      <DialogFooter>
+        <Button
+          variant="ghost"
+          className="sm:mr-auto"
+          onClick={() => answer(null)}
+        >
+          Cancel
+        </Button>
+        <Button variant="outline" onClick={() => resolve(() => true)}>
+          Bring all back
+        </Button>
+        <Button onClick={() => resolve((id) => cleared.has(id))}>
+          Continue
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/* ---------- Report ---------- */
+
+/** Everything a change did or left to do, opened from its message. */
+function ReportDialog() {
+  const home = useAppState().data?.home ?? "";
+  // A row may hold several lines, such as the files a value was written to.
+  const short = (row: string) =>
+    row
+      .split("\n")
+      .map((line) => tildePath(line, home))
+      .join("\n");
+
+  return (
+    <RequestDialog
+      request={reportRequest.use()}
+      onClose={() => reportRequest.set(null)}
+      className="sm:max-w-xl"
+    >
+      {(report) => (
+        <>
+          <DialogHeader>
+            <DialogTitle>{report.title}</DialogTitle>
+            <DialogDescription>{report.summary}</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-80 divide-y overflow-y-auto rounded-lg border">
+            {report.rows.map((row, index) => (
+              <li key={index} className="px-3 py-2 text-sm whitespace-pre-line">
+                <Message text={short(row)} />
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Nothing else to report.
-          </p>
-        )}
-      </DialogContent>
-    </Dialog>
+        </>
+      )}
+    </RequestDialog>
   );
 }
 
@@ -608,7 +538,7 @@ export function Dialogs() {
       <RenameDialog />
       <ClashDialog />
       <DecisionDialog />
-      <SyncReportDialog />
+      <ReportDialog />
     </>
   );
 }

@@ -3,9 +3,10 @@ import { RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText } from "@/lib/actions";
-import { CopyCommand } from "./copy-command";
+import { FixSteps } from "./fix-steps";
+import { Message } from "./message";
 
-/** What failed, the command that fixes it, and a retry. */
+/** What failed, how to fix it, and a retry. */
 export function ErrorState({
   error,
   retry,
@@ -13,20 +14,20 @@ export function ErrorState({
   error: unknown;
   retry?: () => void;
 }) {
-  const { title, fix } = errorText(error);
+  const { title, ...fix } = errorText(error);
 
   return (
     <div
       role="alert"
       className="flex flex-col items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-5"
     >
-      <div className="flex items-start gap-2.5">
+      <div className="flex max-w-full items-start gap-2.5">
         <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <p className="text-sm font-medium text-pretty">{title}</p>
+        <p className="min-w-0 text-sm font-medium text-pretty">
+          <Message text={title} />
+        </p>
       </div>
-      {fix ? (
-        <CopyCommand command={fix} className="max-w-md self-stretch" />
-      ) : null}
+      <FixSteps {...fix} linked className="self-stretch" />
       {retry ? (
         <Button variant="outline" size="sm" onClick={retry}>
           <RotateCwIcon data-icon="inline-start" />

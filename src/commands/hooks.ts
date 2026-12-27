@@ -70,7 +70,7 @@ export function registerHooks(program: Command, context: CommandContext) {
 
         const test = await context.testHook(located.name, located.origin, {
           harness: options.harness,
-          input: options.input,
+          input: { file: options.input },
           event: options.event,
           handler: options.handler,
           timeout: options.timeout,

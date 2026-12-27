@@ -12,6 +12,7 @@ import type { AssetKind } from "../../config/selection.js";
 import type { InventoryState } from "../../features/inventory/index.js";
 import type {
   Applied,
+  ListedSubscription,
   SelectionOutcome,
   SetPreview,
   SetsList,
@@ -24,7 +25,6 @@ import type { SyncEvent } from "../../features/environment/events.js";
 import type { DoctorReport } from "../../features/doctor/check.js";
 import type { PackageDetails } from "../../features/inventory/show.js";
 import type { ShownMcp } from "../../features/mcps/index.js";
-import type { HookCompatibilityRow } from "../../features/inventory/hook-matrix.js";
 import type { Adaptation } from "../../features/hooks/adapt.js";
 import type { HookTestResult } from "../../features/hooks/test.js";
 import type { NativeScan } from "../../features/adoption/scan.js";
@@ -32,15 +32,17 @@ import type { AdoptionResult } from "../../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../../features/adoption/record.js";
 import type { UndoResult } from "../../features/adoption/undo.js";
 import type {
+  CheckedMcpServer,
   KeptValueChange,
   KeptVariable,
 } from "../../features/mcps/values.js";
-import type { McpServerRecord } from "../../config/state.js";
-import type { ImportUpdate } from "../../features/imports/local.js";
+import type { ImportCheck } from "../../features/imports/local.js";
+import type { Added } from "../add-asset.js";
 import type {
   KnowledgeDocument,
   KnowledgeListing,
 } from "../../features/knowledge/index.js";
+import type { InvalidKnowledge } from "../../features/workspace/format.js";
 
 /** Where assets come from, as the header names it. */
 export type WorkspaceMode = "local" | "git" | "cloud";
@@ -55,12 +57,26 @@ export type WebAsset = {
   origin: string;
   /** The sets and choices that select it. */
   via: string[];
-  state: InventoryState | "available";
+  /**
+   * `available`: the workspace has it, this machine doesn't. `unavailable`: the
+   * other way round, though it's still chosen, so every sync refuses until it's
+   * removed. `invalid`: no sync installs it, or its new version, for `invalid`.
+   */
+  state: InventoryState | "available" | "unavailable" | "invalid";
   harnesses: Harness[];
   paths: string[];
   description: string;
   unsetVariables?: string[];
   variables?: string[];
+  /** Why the workspace's files for it are invalid. */
+  invalid?: string;
+};
+
+/** What failed, and the command or step that fixes it when one is known. */
+type Problem = {
+  message: string;
+  fix?: string;
+  command?: string;
 };
 
 /** Everything the app shows on first paint, loaded in one request. */
@@ -77,10 +93,33 @@ export type AppState = {
   knowledge: boolean;
   /** Why the workspace couldn't be read; the list then shows local state only. */
   offline: string | null;
-  /** Why the catalog of assets to install couldn't be loaded. */
-  catalogProblem: string | null;
+  /** Why the catalog of assets to install couldn't be loaded, and the fix. */
+  catalogProblem: Problem | null;
   assets: WebAsset[];
   moving: { kind: string; name: string; to: string }[];
+};
+
+/**
+ * `sets list` with each set's `origin`: the selector the other set routes take,
+ * such as `org`, `team/web` or `local`. The page never builds one itself, as a
+ * local folder beside a shared workspace is also a scope of type `org`.
+ */
+export type WebSets = {
+  available: (SetsList["available"][number] & { origin: string })[];
+  subscriptions: (ListedSubscription & { origin: string })[];
+  diagnostics: SetsList["diagnostics"];
+};
+
+/** What a set holds, and which of it the selection already installs. */
+export type WebSetPreview = {
+  assets: { id: string; kind: AssetKind; name: string }[];
+  selectedAssetIds: SetPreview["selectedAssetIds"];
+};
+
+/** The documents agents can read, and the files left out of them, each with why. */
+export type WebKnowledge = {
+  documents: KnowledgeListing[];
+  problems: InvalidKnowledge[];
 };
 
 /** What a source offers, and whether it's a plain folder (copied or moved) or a repo (followed). */
@@ -89,9 +128,6 @@ export type AddPreview = {
   skipped: string[];
   folder: boolean;
 };
-
-/** Lines an add command printed, without terminal styling. */
-export type AddReport = { lines: string[] };
 
 /** One asset a source offers before anything is added. */
 type AddCandidate = {
@@ -180,7 +216,6 @@ export const inputs = {
   undoAdoption: z.object({
     id: z.string().optional(),
     only: z.array(z.string()).optional(),
-    force: z.boolean().optional(),
   }),
   mcpValues: z.object({}),
   keepMcpValue: serverVariable.extend({
@@ -192,20 +227,19 @@ export const inputs = {
   forgetMcpValue: serverVariable,
   assignKeptValue: serverVariable,
   forgetUnassignedValue: z.object({ variable: z.string().min(1) }),
-  hookMatrix: z.object({}),
   adaptHook: named.extend({ targets: z.array(hookHarness).optional() }),
   testHook: named.extend({
     harness: hookHarness,
+    /** The JSON event itself; the command line takes a file of it. */
     input: z.string(),
-    event: z.string().optional(),
-    handler: z.number().int().nonnegative().optional(),
-    timeout: z.number().int().positive().optional(),
+    event: z.string(),
+    /** Counts from 1, among the event's commands. */
+    handler: z.number().int().positive(),
   }),
+  checkImports: z.object({ kind: packageKind }),
   updateImported: z.object({
     kind: packageKind,
-    name: z.string().optional(),
-    force: z.boolean().optional(),
-    dryRun: z.boolean().optional(),
+    names: z.array(z.string().min(1)).min(1),
   }),
   knowledgeList: z.object({}),
   knowledgeGet: z.object({ name: z.string().min(1) }),
@@ -220,7 +254,8 @@ export const inputs = {
   }),
   addMcp: z.object({
     json: z.string().min(1),
-    as: z.string().min(1).optional(),
+    /** What to call the server, when the JSON holds one. */
+    name: z.string().min(1).optional(),
     /** The server signs in through a browser in each coding tool. */
     oauth: z.boolean().optional(),
     /** Replace entries the coding tools already have under the same name. */
@@ -238,8 +273,8 @@ type Outputs = {
   renameAsset: Applied;
   showPackage: PackageDetails;
   showMcp: ShownMcp;
-  listSets: SetsList;
-  previewSet: SetPreview;
+  listSets: WebSets;
+  previewSet: WebSetPreview;
   installSet: SelectionOutcome;
   installSetAssets: Applied;
   changeSet: SelectionOutcome;
@@ -250,20 +285,20 @@ type Outputs = {
   adoptNative: AdoptionResult;
   listAdoptions: AdoptionSummary[];
   undoAdoption: UndoResult;
-  mcpValues: { servers: McpServerRecord[]; kept: KeptVariable[] };
+  mcpValues: { servers: CheckedMcpServer[]; kept: KeptVariable[] };
   keepMcpValue: KeptValueChange;
   forgetMcpValue: KeptValueChange;
   assignKeptValue: KeptValueChange;
   forgetUnassignedValue: KeptValueChange;
-  hookMatrix: HookCompatibilityRow[];
   adaptHook: Adaptation;
   testHook: HookTestResult;
-  updateImported: ImportUpdate[];
-  knowledgeList: KnowledgeListing[];
+  checkImports: ImportCheck[];
+  updateImported: { updated: string[]; events: SyncEvent[] };
+  knowledgeList: WebKnowledge;
   knowledgeGet: KnowledgeDocument;
   previewAdd: AddPreview;
-  addPackages: AddReport;
-  addMcp: AddReport;
+  addPackages: Added;
+  addMcp: Added;
 };
 
 export type RouteName = keyof typeof inputs & keyof Outputs;
@@ -273,14 +308,5 @@ export type Api = {
   [K in RouteName]: { input: Input<K>; output: Outputs[K] };
 };
 
-/**
- * The body of a failed request, shaped like `--json` errors: what happened,
- * and the command or step that fixes it when one is known.
- */
-export type ApiFailure = {
-  error: {
-    message: string;
-    fix?: string;
-    command?: string;
-  };
-};
+/** The body of a failed request, shaped like `--json` errors. */
+export type ApiFailure = { error: Problem };

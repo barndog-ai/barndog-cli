@@ -73,6 +73,7 @@ import type {
 import type { PackageDetails } from "../features/inventory/show.js";
 import type { HookCompatibilityRow } from "../features/inventory/hook-matrix.js";
 import type {
+  CheckedMcpServer,
   KeptValueChange,
   KeptVariable,
   ServerVariable,
@@ -85,7 +86,11 @@ import type {
   MoveOptions,
   MoveResult,
 } from "../features/migration/move.js";
-import type { ImportUpdate } from "../features/imports/local.js";
+import type {
+  ImportCheck,
+  ImportUpdate,
+  ImportUpdateOptions,
+} from "../features/imports/local.js";
 import type { AdoptionResult } from "../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../features/adoption/record.js";
 import type { UndoResult, UndoTarget } from "../features/adoption/undo.js";
@@ -234,8 +239,9 @@ type FeatureFunctions = {
   updateImported: (
     kind: "skill" | "hook",
     name: string | undefined,
-    options: { force?: boolean; dryRun?: boolean },
+    options: ImportUpdateOptions,
   ) => Promise<ImportUpdate[]>;
+  checkImports: (kind: PackageKind) => Promise<ImportCheck[]>;
 
   keepMcpValue: (
     target: ServerVariable,
@@ -246,6 +252,7 @@ type FeatureFunctions = {
   forgetUnassignedValue: (variable: string) => Promise<KeptValueChange>;
   listKeptValues: () => Promise<KeptVariable[]>;
   recordedMcpServers: () => Promise<McpServerRecord[]>;
+  checkedMcpServers: () => Promise<CheckedMcpServer[]>;
   showPackage: (
     kind: PackageKind,
     name: string,

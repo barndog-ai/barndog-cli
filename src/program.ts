@@ -64,7 +64,7 @@ import { adoptNative } from "./features/adoption/adopt.js";
 import { undoAdoption } from "./features/adoption/undo.js";
 import { listAdoptions } from "./features/adoption/record.js";
 import { scanNative } from "./features/adoption/scan.js";
-import { updateImported } from "./features/imports/local.js";
+import { checkImports, updateImported } from "./features/imports/local.js";
 import {
   authenticateMcp,
   createMcp,
@@ -142,6 +142,7 @@ import { barndogPaths } from "./config/paths.js";
 import { showPackage } from "./features/inventory/show.js";
 import {
   assignKeptValue,
+  checkedMcpServers,
   forgetMcpValue,
   forgetUnassignedValue,
   keepMcpValue,
@@ -546,6 +547,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     updateImported:
       options.updateImported ??
       ((kind, name, options) => updateImported(kind, name, options, runtime)),
+    checkImports:
+      options.checkImports ?? ((kind) => checkImports(kind, runtime)),
     keepMcpValue:
       options.keepMcpValue ??
       ((target, kept) => keepMcpValue(target, kept, runtime)),
@@ -559,6 +562,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     listKeptValues: options.listKeptValues ?? (() => listKeptValues(runtime)),
     recordedMcpServers:
       options.recordedMcpServers ?? (() => recordedMcpServers(runtime)),
+    checkedMcpServers:
+      options.checkedMcpServers ?? (() => checkedMcpServers(runtime)),
     showPackage:
       options.showPackage ??
       ((kind, name, origin) => showPackage(kind, name, origin, runtime)),

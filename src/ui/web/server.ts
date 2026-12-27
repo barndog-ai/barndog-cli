@@ -22,11 +22,14 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { CliError } from "../../errors.js";
+import { SetupRequiredError } from "../../config/settings.js";
+import { LoginRequiredError } from "../../features/auth/transport.js";
 import { HTTP_STATUS } from "../../shared/constants.js";
 import { ifExists, isInside } from "../../shared/files.js";
 import { describeError } from "../output.js";
 import type { ApiFailure } from "./api.js";
 import { handlers, isRouteName, type WebOperations } from "./routes.js";
+import { takeTurns } from "./turns.js";
 
 /** The loopback address; never a public interface. */
 const LOOPBACK = "127.0.0.1";
@@ -121,6 +124,12 @@ function sendJson(response: ServerResponse, status: number, value: unknown) {
   );
 }
 
+/** A failure the person can fix, as opposed to one inside BarnDog or its server. */
+const fixable = (error: unknown) =>
+  error instanceof CliError ||
+  error instanceof LoginRequiredError ||
+  error instanceof SetupRequiredError;
+
 function failure(error: unknown): { status: number; body: ApiFailure } {
   if (error instanceof RefusedRequest) {
     return {
@@ -143,10 +152,9 @@ function failure(error: unknown): { status: number; body: ApiFailure } {
   }
 
   return {
-    status:
-      error instanceof CliError
-        ? HTTP_STATUS.unprocessableContent
-        : HTTP_STATUS.internalServerError,
+    status: fixable(error)
+      ? HTTP_STATUS.unprocessableContent
+      : HTTP_STATUS.internalServerError,
     body,
   };
 }
@@ -168,14 +176,18 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) {
-      throw new RefusedRequest(
-        HTTP_STATUS.payloadTooLarge,
-        "The request is too large.",
-      );
+    // One that's too large is still read to its end: stopping halfway closes
+    // the connection, and the page would never get the answer.
+    if (size <= MAX_BODY_BYTES) {
+      chunks.push(buffer);
     }
+  }
 
-    chunks.push(buffer);
+  if (size > MAX_BODY_BYTES) {
+    throw new RefusedRequest(
+      HTTP_STATUS.payloadTooLarge,
+      "That's over 1 MiB, more than this page can send. Paste only the part you need.",
+    );
   }
 
   const text = Buffer.concat(chunks).toString("utf8");
@@ -229,9 +241,22 @@ function assertTrusted(
   }
 }
 
-/** A built file, or the app's page for any client-side route. */
+/** The path a request names, without its query. `new URL()` would take the `x` of `//x` for a host. */
+const requestPath = ({ url = "/" }: IncomingMessage) =>
+  url.split("?")[0] ?? "/";
+
+/** The path a URL names, or null when its percent-encoding is broken, as in `/%`. */
+function decodedPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+}
+
+/** A built file, or the app's page for any client-side route, known to the app or not. */
 async function staticFile(root: string, pathname: string) {
-  const relative = normalize(decodeURIComponent(pathname)).replace(
+  const relative = normalize(decodedPath(pathname) ?? "").replace(
     /^[/\\]+/,
     "",
   );
@@ -239,21 +264,25 @@ async function staticFile(root: string, pathname: string) {
   const path = join(root, relative);
   if (relative && isInside(root, path) && extname(path)) {
     const data = await ifExists(readFile(path)).catch(() => null);
-    if (data) {
-      return {
-        data,
-        type: contentTypes[extname(path)] ?? "application/octet-stream",
-      };
+    if (!data) {
+      throw new RefusedRequest(HTTP_STATUS.notFound, `No file ${pathname}.`);
     }
 
-    return null;
+    return {
+      data,
+      type: contentTypes[extname(path)] ?? "application/octet-stream",
+    };
   }
 
   const page = await ifExists(readFile(join(root, "index.html")));
+  if (!page) {
+    throw new RefusedRequest(
+      HTTP_STATUS.notFound,
+      "The BarnDog UI isn't built. Run pnpm build.",
+    );
+  }
 
-  return page
-    ? { data: page, type: contentTypes[".html"] ?? "text/html" }
-    : null;
+  return { data: page, type: contentTypes[".html"] ?? "text/html" };
 }
 
 /** Starts the server; resolves once it listens. */
@@ -263,11 +292,12 @@ export async function startWebServer(
   const token = options.token ?? randomBytes(TOKEN_BYTES).toString("base64url");
   const root = options.clientRoot ?? builtClient();
   const expected = { hosts: [] as string[], origins: [] as string[], token };
+  const inTurn = takeTurns();
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
+    const pathname = requestPath(request);
 
-    if (url.pathname.startsWith("/api/")) {
+    if (pathname.startsWith("/api/")) {
       if (request.method !== "POST") {
         throw new RefusedRequest(
           HTTP_STATUS.methodNotAllowed,
@@ -276,13 +306,15 @@ export async function startWebServer(
       }
 
       assertTrusted(request, expected);
-      const name = url.pathname.slice("/api/".length);
+      const name = pathname.slice("/api/".length);
       if (!isRouteName(name)) {
         throw new RefusedRequest(HTTP_STATUS.notFound, `No route ${name}.`);
       }
 
       const body = await readBody(request);
-      const result = await handlers[name](body, options.operations);
+      const result = await inTurn<unknown>(name, () =>
+        handlers[name](body, options.operations),
+      );
 
       return sendJson(response, HTTP_STATUS.ok, result);
     }
@@ -301,14 +333,7 @@ export async function startWebServer(
       );
     }
 
-    const file = await staticFile(root, url.pathname);
-    if (!file) {
-      throw new RefusedRequest(
-        HTTP_STATUS.notFound,
-        "The BarnDog UI isn't built. Run pnpm build.",
-      );
-    }
-
+    const file = await staticFile(root, pathname);
     send(response, HTTP_STATUS.ok, file.data, file.type);
   };
 

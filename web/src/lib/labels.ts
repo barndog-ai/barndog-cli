@@ -57,6 +57,11 @@ export const states: Record<
     tone: "muted",
     help: "Published in your workspace. Install it to use it.",
   },
+  unavailable: {
+    label: "Unavailable",
+    tone: "warning",
+    help: "Your workspace no longer has it, and every sync stops until you remove it.",
+  },
   disabled: {
     label: "Disabled",
     tone: "neutral",
@@ -82,6 +87,11 @@ export const states: Record<
     tone: "muted",
     help: "It has no implementation for any coding tool you use.",
   },
+  invalid: {
+    label: "Invalid files",
+    tone: "warning",
+    help: "Every sync skips it until its files are fixed.",
+  },
   clash: {
     label: "Name clash",
     tone: "warning",
@@ -90,7 +100,7 @@ export const states: Record<
   modified: {
     label: "Edited by hand",
     tone: "danger",
-    help: "The installed files were changed outside BarnDog, so sync leaves them alone.",
+    help: "The installed files were changed outside BarnDog, and every sync stops until that's undone. Doctor says how.",
   },
   removing: {
     label: "Pending removal",
@@ -99,21 +109,34 @@ export const states: Record<
   },
 };
 
-/** Which filter tab a state belongs to. */
-export type StateGroup = "installed" | "disabled" | "available" | "attention";
+/** The filter tabs of a list: what is on this machine, what isn't, and what's wrong. */
+export type AssetGroup =
+  "installed" | "pending" | "disabled" | "available" | "attention";
 
-export function stateGroup(
-  state: AssetState,
-): Exclude<StateGroup, "attention"> {
-  if (state === "available" || state === "disabled") {
+/**
+ * Which tab an asset is in besides Needs attention. None, when no coding tool
+ * has it and a sync won't change that, as for a Hook that can't run.
+ */
+export function assetGroup({
+  state,
+  harnesses,
+}: WebAsset): Exclude<AssetGroup, "attention"> | null {
+  if (state === "pending" || state === "disabled" || state === "available") {
     return state;
   }
 
-  return "installed";
+  return harnesses.length ? "installed" : null;
 }
 
-export const needsAttention = (state: AssetState) =>
-  state === "clash" || state === "modified" || state === "cant-run";
+const troubled: ReadonlySet<AssetState> = new Set([
+  "clash",
+  "modified",
+  "cant-run",
+  "invalid",
+  "unavailable",
+]);
+
+export const needsAttention = (state: AssetState) => troubled.has(state);
 
 export const harnessShort: Record<Harness, string> = {
   claude: "Claude Code",
@@ -122,27 +145,38 @@ export const harnessShort: Record<Harness, string> = {
   opencode: "OpenCode",
 };
 
+const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** "Claude Code, Codex, and Cursor", each named once. */
+export const toolNames = (harnesses: readonly Harness[]) =>
+  conjunction.format([...new Set(harnesses)].map((id) => harnessShort[id]));
+
+/** Natural order, so `helper-9` comes before `helper-10`. */
+export const byName = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+}).compare;
+
 export const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** A home-relative path, as the CLI prints them. */
+/** What a message calls some assets: one by its name, several by their number. */
+export const countOrName = (
+  names: readonly string[],
+  words: { one: string; many: string },
+) =>
+  names.length === 1 && names[0]
+    ? names[0]
+    : plural(names.length, words.one, words.many);
+
+/** A path inside the home folder, as the CLI prints it; any other stays as it is. */
 export function tildePath(path: string, home: string) {
-  return path.startsWith(home) ? `~${path.slice(home.length)}` : path;
-}
+  const rest = path.slice(home.length);
+  // Nothing, "/" or "\" follows it, so /home/ann doesn't match /home/anna.
+  const inside =
+    path.startsWith(home) && ["", "/", "\\"].includes(rest.charAt(0));
 
-/** A scope's origin selector, as `barndog sets` names it: `org`, `team/web`, `local`. */
-export function originLabel(scope: {
-  type: string;
-  slug?: string | null;
-  id: string;
-}) {
-  if (scope.type === "local") {
-    return "local";
-  }
-
-  return scope.type === "org"
-    ? "org"
-    : `${scope.type}/${scope.slug ?? scope.id}`;
+  return inside ? `~${rest}` : path;
 }
 
 export const scopeTypes: Record<string, string> = {

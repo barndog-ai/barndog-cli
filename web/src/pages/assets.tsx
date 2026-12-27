@@ -29,31 +29,37 @@ import {
 import { FilterMenu, type FilterOption } from "@/components/filter-menu";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { PageHeader } from "@/components/page-header";
-import { Paginator, pageSizes } from "@/components/paginator";
+import { Paginator } from "@/components/paginator";
 import { SearchInput } from "@/components/search-input";
+import { SelectionBar } from "@/components/selection-bar";
 import { StateBadge } from "@/components/state-badge";
 import { AssetSheet } from "@/components/asset-sheet";
 import { addRequest } from "@/components/add-dialog";
 import { UpdateImportedButton } from "@/components/update-imported";
-import { Notice } from "@/components/notice";
+import { NoToolsNotice } from "@/components/no-tools-notice";
+import { WorkspaceNotice } from "@/components/workspace-notice";
 import {
+  canRename,
   changeLabels,
   changesFor,
   useAssetActions,
   type AssetChange,
 } from "@/lib/asset-actions";
 import {
+  assetGroup,
+  byName,
   harnessShort,
   kinds,
   needsAttention,
-  stateGroup,
   states,
+  type AssetGroup,
   type AssetKind,
-  type StateGroup,
+  type AssetState,
   type WebAsset,
 } from "@/lib/labels";
 import { useAppState } from "@/lib/queries";
 import { useQueryParam } from "@/lib/router";
+import { pageSizes, usePaging } from "@/lib/use-paging";
 import { cn } from "@/lib/utils";
 
 type SortKey = "name" | "state" | "origin";
@@ -62,6 +68,7 @@ type SortKey = "name" | "state" | "origin";
 function summaryLine(counts: Partial<Record<string, number>>) {
   const parts = [
     counts.installed ? `${counts.installed} installed` : null,
+    counts.pending ? `${counts.pending} pending` : null,
     counts.disabled ? `${counts.disabled} disabled` : null,
     counts.available ? `${counts.available} available to install` : null,
   ].filter((part) => part !== null);
@@ -77,12 +84,6 @@ function summaryLine(counts: Partial<Record<string, number>>) {
 
 const stateOrder = Object.keys(states);
 
-/** Natural order, so `helper-9` comes before `helper-10`. */
-const byName = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: "base",
-}).compare;
-
 const sorters: Record<SortKey, (a: WebAsset, b: WebAsset) => number> = {
   name: (a, b) => byName(a.installedName, b.installedName),
   state: (a, b) =>
@@ -92,22 +93,33 @@ const sorters: Record<SortKey, (a: WebAsset, b: WebAsset) => number> = {
     byName(a.origin, b.origin) || byName(a.installedName, b.installedName),
 };
 
-const tabs: { value: StateGroup | "all"; label: string }[] = [
+const tabs: { value: AssetGroup | "all"; label: string }[] = [
   { value: "all", label: "All" },
   { value: "installed", label: "Installed" },
+  { value: "pending", label: "Pending" },
   { value: "disabled", label: "Disabled" },
   { value: "available", label: "Available" },
   { value: "attention", label: "Needs attention" },
 ];
 
-function inGroup(asset: WebAsset, group: StateGroup | "all") {
+function inGroup(asset: WebAsset, group: AssetGroup | "all") {
   if (group === "all") {
     return true;
   }
 
   return group === "attention"
     ? needsAttention(asset.state)
-    : stateGroup(asset.state) === group;
+    : assetGroup(asset) === group;
+}
+
+/** How many of these each tab holds. */
+function countByTab(assets: WebAsset[]) {
+  return Object.fromEntries(
+    tabs.map((tab) => [
+      tab.value,
+      assets.filter((asset) => inGroup(asset, tab.value)).length,
+    ]),
+  );
 }
 
 function matches(asset: WebAsset, query: string) {
@@ -151,8 +163,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
   const [tools, setTools] = useQueryParam("tool");
   const [sort, setSort] = useQueryParam("sort", "name");
   const [direction, setDirection] = useQueryParam("dir", "asc");
-  const [pageParam, setPage] = useQueryParam("page", "1");
-  const [sizeParam, setSize] = useQueryParam("rows", String(pageSizes[0]));
+  const { toFirstPage, pageOf } = usePaging();
   const [openId, setOpenId] = useQueryParam("asset");
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -187,17 +198,13 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
   }, [all, query, origins, tools, sortKey, direction]);
 
   const shown = filtered.filter((asset) => inGroup(asset, activeGroup));
-  const counts = Object.fromEntries(
-    tabs.map((tab) => [
-      tab.value,
-      filtered.filter((asset) => inGroup(asset, tab.value)).length,
-    ]),
-  );
+  const totals = countByTab(all);
+  const counts = countByTab(filtered);
 
   // A tab that is empty, or holds everything All does, narrows nothing; keep
   // it only while it's the one shown. Searching doesn't change which tabs show.
   const shownTabs = tabs.filter((tab) => {
-    const total = all.filter((asset) => inGroup(asset, tab.value)).length;
+    const total = totals[tab.value] ?? 0;
 
     return (
       tab.value === "all" ||
@@ -206,15 +213,12 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
     );
   });
 
-  const pageSize =
-    pageSizes.find((s) => String(s) === sizeParam) ?? pageSizes[0];
+  const { rows, paging } = pageOf(shown);
+  const chosen = all.filter(
+    (asset) => selected.has(asset.id) && changesFor(asset).length,
+  );
 
-  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
-  const page = Math.min(Math.max(1, Number(pageParam) || 1), pageCount);
-  const rows = shown.slice((page - 1) * pageSize, page * pageSize);
-
-  const chosen = all.filter((asset) => selected.has(asset.id));
-  const pageIds = rows.map((r) => r.id);
+  const pageIds = rows.filter((r) => changesFor(r).length).map((r) => r.id);
   const pageChecked =
     pageIds.length > 0 && pageIds.every((id) => selected.has(id));
 
@@ -232,7 +236,6 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
 
   const filtering = Boolean(query || originFilter.length || toolFilter.length);
 
-  const resetPage = () => setPage("1");
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
       setDirection(direction === "asc" ? "desc" : "asc");
@@ -269,13 +272,13 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
     setQuery("");
     setOrigins("");
     setTools("");
-    resetPage();
+    toFirstPage();
   };
 
   const header = (
     <PageHeader
       title={words.many}
-      description={state.data ? summaryLine(counts) : undefined}
+      description={state.data ? summaryLine(totals) : undefined}
       actions={
         <>
           {kind !== "mcp" ? <UpdateImportedButton kind={kind} /> : null}
@@ -306,21 +309,13 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
     );
   }
 
-  const { offline, catalogProblem, home } = state.data;
+  const { offline, home } = state.data;
 
   return (
     <>
       {header}
-      {offline ? (
-        <Notice tone="warning" title="Showing what's on this machine only">
-          {offline}
-        </Notice>
-      ) : null}
-      {!offline && catalogProblem ? (
-        <Notice tone="warning" title={`Couldn't load ${words.many} to install`}>
-          {catalogProblem}
-        </Notice>
-      ) : null}
+      <WorkspaceNotice state={state.data} />
+      <NoToolsNotice state={state.data} />
 
       {all.length === 0 ? (
         <EmptyState
@@ -340,9 +335,9 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
         <div className="space-y-3">
           {shownTabs.length > 1 ? (
             <div
-              role="tablist"
+              role="group"
               aria-label={`Filter ${words.many} by state`}
-              className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5"
+              className="flex flex-wrap gap-1"
             >
               {shownTabs.map((tab) => {
                 const count = counts[tab.value] ?? 0;
@@ -351,17 +346,17 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                 return (
                   <button
                     key={tab.value}
-                    role="tab"
                     type="button"
-                    aria-selected={active}
+                    aria-pressed={active}
                     onClick={() => {
                       setGroup(tab.value);
-                      resetPage();
+                      toFirstPage();
                     }}
                     className={cn(
                       "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                       active && "bg-muted text-foreground",
                       tab.value === "attention" &&
+                        count > 0 &&
                         "text-warning hover:text-warning",
                     )}
                   >
@@ -386,7 +381,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
               value={query}
               onChange={(value) => {
                 setQuery(value);
-                resetPage();
+                toFirstPage();
               }}
               placeholder={`Search ${words.many}…`}
               className="w-full sm:w-72"
@@ -398,7 +393,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                 selected={originFilter}
                 onChange={(next) => {
                   setOrigins(next.join(","));
-                  resetPage();
+                  toFirstPage();
                 }}
               />
             ) : null}
@@ -409,7 +404,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                 selected={toolFilter}
                 onChange={(next) => {
                   setTools(next.join(","));
-                  resetPage();
+                  toFirstPage();
                 }}
               />
             ) : null}
@@ -429,7 +424,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                     <Checkbox
                       aria-label="Select this page"
                       checked={pageMixed ? "indeterminate" : pageChecked}
-                      disabled={!rows.length}
+                      disabled={!pageIds.length}
                       onCheckedChange={(on) =>
                         setSelected((current) => {
                           const next = new Set(current);
@@ -514,30 +509,22 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
           </div>
 
           {shown.length > pageSizes[0] ? (
-            <Paginator
-              page={page}
-              pageSize={pageSize}
-              total={shown.length}
-              noun={words.many}
-              onPage={(next) => setPage(String(next))}
-              onPageSize={(size) => {
-                setSize(String(size));
-                resetPage();
-              }}
-            />
+            <Paginator {...paging} noun={words.many} />
           ) : null}
         </div>
       )}
 
-      <BulkBar
-        selected={chosen}
-        onChange={bulk}
-        onClear={() => setSelected(new Set())}
-        noun={words}
-      />
+      {chosen.length ? (
+        <BulkBar
+          selected={chosen}
+          onChange={(change) => void bulk(change)}
+          onClear={() => setSelected(new Set())}
+        />
+      ) : null}
       <AssetSheet
         asset={all.find((asset) => asset.id === openId) ?? null}
         home={home}
+        offline={offline !== null}
         onClose={() => setOpenId("")}
       />
     </>
@@ -602,19 +589,18 @@ function AssetRow({
   const { change, rename } = useAssetActions();
   const changes = changesFor(asset);
   const renamed = asset.installedName !== asset.name;
-  const canRename = asset.state !== "available" && asset.origin !== "—";
 
   return (
     <TableRow
       data-state={selected ? "selected" : undefined}
       className="group cursor-pointer"
       onClick={(event) => {
-        // React bubbles clicks from portals (the row's menu) through the row too.
+        // The row's own controls, and its menu, act on their own.
         const target = event.target;
         if (
           target instanceof Element &&
           event.currentTarget.contains(target) &&
-          !target.closest("button, [role=checkbox], a")
+          !target.closest("button, [role=checkbox], [role=menu]")
         ) {
           onOpen();
         }
@@ -623,7 +609,8 @@ function AssetRow({
       <TableCell className="pl-3">
         <Checkbox
           aria-label={`Select ${asset.installedName}`}
-          checked={selected}
+          checked={selected && changes.length > 0}
+          disabled={!changes.length}
           onCheckedChange={(on) => onSelect(on === true)}
         />
       </TableCell>
@@ -641,8 +628,7 @@ function AssetRow({
               Published as {asset.name}.{" "}
             </span>
           ) : null}
-          {asset.description ||
-            (asset.state === "removing" ? "No longer selected." : "")}
+          {asset.description || asset.invalid || goneText[asset.state]}
         </p>
       </TableCell>
       <TableCell>
@@ -683,7 +669,7 @@ function AssetRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem onClick={onOpen}>View details</DropdownMenuItem>
-            {canRename ? (
+            {canRename(asset) ? (
               <DropdownMenuItem onClick={() => rename(asset)}>
                 Rename…
               </DropdownMenuItem>
@@ -705,21 +691,24 @@ function AssetRow({
   );
 }
 
+/** What a row says of an asset the workspace doesn't describe. */
+const goneText: Partial<Record<AssetState, string>> = {
+  removing: "No longer selected.",
+  unavailable: "No longer in your workspace.",
+};
+
 const bulkOrder: AssetChange[] = ["install", "enable", "disable", "remove"];
 
-/** Appears while rows are selected; each action says how many it applies to. */
+/** What can be done with the selected rows; each action says how many it applies to. */
 function BulkBar({
   selected,
   onChange,
   onClear,
-  noun,
 }: {
   selected: WebAsset[];
   onChange: (change: AssetChange) => void;
   onClear: () => void;
-  noun: { one: string; many: string };
 }) {
-  const open = selected.length > 0;
   const applicable = bulkOrder.flatMap((change) => {
     const count = selected.filter((a) => changesFor(a).includes(change)).length;
 
@@ -727,50 +716,22 @@ function BulkBar({
   });
 
   return (
-    <div
-      aria-hidden={!open}
-      className={cn(
-        "pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 transition-[opacity,transform] duration-200 ease-(--ease-out)",
-        open ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
-      )}
-    >
-      <div
-        role="toolbar"
-        aria-label="Selected rows"
-        className={cn(
-          "flex items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-sm shadow-lg ring-1 ring-foreground/5",
-          open && "pointer-events-auto",
-        )}
-      >
-        <span data-numeric className="pr-2 font-medium whitespace-nowrap">
-          {selected.length} selected
-        </span>
-        {applicable.map(({ change, count }) => (
-          <Button
-            key={change}
-            size="sm"
-            variant={change === "remove" ? "destructive" : "secondary"}
-            tabIndex={open ? 0 : -1}
-            onClick={() => onChange(change)}
-          >
-            {changeLabels[change]}
-            {count !== selected.length ? (
-              <span data-numeric className="opacity-70">
-                {count}
-              </span>
-            ) : null}
-          </Button>
-        ))}
+    <SelectionBar label={`${selected.length} selected`} onClear={onClear}>
+      {applicable.map(({ change, count }) => (
         <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={`Clear selection of ${noun.many}`}
-          tabIndex={open ? 0 : -1}
-          onClick={onClear}
+          key={change}
+          size="sm"
+          variant={change === "remove" ? "destructive" : "secondary"}
+          onClick={() => onChange(change)}
         >
-          <XIcon />
+          {changeLabels[change]}
+          {count !== selected.length ? (
+            <span data-numeric className="opacity-70">
+              {count}
+            </span>
+          ) : null}
         </Button>
-      </div>
-    </div>
+      ))}
+    </SelectionBar>
   );
 }

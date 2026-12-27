@@ -18,6 +18,7 @@ import { CliError } from "../errors.js";
 import { synchronize } from "../features/environment/sync.js";
 import {
   assignKeptValue,
+  checkedMcpServers,
   forgetMcpValue,
   forgetUnassignedValue,
   keepMcpValue,
@@ -361,6 +362,41 @@ test("each server keeps its own value for a variable, or reads another variable"
       m.runtime,
     ),
   ).rejects.toThrow(/already reads REGION/);
+});
+
+test("each server's variables are checked against its kept values and the environment", async (t) => {
+  const m = await machine(t, ["API_KEY"]);
+  const unset = async (env: Record<string, string>) =>
+    Object.fromEntries(
+      (
+        await checkedMcpServers({
+          ...m.runtime,
+          env: { ...m.runtime.env, HOME: m.home, ...env },
+        })
+      ).map((server) => [server.installedName, server.unset]),
+    );
+
+  expect(await unset({})).toStrictEqual({
+    tickets: ["REGION"],
+    web: ["WEB_X_KEY"],
+  });
+
+  // One pointed at another variable needs that one instead of its own.
+  await keepMcpValue(
+    { server: "web", variable: "WEB_X_KEY" },
+    { from: "SHARED_KEY" },
+    m.runtime,
+  );
+
+  expect(await unset({ REGION: "eu", WEB_X_KEY: "own" })).toStrictEqual({
+    tickets: [],
+    web: ["WEB_X_KEY"],
+  });
+
+  expect(await unset({ REGION: "eu", SHARED_KEY: "shared" })).toStrictEqual({
+    tickets: [],
+    web: [],
+  });
 });
 
 test("a version 1 file gives each value to the servers it was written for", async (t) => {

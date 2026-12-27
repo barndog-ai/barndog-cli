@@ -5,6 +5,9 @@ import { dirname, join } from "node:path";
 import * as contract from "@barndog-ai/api-contract";
 import { cloud, COMMIT, ID, packageReply, packages } from "./cloud.js";
 import { sample } from "./sample.js";
+import { testRuntime } from "./runtime.js";
+import { eventCommands } from "../features/hooks/commands.js";
+import { testHook } from "../features/hooks/test.js";
 import { HTTP_STATUS } from "../shared/constants.js";
 import type { CliError } from "../errors.js";
 
@@ -67,6 +70,60 @@ test("hooks test runs the chosen command with the native input", async (t) => {
       input,
     ]),
   ).rejects.toThrow(/no cursor implementation/);
+});
+
+test("a Hook can be tested with the event itself instead of a file of it", async (t) => {
+  const { home } = await cloud(t);
+  const run = (json: string) =>
+    testHook(
+      "release-notes",
+      "org",
+      { harness: "claude", input: { json }, event: "SessionStart", handler: 1 },
+      testRuntime(home),
+    );
+
+  expect(await run('{"hook_event_name":"SessionStart"}')).toMatchObject({
+    exitCode: 0,
+    stdout: expect.stringContaining("checked"),
+  });
+
+  await expect(run("{ not json")).rejects.toThrow(
+    "The test input isn't valid JSON.",
+  );
+});
+
+test("an event's commands are counted across its matchers", () => {
+  const { implementations } = contract.hookManifestSchema.parse({
+    name: "guard",
+    description: "Guards",
+    implementations: {
+      claude: {
+        compatibility: "supported",
+        scripts: ["guard.sh"],
+        events: {
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [
+                { type: "command", command: "one" },
+                { type: "command", command: "two" },
+              ],
+            },
+            {
+              matcher: "Write",
+              hooks: [{ type: "command", command: "three" }],
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const commands = (event: string) =>
+    eventCommands(implementations.claude!, event).map((c) => c.command);
+
+  expect(commands("PreToolUse")).toStrictEqual(["one", "two", "three"]);
+  expect(commands("Stop")).toStrictEqual([]);
 });
 
 test("a downloaded copy changed on this machine is refused with a command that clears it", async (t) => {

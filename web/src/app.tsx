@@ -1,4 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import {
   ActivityIcon,
   BlocksIcon,
@@ -45,12 +50,14 @@ import { Dialogs } from "@/components/dialogs";
 import { AddDialog } from "@/components/add-dialog";
 import { CommandPalette, paletteOpen } from "@/components/command-palette";
 import { Logo } from "@/components/logo";
+import { PageLink } from "@/components/page-link";
 import { useTheme } from "@/components/theme-provider";
-import { useRun } from "@/lib/actions";
+import { useSync } from "@/lib/actions";
 import { hasToken } from "@/lib/api";
+import { readCookie } from "@/lib/cookies";
 import { needsAttention, type AppState } from "@/lib/labels";
 import { useAppState } from "@/lib/queries";
-import { navigate, usePath } from "@/lib/router";
+import { usePath } from "@/lib/router";
 import { OverviewPage } from "@/pages/overview";
 import { AssetsPage } from "@/pages/assets";
 import { SetsPage } from "@/pages/sets";
@@ -165,6 +172,15 @@ function useCollapsedTooltip(label: string) {
   return state === "collapsed" && !isMobile ? label : undefined;
 }
 
+/** A link in the sidebar, which covers the page on a phone until one is chosen. */
+function SidebarLink({ to, ...props }: ComponentProps<typeof PageLink>) {
+  const { setOpenMobile } = useSidebar();
+
+  return (
+    <PageLink {...props} to={to} onNavigate={() => setOpenMobile(false)} />
+  );
+}
+
 function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
   const path = usePath();
   const tooltip = useCollapsedTooltip(item.label);
@@ -177,24 +193,7 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
       <SidebarMenuButton
         isActive={active}
         tooltip={tooltip}
-        render={
-          <a
-            href={item.path}
-            onClick={(event) => {
-              if (
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.button !== 0
-              ) {
-                return;
-              }
-
-              event.preventDefault();
-              navigate(item.path);
-            }}
-          />
-        }
+        render={<SidebarLink to={item.path} />}
       >
         {item.icon}
         <span>{item.label}</span>
@@ -203,6 +202,7 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
         <SidebarMenuBadge data-numeric className="text-muted-foreground">
           {attention ? (
             <span
+              role="img"
               aria-label="Needs attention"
               className="mr-1.5 inline-block size-1.5 rounded-full bg-warning"
             />
@@ -231,19 +231,9 @@ function AppSidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              render={
-                <a
-                  href="/"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigate("/");
-                  }}
-                />
-              }
-            >
-              <Logo className="size-8 shrink-0" />
+            <SidebarMenuButton size="lg" render={<SidebarLink to="/" />}>
+              {/* The button sizes its icons for a normal row. */}
+              <Logo className="size-8!" />
               <span className="grid min-w-0 flex-1 text-left leading-tight">
                 <span className="truncate text-sm font-semibold">BarnDog</span>
                 <span className="truncate text-xs text-muted-foreground">
@@ -258,7 +248,10 @@ function AppSidebar() {
         {navGroups.map((group, index) => (
           <SidebarGroup key={group.label ?? index}>
             {group.label ? (
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+              // Folded, the label is invisible but lies over the icon above it.
+              <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">
+                {group.label}
+              </SidebarGroupLabel>
             ) : null}
             <SidebarGroupContent>
               <SidebarMenu>
@@ -315,17 +308,12 @@ function ThemeMenu() {
 }
 
 function SyncButton() {
-  const run = useRun();
+  const sync = useSync();
   const [syncing, setSyncing] = useState(false);
 
-  const sync = async () => {
+  const start = async () => {
     setSyncing(true);
-    await run(
-      "sync",
-      {},
-      { pending: "Syncing your coding tools…", done: "Synced" },
-    );
-
+    await sync();
     setSyncing(false);
   };
 
@@ -336,7 +324,7 @@ function SyncButton() {
           <Button
             size="sm"
             variant="outline"
-            onClick={sync}
+            onClick={start}
             disabled={syncing}
           />
         }
@@ -354,6 +342,9 @@ function SyncButton() {
     </Tooltip>
   );
 }
+
+/** The palette opens with either key; its hint shows the one people use here. */
+const onMac = /mac|iphone|ipad/i.test(navigator.platform);
 
 function Header() {
   const path = usePath();
@@ -377,9 +368,7 @@ function Header() {
         >
           <span>Search…</span>
           <KbdGroup>
-            <Kbd>
-              <CommandIcon className="size-3" />
-            </Kbd>
+            <Kbd>{onMac ? <CommandIcon className="size-3" /> : "Ctrl"}</Kbd>
             <Kbd>K</Kbd>
           </KbdGroup>
         </Button>
@@ -388,6 +377,9 @@ function Header() {
     </header>
   );
 }
+
+/** Where shadcn's sidebar notes `false` once folded; it never reads it back. */
+const SIDEBAR_COOKIE = "sidebar_state";
 
 export function App() {
   const path = usePath();
@@ -403,13 +395,14 @@ export function App() {
   }
 
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={readCookie(SIDEBAR_COOKIE) !== "false"}>
       <AppSidebar />
       <SidebarInset>
         <Header />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        {/* SidebarInset is the page's <main>. */}
+        <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           {page ? page() : <NotFoundPage />}
-        </main>
+        </div>
       </SidebarInset>
       <CommandPalette />
       <Dialogs />

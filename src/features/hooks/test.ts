@@ -20,6 +20,7 @@ import { readSettings } from "../../config/settings.js";
 import { repoForOrigin, selectRepoAsset } from "../workspace/assets.js";
 import { CliError } from "../../errors.js";
 import { inputFile } from "../../shared/files.js";
+import { eventCommands } from "./commands.js";
 
 /** CLI hook test policy caps each input/output stream at one MiB. */
 const HOOK_IO_LIMIT_BYTES = 1048576;
@@ -51,10 +52,12 @@ async function hookPackage(
   return cachedPackage("hook", asset, selected.connection, runtime);
 }
 
+/** The JSON event a coding tool would send the Hook: a file that holds it, or its text. */
+type HookTestInput = { file: string } | { json: string };
+
 export type HookTestOptions = {
   harness: HookHarness;
-  /** The native JSON input, as text. */
-  input: string;
+  input: HookTestInput;
   event?: string;
   /** Which command, when the event has several. */
   handler?: number;
@@ -70,6 +73,39 @@ export type HookTestResult = {
   stdout: string;
   stderr: string;
 };
+
+function assertJson(text: string, problem: string) {
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    throw new CliError(problem, undefined, { cause: error });
+  }
+}
+
+/** The bytes to send the Hook, once they're known to be JSON. */
+async function eventInput(
+  input: HookTestInput,
+  runtime: RuntimeContext,
+): Promise<Buffer> {
+  if ("json" in input) {
+    assertJson(input.json, "The test input isn't valid JSON.");
+
+    return Buffer.from(input.json);
+  }
+
+  const path = localPath(input.file, runtime);
+  const content = await inputFile(path);
+  if (content.length > HOOK_IO_LIMIT_BYTES) {
+    throw new CliError("The --input file is over 1 MiB.");
+  }
+
+  assertJson(
+    content.toString("utf8"),
+    `${path} isn't valid JSON. --input takes the JSON event the tool would send the Hook.`,
+  );
+
+  return content;
+}
 
 /**
  * Executes the selected Hook command in a POSIX shell with supplied native
@@ -121,10 +157,7 @@ export async function testHook(
     );
   }
 
-  const handlers = implementation.events[event].flatMap((h) =>
-    "hooks" in h ? h.hooks : [h],
-  );
-
+  const handlers = eventCommands(implementation, event);
   if (handlers.length > 1 && options.handler === undefined) {
     throw new CliError(
       "This event runs several commands. Choose one with --handler <number>.",
@@ -138,22 +171,7 @@ export async function testHook(
     );
   }
 
-  const inputPath = localPath(options.input, runtime);
-  const input = await inputFile(inputPath);
-  if (input.length > HOOK_IO_LIMIT_BYTES) {
-    throw new CliError("The --input file is over 1 MiB.");
-  }
-
-  try {
-    JSON.parse(input.toString("utf8"));
-  } catch (error) {
-    throw new CliError(
-      `${inputPath} isn't valid JSON. --input takes the JSON event the tool would send the Hook.`,
-      undefined,
-      { cause: error },
-    );
-  }
-
+  const input = await eventInput(options.input, runtime);
   const timeout =
     options.timeout ?? handler.timeout ?? DEFAULT_HOOK_TIMEOUT_SECONDS;
 

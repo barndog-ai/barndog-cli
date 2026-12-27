@@ -1,5 +1,4 @@
 import {
-  ArrowRightIcon,
   CheckCircle2Icon,
   ChevronRightIcon,
   CircleAlertIcon,
@@ -10,11 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState } from "@/components/load-state";
-import { CopyCommand } from "@/components/copy-command";
+import { FixSteps } from "@/components/fix-steps";
+import { Message } from "@/components/message";
 import { useRoute } from "@/lib/queries";
 import { plural } from "@/lib/labels";
 import type { Output } from "@/lib/api";
-import { navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 type Check = Output<"doctor">["checks"][number];
@@ -25,63 +24,6 @@ const statusIcon = {
   fail: <CircleAlertIcon className="size-4 text-destructive" />,
 };
 
-/** Commands this app has a page for, so the fix can be made here. */
-const pagesFor: { prefix: string; path: string; label: string }[] = [
-  { prefix: "barndog harnesses", path: "/tools", label: "Open Coding tools" },
-  {
-    prefix: "barndog mcp env",
-    path: "/variables",
-    label: "Open MCP variables",
-  },
-  { prefix: "barndog adopt", path: "/adopt", label: "Open Adopt" },
-  { prefix: "barndog skills", path: "/skills", label: "Open Skills" },
-  { prefix: "barndog mcp", path: "/mcp", label: "Open MCP servers" },
-  { prefix: "barndog hooks", path: "/hooks", label: "Open Hooks" },
-];
-
-function CommandFix({ command }: { command: string }) {
-  const page = pagesFor.find(
-    (p) => command.startsWith(`${p.prefix} `) || command === p.prefix,
-  );
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <CopyCommand command={command} className="max-w-xl flex-1" />
-      {page ? (
-        <Button variant="outline" size="sm" onClick={() => navigate(page.path)}>
-          {page.label}
-          <ArrowRightIcon data-icon="inline-end" />
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-/** A fix that is a command gets a copy button, and a link when this app can make it; any other fix reads as a sentence. */
-function Fix({ check }: { check: Check }) {
-  if (check.command) {
-    return (
-      <div className="space-y-1.5">
-        {check.fix ? <p className="text-sm">{check.fix}</p> : null}
-        <CommandFix command={check.command} />
-      </div>
-    );
-  }
-
-  if (!check.fix) {
-    return null;
-  }
-
-  return check.fix.startsWith("barndog ") ? (
-    <CommandFix command={check.fix} />
-  ) : (
-    <p className="text-sm">
-      <span className="text-muted-foreground">Fix: </span>
-      {check.fix}
-    </p>
-  );
-}
-
 function CheckItem({ check }: { check: Check }) {
   return (
     <li className="flex gap-3 px-4 py-3.5">
@@ -89,8 +31,8 @@ function CheckItem({ check }: { check: Check }) {
       <div className="min-w-0 flex-1 space-y-2">
         <div>
           <p className="text-sm font-medium">{check.name}</p>
-          <p className="text-sm text-pretty break-words text-muted-foreground">
-            {check.detail}
+          <p className="text-sm text-pretty text-muted-foreground">
+            <Message text={check.detail} />
           </p>
         </div>
         {check.rows?.length ? (
@@ -125,7 +67,9 @@ function CheckItem({ check }: { check: Check }) {
             </table>
           </div>
         ) : null}
-        {check.status !== "ok" ? <Fix check={check} /> : null}
+        {check.status !== "ok" ? (
+          <FixSteps fix={check.fix} command={check.command} linked />
+        ) : null}
       </div>
     </li>
   );
@@ -205,8 +149,8 @@ export function DoctorPage() {
 
         {problems.length ? (
           <ul className="divide-y overflow-hidden rounded-xl border">
-            {problems.map((check) => (
-              <CheckItem key={check.name} check={check} />
+            {problems.map((check, index) => (
+              <CheckItem key={`${check.name}/${index}`} check={check} />
             ))}
           </ul>
         ) : null}
@@ -218,8 +162,8 @@ export function DoctorPage() {
               {plural(passed.length, "passing check")}
             </summary>
             <ul className="divide-y">
-              {passed.map((check) => (
-                <CheckItem key={check.name} check={check} />
+              {passed.map((check, index) => (
+                <CheckItem key={`${check.name}/${index}`} check={check} />
               ))}
             </ul>
           </details>

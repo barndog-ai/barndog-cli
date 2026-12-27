@@ -20,7 +20,7 @@ import {
   type LocalWorkspace,
   type Settings,
 } from "../../config/settings.js";
-import { CliError, friendlyMessage } from "../../errors.js";
+import { CliError, friendlyHint, friendlyMessage } from "../../errors.js";
 import { renameSkillEntries } from "../workspace/installed.js";
 import { assertAssetName, assetPath } from "../workspace/format.js";
 import { withLocalSubscription } from "../workspace/overlay.js";
@@ -164,6 +164,22 @@ async function assertFree(root: string, kind: PackageKind, name: string) {
 }
 
 /**
+ * Refuses names the local workspace can't take, before the first of them is
+ * written, so adding several assets never stops halfway.
+ */
+export async function assertNamesFree(
+  kind: PackageKind,
+  names: readonly string[],
+  runtime: RuntimeContext,
+) {
+  const folders = names.map((name) => ({ name, path: folderFor(kind, name) }));
+  const workspace = await ensureLocalWorkspace(runtime);
+  for (const { name, path } of folders) {
+    await assertFree(join(workspace.path, path), kind, name);
+  }
+}
+
+/**
  * Writes imported package files into the local workspace and records upstream
  * tracking unless the mode is fork.
  */
@@ -265,6 +281,16 @@ export type ImportUpdate = {
   changes: FileDiff[];
 };
 
+/** Refuses an imported asset whose local copy has edits an update would lose. */
+function assertUnedited(record: ImportRecord, current: PackageEntry[]) {
+  if (packageFingerprint(current) !== record.fingerprint) {
+    throw new CliError(
+      `${record.name} was edited locally, so updating would lose those edits.`,
+      `barndog ${assetKinds[record.kind].command} update ${record.name} --force`,
+    );
+  }
+}
+
 async function applyUpdate(
   folder: string,
   sources: Sources,
@@ -279,11 +305,8 @@ async function applyUpdate(
   const { runtime } = options;
   const target = join(folder, folderFor(record.kind, record.name));
   const current = await readDirectory(target, runtime);
-  if (packageFingerprint(current) !== record.fingerprint && !options.force) {
-    throw new CliError(
-      `${record.name} was edited locally, so updating would lose those edits.`,
-      `barndog ${assetKinds[record.kind].command} update ${record.name} --force`,
-    );
+  if (!options.force) {
+    assertUnedited(record, current);
   }
 
   return fetchRemote(
@@ -309,11 +332,18 @@ async function applyUpdate(
   );
 }
 
+export type ImportUpdateOptions = {
+  force?: boolean;
+  dryRun?: boolean;
+  /** Whether Git may ask for a password in the terminal; it may by default. */
+  allowPrompt?: boolean;
+};
+
 /** `barndog skills update`: brings imported assets up to their source on request. */
 export async function updateImported(
   kind: "skill" | "hook",
   name: string | undefined,
-  options: { force?: boolean; dryRun?: boolean },
+  options: ImportUpdateOptions,
   runtime: RuntimeContext,
 ): Promise<ImportUpdate[]> {
   const { home } = runtime;
@@ -339,16 +369,107 @@ export async function updateImported(
   for (const record of records) {
     results.push(
       await applyUpdate(folder, sources, record, {
-        ...{
-          ...options,
-          allowPrompt: true,
-        },
+        ...options,
+        allowPrompt: options.allowPrompt ?? true,
         runtime,
       }),
     );
   }
 
   return results;
+}
+
+/** An imported asset compared with its repository: what an update would change, or why there can't be one. */
+export type ImportCheck =
+  | ({ type: "compared" } & ImportUpdate)
+  | { type: "problem"; name: string; problem: string; fix?: string };
+
+const importProblem = (record: ImportRecord, error: unknown): ImportCheck => ({
+  type: "problem",
+  name: record.name,
+  problem: friendlyMessage(error),
+  fix: friendlyHint(error),
+});
+
+/** Compares the assets that came from one branch of one repository, fetching it once. */
+async function checkRepository(
+  folder: string,
+  source: { url: string; ref: string | null; records: ImportRecord[] },
+  runtime: RuntimeContext,
+): Promise<ImportCheck[]> {
+  const { url, ref, records } = source;
+  const check = async (
+    record: ImportRecord,
+    remote: RemoteRepo,
+  ): Promise<ImportCheck> => {
+    const target = join(folder, folderFor(record.kind, record.name));
+    const current = await readDirectory(target, runtime);
+    assertUnedited(record, current);
+    const next = latestEntries(record, remote, current);
+
+    return {
+      type: "compared",
+      name: record.name,
+      commit: remote.commit,
+      changes: await diffEntries(current, next),
+    };
+  };
+
+  try {
+    return await fetchRemote(
+      { url, rest: null, ref },
+      { allowPrompt: false },
+      (remote) =>
+        Promise.all(
+          records.map((record) =>
+            check(record, remote).catch((error: unknown) =>
+              importProblem(record, error),
+            ),
+          ),
+        ),
+      runtime,
+    );
+  } catch (error) {
+    return records.map((record) => importProblem(record, error));
+  }
+}
+
+/**
+ * Compares every asset imported from a repository with what the repository has
+ * now, changing nothing. One that can't be compared doesn't stop the rest.
+ */
+export async function checkImports(
+  kind: PackageKind,
+  runtime: RuntimeContext,
+): Promise<ImportCheck[]> {
+  const settings = await readSettings(runtime.home);
+  if (!settings?.localWorkspace) {
+    return [];
+  }
+
+  const { path } = settings.localWorkspace;
+  const { imports } = await readSources(path);
+  const sources: {
+    url: string;
+    ref: string | null;
+    records: ImportRecord[];
+  }[] = [];
+
+  for (const record of imports.filter((entry) => entry.kind === kind)) {
+    const { url, ref } = record;
+    const source = sources.find((s) => s.url === url && s.ref === ref);
+    if (source) {
+      source.records.push(record);
+    } else {
+      sources.push({ url, ref, records: [record] });
+    }
+  }
+
+  const checks = await Promise.all(
+    sources.map((source) => checkRepository(path, source, runtime)),
+  );
+
+  return checks.flat();
 }
 
 /** Background refresh policy: check at most every five minutes (milliseconds). */

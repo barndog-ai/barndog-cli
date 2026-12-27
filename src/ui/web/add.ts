@@ -5,7 +5,6 @@
  */
 import type { RuntimeContext } from "../../runtime.js";
 import { basename } from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import { CliError } from "../../errors.js";
 import {
   discoverHooks,
@@ -27,9 +26,10 @@ import type { UpdateMode } from "../../features/imports/local.js";
 import { addSkills } from "../add-skills.js";
 import { addHook } from "../add-hook.js";
 import { addMcp } from "../add-mcp.js";
-import type { AddContext, AddOptions } from "../add-asset.js";
+import type { AddContext, Added, AddOptions } from "../add-asset.js";
 import type { AddPrompts } from "../add-prompts.js";
-import type { AddPreview, AddReport } from "./api.js";
+import { displayPath } from "../output.js";
+import type { AddPreview } from "./api.js";
 
 /** Every choice comes from the request, so a prompt here is a bug. */
 const refusePrompt = () => Promise.reject(new Error("The web UI can't prompt"));
@@ -42,21 +42,13 @@ const noPrompts: AddPrompts = {
   paste: refusePrompt,
 };
 
-/** Runs an add flow without a terminal and returns what it printed. */
-async function reported(
-  runtime: RuntimeContext,
-  run: (context: AddContext) => Promise<void>,
-): Promise<AddReport> {
-  const lines: string[] = [];
-  await run({
-    runtime,
-    interactive: false,
-    write: (line) => lines.push(stripVTControlCharacters(line)),
-    prompts: noPrompts,
-  });
-
-  return { lines };
-}
+/** Runs an add flow with no terminal: the page reads what the flow returns, not what it prints. */
+const withoutTerminal = (runtime: RuntimeContext): AddContext => ({
+  runtime,
+  interactive: false,
+  write: () => {},
+  prompts: noPrompts,
+});
 
 /** A plain folder is read in place; anything else is fetched with Git, never prompting. */
 async function withSource<T>(
@@ -143,7 +135,7 @@ export function addPackages(
     transfer?: "copy" | "move";
   },
   runtime: RuntimeContext,
-): Promise<AddReport> {
+): Promise<Added> {
   const options: AddOptions = {
     only: request.only,
     as: request.as,
@@ -152,28 +144,35 @@ export function addPackages(
     move: request.transfer === "move",
   };
 
-  return reported(runtime, (context) =>
-    request.kind === "skill"
-      ? addSkills(request.source, options, context)
-      : addHook(request.source, options, context),
-  );
+  const context = withoutTerminal(runtime);
+
+  return request.kind === "skill"
+    ? addSkills(request.source, options, context)
+    : addHook(request.source, options, context);
 }
 
 /** MCP servers from pasted JSON, added to the local workspace. */
-export function addMcpJson(
-  request: { json: string; as?: string; oauth?: boolean; replace?: boolean },
+export async function addMcpJson(
+  request: { json: string; name?: string; oauth?: boolean; replace?: boolean },
   runtime: RuntimeContext,
-): Promise<AddReport> {
-  return reported(runtime, (context) =>
-    addMcp(
-      undefined,
-      {
-        config: request.json,
-        as: request.as,
-        oauth: request.oauth,
-        replace: request.replace,
-      },
-      context,
-    ),
+): Promise<Added> {
+  const { name, json: config, oauth, replace } = request;
+  const { added, notes, signIn, backups, events } = await addMcp(
+    name,
+    { config, oauth, replace },
+    withoutTerminal(runtime),
   );
+
+  return {
+    added,
+    notes: [
+      ...notes.map(({ server, text }) => `${server}: ${text}`),
+      ...signIn.map(
+        ({ server }) =>
+          `${server} signs in through each coding tool. Its details list the command for each.`,
+      ),
+      ...backups.map((file) => `Backup: ${displayPath(file, runtime)}`),
+    ],
+    events,
+  };
 }
