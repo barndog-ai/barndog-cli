@@ -8,11 +8,13 @@ import { basename } from "node:path";
 import { isInside } from "../shared/files.js";
 import { SetupRequiredError } from "../config/settings.js";
 import {
-  foreignFixes,
   keptValuesMessage,
-  staysMessage,
   type SyncEvent,
 } from "../features/environment/events.js";
+import {
+  foreignFixes,
+  staysMessage,
+} from "../features/environment/foreign-fixes.js";
 import type { HookSkip } from "../features/native/requirements.js";
 import { variableProblemLines } from "./variable-problems.js";
 import { adapters, isHarness } from "../harnesses/registry.js";

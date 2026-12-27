@@ -103,6 +103,8 @@ function problemsIn(events: readonly SyncEvent[]): Problem[] {
   const count = (type: SyncEvent["type"]) =>
     events.filter((event) => event.type === type).length;
 
+  const nameClashes = count("clash") + count("foreign");
+
   const brokenHooks = new Set(
     events.flatMap((e) =>
       e.type === "unsupported" && cantRun(e) ? [e.name] : [],
@@ -112,8 +114,8 @@ function problemsIn(events: readonly SyncEvent[]): Problem[] {
   const found: (Problem & { count: number })[] = [
     {
       about: "clash",
-      count: count("clash"),
-      text: `${plural(count("clash"), "name clash", "name clashes")} skipped`,
+      count: nameClashes,
+      text: `${plural(nameClashes, "name clash", "name clashes")} skipped`,
     },
     {
       about: "invalid",
@@ -149,6 +151,14 @@ function problemRow(event: SyncEvent): string[] {
       return [
         `${kinds[event.kind].one} ${event.skipped.name} from ${event.skipped.origin} was skipped: ${event.installed.origin} already installs one with that name.`,
       ];
+    case "foreign": {
+      const tools = event.places.map(({ harness }) => harnessShort[harness]);
+
+      return [
+        `${kinds[event.kind].one} ${event.name} from ${event.origin} was skipped: you already have one with that name in ${tools.join(", ")}.`,
+      ];
+    }
+
     case "invalid":
       return [`${event.name} was skipped: ${event.reason}`];
     case "unsupported":

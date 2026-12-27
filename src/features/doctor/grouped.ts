@@ -7,12 +7,11 @@ import { assetKinds } from "../asset-kinds/index.js";
 import { only } from "../../shared/lookup.js";
 import { requirementFix, requirementMessage } from "../native/requirements.js";
 import {
-  foreignFixes,
-  staysMessage,
   unassignedValueMessage,
   unsetValueMessage,
   type SyncEvent,
 } from "../environment/events.js";
+import { foreignFixes, staysMessage } from "../environment/foreign-fixes.js";
 import type { Check, CheckRow } from "./check.js";
 
 type UnsetVariable = Extract<SyncEvent, { type: "unset-variable" }>;
