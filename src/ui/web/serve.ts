@@ -36,9 +36,11 @@ export async function serveUi(
     throw new SetupRequiredError();
   }
 
-  // Nobody answers the terminal while the page drives syncs: a clash is skipped
-  // for that run and reported as an event, which the page offers to resolve.
+  // Nobody answers the terminal while the page drives syncs: a clash, with
+  // another asset of BarnDog's or the developer's own, is skipped for that run
+  // and reported as an event, which the page offers to resolve.
   clashPrompt.resolver = undefined;
+  clashPrompt.foreign = undefined;
 
   // The first read converts a file an older BarnDog wrote; two of the page's
   // requests would otherwise both try at once, and one would be refused.

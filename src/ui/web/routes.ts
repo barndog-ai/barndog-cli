@@ -49,6 +49,15 @@ import type {
 import type { NativeScan } from "../../features/adoption/scan.js";
 import type { AdoptionResult } from "../../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../../features/adoption/record.js";
+import type {
+  Restorable,
+  RestoreResult,
+  RestoreTarget,
+} from "../../features/adoption/restorable.js";
+import type {
+  SetAsideResult,
+  SetAsideTarget,
+} from "../../features/adoption/set-aside.js";
 import type { UndoResult, UndoTarget } from "../../features/adoption/undo.js";
 import type {
   CheckedMcpServer,
@@ -132,6 +141,9 @@ export type WebOperations = {
   ) => Promise<AdoptionResult>;
   listAdoptions: () => Promise<AdoptionSummary[]>;
   undoAdoption: (target: UndoTarget) => Promise<UndoResult>;
+  setAside: (target: SetAsideTarget) => Promise<SetAsideResult>;
+  listRestorable: () => Promise<Restorable[]>;
+  restoreOriginal: (target: RestoreTarget) => Promise<RestoreResult>;
   checkedMcpServers: () => Promise<CheckedMcpServer[]>;
   listKeptValues: () => Promise<KeptVariable[]>;
   keepMcpValue: (
@@ -455,6 +467,13 @@ export const handlers = {
     ops.adoptNative(input.keys, input.keep),
   ),
   listAdoptions: route(inputs.listAdoptions, (_, ops) => ops.listAdoptions()),
+  setAside: route(inputs.setAside, (input, ops) => ops.setAside(input)),
+  listRestorable: route(inputs.listRestorable, (_, ops) =>
+    ops.listRestorable(),
+  ),
+  restoreOriginal: route(inputs.restoreOriginal, (input, ops) =>
+    ops.restoreOriginal(input),
+  ),
   undoAdoption: route(inputs.undoAdoption, (input, ops) =>
     ops.undoAdoption(input),
   ),

@@ -115,6 +115,30 @@ for (const [route, body, expected] of [
   ],
   ["listAdoptions", {}, ["listAdoptions", []]],
   [
+    "setAside",
+    {
+      asset: { id, kind: "mcp", name: "railway", origin: "local" },
+      name: "railway",
+      harnesses: ["cursor"],
+    },
+    [
+      "setAside",
+      [
+        {
+          asset: { id, kind: "mcp", name: "railway", origin: "local" },
+          name: "railway",
+          harnesses: ["cursor"],
+        },
+      ],
+    ],
+  ],
+  ["listRestorable", {}, ["listRestorable", []]],
+  [
+    "restoreOriginal",
+    { name: "mcp/railway" },
+    ["restoreOriginal", [{ name: "mcp/railway" }]],
+  ],
+  [
     "undoAdoption",
     { id: "a1", only: ["claude/skill/review"] },
     ["undoAdoption", [{ id: "a1", only: ["claude/skill/review"] }]],

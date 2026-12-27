@@ -21,6 +21,7 @@ import { Notice } from "@/components/notice";
 import { BusyButton } from "@/components/busy-button";
 import { PageHeader } from "@/components/page-header";
 import { RequestDialog } from "@/components/request-dialog";
+import { SetAside } from "@/components/set-aside";
 import { SearchInput } from "@/components/search-input";
 import { SelectionBar } from "@/components/selection-bar";
 import { useRun } from "@/lib/actions";
@@ -697,6 +698,7 @@ export function AdoptPage() {
           </details>
         ) : null}
 
+        <SetAside />
         <PastAdoptions />
       </div>
 

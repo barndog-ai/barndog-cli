@@ -31,6 +31,11 @@ import type { HookTestResult } from "../../features/hooks/test.js";
 import type { NativeScan } from "../../features/adoption/scan.js";
 import type { AdoptionResult } from "../../features/adoption/adopt.js";
 import type { AdoptionSummary } from "../../features/adoption/record.js";
+import type {
+  Restorable,
+  RestoreResult,
+} from "../../features/adoption/restorable.js";
+import type { SetAsideResult } from "../../features/adoption/set-aside.js";
 import type { UndoResult } from "../../features/adoption/undo.js";
 import type {
   CheckedMcpServer,
@@ -146,6 +151,8 @@ type AddCandidate = {
 };
 
 const kind = z.enum(assetKindList);
+/** Kinds whose installed name can clash with one a coding tool already has. */
+const namedKind = z.enum(["skill", "mcp"]);
 const packageKind = z.enum(["skill", "hook"]);
 const harness = z.enum(harnesses);
 const hookHarness = z.enum(hookHarnesses);
@@ -222,6 +229,19 @@ export const inputs = {
     keep: z.array(serverVariable),
   }),
   listAdoptions: z.object({}),
+  setAside: z.object({
+    asset: z.object({
+      id: z.string().min(1),
+      kind: namedKind,
+      name: z.string().min(1),
+      origin: z.string().min(1),
+    }),
+    name: z.string().min(1),
+    harnesses: z.array(harness).min(1),
+  }),
+  listRestorable: z.object({}),
+  /** By name, or `kind/name` as `listRestorable` keys it. */
+  restoreOriginal: z.object({ name: z.string().min(1) }),
   undoAdoption: z.object({
     id: z.string().optional(),
     only: z.array(z.string()).optional(),
@@ -294,6 +314,9 @@ type Outputs = {
   scanNative: NativeScan;
   adoptNative: AdoptionResult;
   listAdoptions: AdoptionSummary[];
+  setAside: SetAsideResult;
+  listRestorable: Restorable[];
+  restoreOriginal: RestoreResult;
   undoAdoption: UndoResult;
   mcpValues: { servers: CheckedMcpServer[]; kept: KeptVariable[] };
   keepMcpValue: KeptValueChange;

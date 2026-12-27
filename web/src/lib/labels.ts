@@ -95,7 +95,7 @@ export const states: Record<
   clash: {
     label: "Name clash",
     tone: "warning",
-    help: "Another asset already uses this name. Rename one of them.",
+    help: "Something else already uses this name. Choose which to keep.",
   },
   modified: {
     label: "Edited by hand",

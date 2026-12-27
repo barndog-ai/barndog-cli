@@ -12,6 +12,7 @@ const pages = [
   { command: "barndog harnesses", path: "/tools", name: "Coding tools" },
   { command: "barndog mcp env", path: "/variables", name: "MCP variables" },
   { command: "barndog sets", path: "/sets", name: "Sets" },
+  { command: "barndog restore", path: "/adopt", name: "Adopt" },
   { command: "barndog adopt", path: "/adopt", name: "Adopt" },
   { command: "barndog skills", path: "/skills", name: "Skills" },
   { command: "barndog mcp", path: "/mcp", name: "MCP servers" },

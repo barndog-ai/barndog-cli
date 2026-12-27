@@ -443,3 +443,62 @@ test("a Cloud workspace's sets are subscribed to, changed and left from the page
     expect.objectContaining({ kind: "knowledge", action: "installed" }),
   );
 });
+
+test("a name a coding tool already uses is asked about on the page, never in the terminal", async (t) => {
+  const m = await machine(t);
+  const own = { mcpServers: { railway: { command: "their-railway" } } };
+  await m.write(join(m.home, ".cursor/mcp.json"), JSON.stringify(own));
+  const cursor = async () =>
+    JSON.parse(await m.read(".cursor/mcp.json")) as typeof own;
+
+  // As in a real terminal, where a sync's prompts are on.
+  const call = await openUi(t, {
+    home: m.home,
+    env: { ...m.env, CI: "" },
+    interactive: true,
+  });
+
+  await call("addMcp", {
+    json: JSON.stringify({ railway: { command: "barndog-railway" } }),
+  });
+
+  const { events } = await call("changeHarnesses", {
+    change: "enable",
+    harnesses: ["cursor"],
+  });
+
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      type: "foreign",
+      name: "railway",
+      places: [expect.objectContaining({ harness: "cursor" })],
+      keptIn: ["claude"],
+    }),
+  );
+
+  expect(await cursor()).toStrictEqual(own);
+
+  const { assets } = await call("state", {});
+  const railway = assets.find((asset) => asset.name === "railway");
+  assert(railway, "railway isn't listed");
+  expect(railway.state).toBe("clash");
+
+  await call("setAside", {
+    asset: {
+      id: railway.id,
+      kind: "mcp",
+      name: railway.name,
+      origin: railway.origin,
+    },
+    name: "railway",
+    harnesses: ["cursor"],
+  });
+
+  expect((await cursor()).mcpServers.railway.command).toBe("barndog-railway");
+  const [original] = await call("listRestorable", {});
+  expect(original).toMatchObject({ key: "mcp/railway", replacedBy: "local" });
+
+  await call("restoreOriginal", { name: "mcp/railway" });
+  expect(await cursor()).toStrictEqual(own);
+  expect(await call("listRestorable", {})).toStrictEqual([]);
+});

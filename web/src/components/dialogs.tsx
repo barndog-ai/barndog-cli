@@ -33,6 +33,7 @@ import { Choice } from "./choice";
 import { BusyButton } from "./busy-button";
 import { Message } from "./message";
 import { RequestDialog } from "./request-dialog";
+import { ToolClashForm } from "./tool-clash-form";
 import {
   clashRequest,
   decisionRequest,
@@ -233,7 +234,13 @@ function ClashDialog() {
       onClose={close}
       className="sm:max-w-lg"
     >
-      {(clash) => <ClashForm clash={clash} onDone={close} />}
+      {(clash) =>
+        clash.type === "clash" ? (
+          <ClashForm clash={clash} onDone={close} />
+        ) : (
+          <ToolClashForm clash={clash} onDone={close} />
+        )
+      }
     </RequestDialog>
   );
 }

@@ -19,7 +19,7 @@ import { ApiError, call, type Input, type Output, type RouteName } from "./api";
 import { fixParts, pageFor, SYNC_COMMAND, type Fix } from "./fix";
 import { navigate } from "./router";
 import { createStore } from "./store";
-import { summarize, type ClashEvent, type SyncSummary } from "./sync-summary";
+import { summarize, type AnyClash, type SyncSummary } from "./sync-summary";
 import type { SyncEvent } from "./labels";
 
 type Outcome = Output<"changeAssets">;
@@ -37,8 +37,8 @@ export const decisionRequest = createStore<{
   answer: (resolution: Resolution | null) => void;
 } | null>(null);
 
-/** The clash the rename dialog is resolving. */
-export const clashRequest = createStore<ClashEvent | null>(null);
+/** The clash the clash dialog is resolving. */
+export const clashRequest = createStore<AnyClash | null>(null);
 
 /** Everything a change did or left to do, one row each; shown on request. */
 export type Report = { title: string; summary: string; rows: string[] };
@@ -174,7 +174,7 @@ function nextStep(
 ): Result["action"] {
   const [clash] = clashes;
   if (clash) {
-    return { label: "Resolve", onAction: () => clashRequest.set(clash) };
+    return { label: "Choose", onAction: () => clashRequest.set(clash) };
   }
 
   const onlyValues =
@@ -214,11 +214,14 @@ function reportResult(
   // A change to one thing says it all in its title, and one note in its description.
   const more = counted || problems.length > 0 || notes.length > 1;
 
+  // A clash waits for an answer, so its message stays until it's closed.
+  const troubleMs = summary.clashes.length ? Infinity : PROBLEM_MS;
+
   showResult(id, {
     title: done,
     description: sentences.join(" ") || undefined,
     type: troubled ? "warning" : "success",
-    duration: troubled ? PROBLEM_MS : SUCCESS_MS,
+    duration: troubled ? troubleMs : SUCCESS_MS,
     action: nextStep(summary, {
       title: done,
       summary: headline,

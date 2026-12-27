@@ -9,10 +9,12 @@ import type { RouteName } from "./api.js";
 /** Routes that never take the sync lock, so a long sync doesn't hold them up. */
 const withoutLock: ReadonlySet<RouteName> = new Set([
   "state",
+  "account",
   "showPackage",
   "showMcp",
   "scanNative",
   "listAdoptions",
+  "listRestorable",
   "mcpValues",
   "adaptHook",
   "testHook",

@@ -1,6 +1,7 @@
 /** The changes a list or a detail panel can make to assets, each confirmed where it removes something. */
 import { useCallback } from "react";
-import { useRun } from "./actions";
+import { clashRequest, useRun, useSync } from "./actions";
+import { clashOf } from "./sync-summary";
 import { countOrName, kinds, type AssetKind, type WebAsset } from "./labels";
 import { confirm, renameRequest } from "@/components/dialogs";
 
@@ -44,6 +45,7 @@ function removalText(assets: WebAsset[]) {
 
 export function useAssetActions() {
   const run = useRun();
+  const sync = useSync();
 
   const change = useCallback(
     async (change: AssetChange, kind: AssetKind, assets: WebAsset[]) => {
@@ -83,7 +85,19 @@ export function useAssetActions() {
 
   const rename = useCallback((asset: WebAsset) => renameRequest.set(asset), []);
 
-  return { change, rename };
+  // Only a sync says what an asset clashes with, so one runs first.
+  const resolveClash = useCallback(
+    async (asset: WebAsset) => {
+      const synced = await sync();
+      const clash = synced && clashOf(asset, synced.events);
+      if (clash) {
+        clashRequest.set(clash);
+      }
+    },
+    [sync],
+  );
+
+  return { change, rename, resolveClash };
 }
 
 export const changeLabels: Record<AssetChange, string> = {

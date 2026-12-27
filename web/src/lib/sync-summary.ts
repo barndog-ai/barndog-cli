@@ -17,9 +17,34 @@ import {
   type AssetKind,
   type Harness,
   type SyncEvent,
+  type WebAsset,
 } from "./labels";
 
+/** Two assets of BarnDog's want one name. */
 export type ClashEvent = Extract<SyncEvent, { type: "clash" }>;
+
+/** A coding tool already has something under a name BarnDog wants. */
+export type ToolClashEvent = Extract<SyncEvent, { type: "foreign" }>;
+
+export type AnyClash = ClashEvent | ToolClashEvent;
+
+const clashesIn = (events: readonly SyncEvent[]): AnyClash[] =>
+  events.flatMap((e) =>
+    e.type === "clash" || e.type === "foreign" ? [e] : [],
+  );
+
+/** The clash that kept an asset out of a sync. */
+export const clashOf = (
+  { kind, name, installedName, origin }: WebAsset,
+  events: readonly SyncEvent[],
+) =>
+  clashesIn(events).find((e) =>
+    e.type === "clash"
+      ? e.kind === kind &&
+        e.skipped.name === name &&
+        e.skipped.origin === origin
+      : e.kind === kind && e.name === installedName && e.origin === origin,
+  );
 
 /** Something a sync left undone, as a short phrase: "1 name clash skipped". */
 type Problem = { about: "clash" | "invalid" | "hook" | "value"; text: string };
@@ -30,7 +55,7 @@ export type SyncSummary = {
   problems: Problem[];
   /** Sentences the sync had for the person, such as a repo it couldn't reach. */
   notices: string[];
-  clashes: ClashEvent[];
+  clashes: AnyClash[];
   /** Every change and problem, one entry each; some hold several lines. */
   rows: string[];
 };
@@ -155,7 +180,7 @@ function problemRow(event: SyncEvent): string[] {
       const tools = event.places.map(({ harness }) => harnessShort[harness]);
 
       return [
-        `${kinds[event.kind].one} ${event.name} from ${event.origin} was skipped: you already have one with that name in ${tools.join(", ")}.`,
+        `${kinds[event.kind].one} ${event.name} from ${event.origin} wasn't installed in ${tools.join(", ")}, which already ${tools.length === 1 ? "has" : "have"} one with that name.`,
       ];
     }
 
@@ -205,7 +230,7 @@ export function summarize(events: readonly SyncEvent[]): SyncSummary {
       : quiet,
     problems,
     notices,
-    clashes: events.flatMap((e) => (e.type === "clash" ? [e] : [])),
+    clashes: clashesIn(events),
     rows: [
       ...changes.map(
         (c) =>
