@@ -1,7 +1,7 @@
 import * as React from "react";
 import { readCookie, writeCookie } from "@/lib/cookies";
 
-type Theme = "dark" | "light" | "system";
+export type Theme = "dark" | "light" | "system";
 
 type ResolvedTheme = "dark" | "light";
 

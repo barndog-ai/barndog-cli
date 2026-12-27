@@ -1,4 +1,5 @@
 import type { RuntimeContext } from "../runtime.js";
+import type { AuthStatus } from "../features/auth/session.js";
 import type { GitConnection } from "@barndog-ai/api-contract";
 import type { FileDiff } from "@barndog-ai/api-contract/collaboration";
 import type {
@@ -174,6 +175,8 @@ export type CommandContext = {
   }) => Promise<void>;
   logout: () => Promise<void>;
   authStatus: () => Promise<void>;
+  /** The identity `authStatus` prints, for the page `barndog ui` opens. */
+  account: () => Promise<AuthStatus>;
   /** Whether `~/.barndog/config.yaml` exists, so bare `barndog` can start setup instead of help. */
   isSetUp: () => Promise<boolean>;
   setup: (

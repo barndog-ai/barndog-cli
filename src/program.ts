@@ -31,6 +31,7 @@ import {
   workingStatus,
 } from "./features/collaboration/index.js";
 import { registerAuth } from "./commands/auth.js";
+import { authStatus } from "./features/auth/session.js";
 import { runLogin, runLogout, showAuthStatus } from "./ui/auth.js";
 import { registerInit } from "./commands/init.js";
 import { registerSync } from "./commands/sync.js";
@@ -491,6 +492,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     authStatus:
       options.authStatus ??
       (() => showAuthStatus({ write, json: mode.json }, runtime)),
+    account: options.account ?? (() => authStatus(runtime)),
     isSetUp:
       options.isSetUp ??
       // A damaged file counts as set up: the command that reads it explains what's wrong.

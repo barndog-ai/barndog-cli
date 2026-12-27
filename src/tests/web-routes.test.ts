@@ -624,6 +624,50 @@ test("state still loads when a catalog can't, and says why", async () => {
   expect(state.assets).toStrictEqual([]);
 });
 
+test("a local workspace names its folder, for Settings", async () => {
+  const path = join(home, "assets");
+  await saveSettings(
+    { harnesses: ["claude"], localWorkspace: { path, workspaceId: id } },
+    home,
+  );
+
+  const { ops } = recorder({
+    inventory: { ...emptyInventory, server: null },
+    listHarnesses: [],
+    searchCatalog: [],
+  });
+
+  expect((await handlers.state({}, ops)).workspace).toStrictEqual({
+    mode: "local",
+    label: null,
+    localFolder: path,
+  });
+});
+
+test("account names the organization and developer, and nothing else the server sent", async () => {
+  const { ops } = recorder({
+    account: {
+      server: "https://barndog.example",
+      context: {
+        organization: { id, name: "Acme", slug: "acme" },
+        developer: {
+          id,
+          name: "Ann",
+          slug: "ann",
+          role: "developer",
+          email: "ann@example.com",
+        },
+      },
+    },
+  });
+
+  expect(await handlers.account({}, ops)).toStrictEqual({
+    server: "https://barndog.example",
+    organization: { name: "Acme", slug: "acme" },
+    developer: { name: "Ann", slug: "ann", role: "developer" },
+  });
+});
+
 test("a Cloud workspace is named by its server", async () => {
   await saveSettings(
     {

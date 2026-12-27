@@ -1,21 +1,33 @@
 import { cn } from "@/lib/utils";
 
-/** BarnDog's mark: a barn roof over a door, in the brand red. */
-export function Logo({ className }: { className?: string }) {
+// Both reference their file, so its paths aren't in the page twice. The parts
+// that aren't red take this color, which keeps them readable on either theme.
+const ink = "shrink-0 text-(--logo-ink)";
+
+/** BarnDog's logotype: the mark and the name. */
+export function Logo({ className = "h-6" }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 32 32"
-      aria-hidden
-      className={cn("rounded-lg", className)}
+      viewBox="187 242 1410 352"
+      role="img"
+      aria-label="BarnDog"
+      className={cn("w-auto", ink, className)}
     >
-      <rect width="32" height="32" rx="8" fill="var(--brand)" />
-      <path
-        d="M8 15.5 16 9l8 6.5V23a1 1 0 0 1-1 1h-4.5v-5.5h-5V24H9a1 1 0 0 1-1-1z"
-        fill="none"
-        stroke="white"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
+      <use href="/barndog-logo.svg#logo" />
+    </svg>
+  );
+}
+
+/** The mark alone, where the name doesn't fit. */
+export function LogoMark({ className = "h-6" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="187 242 352 352"
+      role="img"
+      aria-label="BarnDog"
+      className={cn("w-auto", ink, className)}
+    >
+      <use href="/barndog-icon.svg#icon" />
     </svg>
   );
 }

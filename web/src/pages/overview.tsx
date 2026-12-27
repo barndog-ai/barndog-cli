@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { KindIcon } from "@/components/kind-icon";
 import { PageHeader } from "@/components/page-header";
 import { PageLink } from "@/components/page-link";
 import { ErrorState } from "@/components/load-state";
@@ -48,7 +49,13 @@ function KindCard({ kind, assets }: { kind: AssetKind; assets: WebAsset[] }) {
       className="group flex flex-col gap-3 rounded-xl border bg-card p-3 sm:gap-6 sm:p-5 transition-colors hover:border-foreground/15 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="truncate text-sm font-medium">{words.many}</p>
+        <p className="flex min-w-0 items-center gap-2 text-sm font-medium">
+          <KindIcon
+            kind={kind}
+            className="hidden size-4 shrink-0 text-muted-foreground sm:block"
+          />
+          <span className="truncate">{words.many}</span>
+        </p>
         <ArrowRightIcon className="hidden size-4 shrink-0 text-muted-foreground sm:block transition-transform duration-200 ease-(--ease-out) group-hover:translate-x-0.5" />
       </div>
       <div className="space-y-1">

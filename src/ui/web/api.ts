@@ -21,6 +21,7 @@ import type {
   HarnessesApplied,
   HarnessStatus,
 } from "../../features/environment/harnesses.js";
+import type { AuthStatus } from "../../features/auth/session.js";
 import type { SyncEvent } from "../../features/environment/events.js";
 import type { DoctorReport } from "../../features/doctor/check.js";
 import type { PackageDetails } from "../../features/inventory/show.js";
@@ -85,7 +86,7 @@ export type AppState = {
     mode: WorkspaceMode;
     /** The server or repository; null for a local folder alone. */
     label: string | null;
-    /** A local folder active beside a Git or Cloud workspace. */
+    /** The local folder, on its own or active beside a Git or Cloud workspace. */
     localFolder: string | null;
   };
   home: string;
@@ -97,6 +98,13 @@ export type AppState = {
   catalogProblem: Problem | null;
   assets: WebAsset[];
   moving: { kind: string; name: string; to: string }[];
+};
+
+/** Who is signed in to the Cloud workspace, and in which organization. */
+export type WebAccount = {
+  server: string;
+  organization: Pick<AuthStatus["context"]["organization"], "name" | "slug">;
+  developer: Pick<AuthStatus["context"]["developer"], "name" | "slug" | "role">;
 };
 
 /**
@@ -166,6 +174,7 @@ const serverVariable = z.object({
 /** Request bodies, one per route. */
 export const inputs = {
   state: z.object({}),
+  account: z.object({}),
   sync: z.object({}),
   changeAssets: z
     .object({
@@ -268,6 +277,7 @@ type Input<K extends keyof typeof inputs> = z.infer<(typeof inputs)[K]>;
 /** The value each route answers with. */
 type Outputs = {
   state: AppState;
+  account: WebAccount;
   sync: { events: SyncEvent[] };
   changeAssets: SelectionOutcome;
   renameAsset: Applied;

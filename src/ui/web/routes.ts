@@ -16,6 +16,7 @@ import type {
   InventoryItem,
   InventoryOptions,
 } from "../../features/inventory/index.js";
+import type { AuthStatus } from "../../features/auth/session.js";
 import type { SyncEvent } from "../../features/environment/events.js";
 import type { SyncOptions } from "../../features/environment/sync.js";
 import type {
@@ -76,6 +77,7 @@ import {
   type Api,
   type AppState,
   type RouteName,
+  type WebAccount,
   type WebAsset,
   type WebKnowledge,
   type WebSetPreview,
@@ -90,6 +92,7 @@ import {
  */
 export type WebOperations = {
   runtime: RuntimeContext;
+  account: () => Promise<AuthStatus>;
   inventory: (options?: InventoryOptions) => Promise<Inventory>;
   searchCatalog: (kind: AssetKind) => Promise<CatalogAsset[]>;
   synchronize: (
@@ -302,8 +305,7 @@ async function appState(ops: WebOperations): Promise<AppState> {
     workspace: {
       mode,
       label: mode === "local" ? null : inventory.server,
-      localFolder:
-        mode === "local" ? null : (settings.localWorkspace?.path ?? null),
+      localFolder: settings.localWorkspace?.path ?? null,
     },
     home: runtime.home,
     harnesses,
@@ -312,6 +314,22 @@ async function appState(ops: WebOperations): Promise<AppState> {
     catalogProblem: catalog.problem,
     assets,
     moving: inventory.moving,
+  };
+}
+
+/** The identity Settings shows, without the rest of the server's answer. */
+async function webAccount(ops: WebOperations): Promise<WebAccount> {
+  const { server, context } = await ops.account();
+  const { organization, developer } = context;
+
+  return {
+    server,
+    organization: { name: organization.name, slug: organization.slug },
+    developer: {
+      name: developer.name,
+      slug: developer.slug,
+      role: developer.role,
+    },
   };
 }
 
@@ -394,6 +412,7 @@ async function updateImports(
 /** Every route's handler; `satisfies` checks each answers what `Api` promises. */
 export const handlers = {
   state: route(inputs.state, (_, ops) => appState(ops)),
+  account: route(inputs.account, (_, ops) => webAccount(ops)),
   sync: route(inputs.sync, async (_, ops) => ({
     events: await ops.synchronize(undefined, { prompt: false }),
   })),

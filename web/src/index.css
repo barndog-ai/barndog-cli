@@ -53,6 +53,7 @@
 
 /* BarnDog's brand red, #C54836, is the one accent; everything else is neutral. */
 :root {
+  --logo-ink: #171717;
   --brand: oklch(0.57 0.163 30.9);
   --background: oklch(1 0 0);
   --foreground: oklch(0.16 0.004 30);
@@ -87,6 +88,7 @@
 }
 
 .dark {
+  --logo-ink: #fff9f0;
   --brand: oklch(0.64 0.16 31);
   --background: oklch(0.155 0.003 30);
   --foreground: oklch(0.97 0.002 30);

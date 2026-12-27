@@ -5,7 +5,6 @@
 import { useEffect } from "react";
 import {
   ActivityIcon,
-  FileIcon,
   PlusIcon,
   RefreshCwIcon,
   ArrowRightIcon,
@@ -21,6 +20,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { addRequest } from "./add-dialog";
+import { KindIcon } from "./kind-icon";
 import { StateBadge } from "./state-badge";
 import { useSync } from "@/lib/actions";
 import { createStore } from "@/lib/store";
@@ -42,6 +42,7 @@ const destinations = [
   { path: "/variables", label: "MCP variables" },
   { path: "/adopt", label: "Adopt" },
   { path: "/doctor", label: "Doctor" },
+  { path: "/settings", label: "Settings" },
 ];
 
 export function CommandPalette() {
@@ -81,7 +82,7 @@ export function CommandPalette() {
       className="animate-none! sm:max-w-xl"
     >
       <Command filter={paletteScore}>
-        <CommandInput placeholder="Search pages, assets and actions…" />
+        <CommandInput placeholder="Search pages, assets and actions" />
         <CommandList className="max-h-96">
           <CommandEmpty>Nothing matches.</CommandEmpty>
           <CommandGroup heading="Actions">
@@ -147,7 +148,7 @@ export function CommandPalette() {
                     )
                   }
                 >
-                  <FileIcon />
+                  <KindIcon kind={asset.kind} />
                   <span className="truncate">{asset.installedName}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {kinds[asset.kind].one}

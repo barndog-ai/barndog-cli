@@ -5,22 +5,19 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ActivityIcon,
-  BlocksIcon,
-  BookOpenIcon,
-  CommandIcon,
-  HomeIcon,
-  KeyRoundIcon,
-  LayersIcon,
-  MonitorIcon,
-  MoonIcon,
-  PlugIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-  SunIcon,
-  ImportIcon,
-  WebhookIcon,
-} from "lucide-react";
+  IconBook,
+  IconDeviceDesktop,
+  IconHome,
+  IconKey,
+  IconMoon,
+  IconPackageImport,
+  IconSettings,
+  IconStack2,
+  IconStethoscope,
+  IconSun,
+  IconTerminal2,
+} from "@tabler/icons-react";
+import { CommandIcon, RefreshCwIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -49,7 +46,8 @@ import {
 import { Dialogs } from "@/components/dialogs";
 import { AddDialog } from "@/components/add-dialog";
 import { CommandPalette, paletteOpen } from "@/components/command-palette";
-import { Logo } from "@/components/logo";
+import { KindIcon } from "@/components/kind-icon";
+import { Logo, LogoMark } from "@/components/logo";
 import { PageLink } from "@/components/page-link";
 import { useTheme } from "@/components/theme-provider";
 import { useSync } from "@/lib/actions";
@@ -66,6 +64,7 @@ import { VariablesPage } from "@/pages/variables";
 import { AdoptPage } from "@/pages/adopt";
 import { DoctorPage } from "@/pages/doctor";
 import { KnowledgePage } from "@/pages/knowledge";
+import { SettingsPage } from "@/pages/settings";
 import { NotFoundPage, SessionEndedPage } from "@/pages/not-found";
 
 type NavItem = {
@@ -85,7 +84,7 @@ const attentionOf = (kind: "skill" | "mcp" | "hook") => (state: AppState) =>
 
 const navGroups: { label?: string; items: NavItem[] }[] = [
   {
-    items: [{ path: "/", label: "Overview", icon: <HomeIcon /> }],
+    items: [{ path: "/", label: "Overview", icon: <IconHome /> }],
   },
   {
     label: "Assets",
@@ -93,34 +92,34 @@ const navGroups: { label?: string; items: NavItem[] }[] = [
       {
         path: "/skills",
         label: "Skills",
-        icon: <SparklesIcon />,
+        icon: <KindIcon kind="skill" />,
         count: countOf("skill"),
         attention: attentionOf("skill"),
       },
       {
         path: "/mcp",
         label: "MCP servers",
-        icon: <PlugIcon />,
+        icon: <KindIcon kind="mcp" />,
         count: countOf("mcp"),
         attention: attentionOf("mcp"),
       },
       {
         path: "/hooks",
         label: "Hooks",
-        icon: <WebhookIcon />,
+        icon: <KindIcon kind="hook" />,
         count: countOf("hook"),
         attention: attentionOf("hook"),
       },
       {
         path: "/sets",
         label: "Sets",
-        icon: <LayersIcon />,
+        icon: <IconStack2 />,
         shown: (state) => state.workspace.mode !== "local",
       },
       {
         path: "/knowledge",
         label: "Knowledge",
-        icon: <BookOpenIcon />,
+        icon: <IconBook />,
         shown: (state) => state.workspace.mode !== "local",
       },
     ],
@@ -128,10 +127,10 @@ const navGroups: { label?: string; items: NavItem[] }[] = [
   {
     label: "This machine",
     items: [
-      { path: "/tools", label: "Coding tools", icon: <BlocksIcon /> },
-      { path: "/variables", label: "MCP variables", icon: <KeyRoundIcon /> },
-      { path: "/adopt", label: "Adopt", icon: <ImportIcon /> },
-      { path: "/doctor", label: "Doctor", icon: <ActivityIcon /> },
+      { path: "/tools", label: "Coding tools", icon: <IconTerminal2 /> },
+      { path: "/variables", label: "MCP variables", icon: <IconKey /> },
+      { path: "/adopt", label: "Adopt", icon: <IconPackageImport /> },
+      { path: "/doctor", label: "Doctor", icon: <IconStethoscope /> },
     ],
   },
 ];
@@ -147,6 +146,7 @@ const pages: Record<string, () => ReactNode> = {
   "/variables": () => <VariablesPage />,
   "/adopt": () => <AdoptPage />,
   "/doctor": () => <DoctorPage />,
+  "/settings": () => <SettingsPage />,
 };
 
 const pageTitles: Record<string, string> = {
@@ -160,6 +160,7 @@ const pageTitles: Record<string, string> = {
   "/variables": "MCP variables",
   "/adopt": "Adopt",
   "/doctor": "Doctor",
+  "/settings": "Settings",
 };
 
 /**
@@ -214,35 +215,25 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
   );
 }
 
-function workspaceText(state: AppState) {
-  const { mode, label } = state.workspace;
-  if (mode === "local") {
-    return "Local folder";
-  }
-
-  return label ?? (mode === "git" ? "Git repo" : "Cloud Workspace");
-}
+const settingsItem: NavItem = {
+  path: "/settings",
+  label: "Settings",
+  icon: <IconSettings />,
+};
 
 function AppSidebar() {
   const state = useAppState();
 
   return (
-    <Sidebar collapsible="icon" variant="inset">
+    <Sidebar collapsible="icon">
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<SidebarLink to="/" />}>
-              {/* The button sizes its icons for a normal row. */}
-              <Logo className="size-8!" />
-              <span className="grid min-w-0 flex-1 text-left leading-tight">
-                <span className="truncate text-sm font-semibold">BarnDog</span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {state.data ? workspaceText(state.data) : "Loading…"}
-                </span>
-              </span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <SidebarLink
+          to="/"
+          className="flex h-10 items-center rounded-md px-2 focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+        >
+          <Logo className="h-6 group-data-[collapsible=icon]:hidden" />
+          <LogoMark className="hidden h-6 group-data-[collapsible=icon]:block" />
+        </SidebarLink>
       </SidebarHeader>
       <SidebarContent>
         {navGroups.map((group, index) => (
@@ -269,7 +260,10 @@ function AppSidebar() {
         ))}
       </SidebarContent>
       <SidebarFooter>
-        <ThemeMenu />
+        <SidebarMenu>
+          <ThemeItem />
+          <NavLink item={settingsItem} />
+        </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
   );
@@ -277,9 +271,9 @@ function AppSidebar() {
 
 const themeCycle = { system: "light", light: "dark", dark: "system" } as const;
 const themeIcon = {
-  system: <MonitorIcon />,
-  light: <SunIcon />,
-  dark: <MoonIcon />,
+  system: <IconDeviceDesktop />,
+  light: <IconSun />,
+  dark: <IconMoon />,
 };
 
 const themeLabel = {
@@ -288,22 +282,20 @@ const themeLabel = {
   dark: "Dark theme",
 };
 
-function ThemeMenu() {
+function ThemeItem() {
   const { theme, setTheme } = useTheme();
   const tooltip = useCollapsedTooltip(themeLabel[theme]);
 
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          tooltip={tooltip}
-          onClick={() => setTheme(themeCycle[theme])}
-        >
-          {themeIcon[theme]}
-          <span>{themeLabel[theme]}</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    </SidebarMenu>
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        tooltip={tooltip}
+        onClick={() => setTheme(themeCycle[theme])}
+      >
+        {themeIcon[theme]}
+        <span>{themeLabel[theme]}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
 
@@ -366,7 +358,7 @@ function Header() {
           className="hidden w-56 justify-between text-muted-foreground sm:inline-flex"
           onClick={() => paletteOpen.set(true)}
         >
-          <span>Search…</span>
+          <span>Search</span>
           <KbdGroup>
             <Kbd>{onMac ? <CommandIcon className="size-3" /> : "Ctrl"}</Kbd>
             <Kbd>K</Kbd>

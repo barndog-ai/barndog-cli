@@ -22,7 +22,7 @@ export function SessionEndedPage() {
   return (
     <main className="grid min-h-svh place-items-center p-6">
       <div className="w-full max-w-sm space-y-4 text-center">
-        <Logo className="mx-auto size-10" />
+        <Logo className="mx-auto h-9" />
         <h1 className="text-lg font-semibold">
           Open BarnDog from your terminal
         </h1>

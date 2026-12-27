@@ -7,6 +7,7 @@ export type Fix = { fix?: string; command?: string };
  */
 const pages = [
   { command: "barndog status", path: "/", name: "Overview" },
+  { command: "barndog auth status", path: "/settings", name: "Settings" },
   { command: "barndog doctor", path: "/doctor", name: "Doctor" },
   { command: "barndog harnesses", path: "/tools", name: "Coding tools" },
   { command: "barndog mcp env", path: "/variables", name: "MCP variables" },
