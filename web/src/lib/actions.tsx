@@ -189,6 +189,9 @@ function nextStep(
     : undefined;
 }
 
+/** The message still offering to settle a clash. */
+let clashMessage: string | undefined;
+
 /** Tells the person what a change did, and offers the next step it left. */
 function reportResult(
   id: string,
@@ -197,6 +200,7 @@ function reportResult(
     done: string;
     events: readonly SyncEvent[];
     notes: readonly string[];
+    expected: boolean;
   },
 ) {
   const { route, done, events } = result;
@@ -210,24 +214,40 @@ function reportResult(
     ...notes.slice(0, 1),
   ];
 
-  const troubled = problems.length > 0 || notes.length > 0;
+  const troubled =
+    problems.length > 0 ||
+    summary.notices.length > 0 ||
+    (result.notes.length > 0 && !result.expected);
+
   // A change to one thing says it all in its title, and one note in its description.
   const more = counted || problems.length > 0 || notes.length > 1;
 
-  // A clash waits for an answer, so its message stays until it's closed.
-  const troubleMs = summary.clashes.length ? Infinity : PROBLEM_MS;
+  const [clash] = summary.clashes;
+  // A clash waits for an answer, so its message stays until it's closed or the
+  // next change says what's left.
+  const troubleMs = clash ? Infinity : PROBLEM_MS;
+  if (clashMessage && clashMessage !== id) {
+    toast.dismiss(clashMessage);
+  }
+
+  clashMessage = clash ? id : undefined;
 
   showResult(id, {
     title: done,
     description: sentences.join(" ") || undefined,
     type: troubled ? "warning" : "success",
-    duration: troubled ? troubleMs : SUCCESS_MS,
+    duration: troubled || notes.length ? troubleMs : SUCCESS_MS,
     action: nextStep(summary, {
       title: done,
       summary: headline,
       rows: more ? [...result.notes, ...summary.rows] : [],
     }),
   });
+
+  // Turning a tool on is when it's found to have something of its own.
+  if (clash && route === "changeHarnesses") {
+    clashRequest.set(clash);
+  }
 }
 
 export type RunOptions<K extends RouteName> = {
@@ -237,6 +257,8 @@ export type RunOptions<K extends RouteName> = {
   done: string | ((output: Output<K>) => string);
   /** What to know about it that no sync event says. */
   notes?: (output: Output<K>) => string[];
+  /** The notes say what else happened as asked, not what went wrong. */
+  expected?: boolean;
 };
 
 /**
@@ -296,6 +318,7 @@ export function useRun() {
           done,
           events: eventsOf(output),
           notes: options.notes?.(output) ?? [],
+          expected: options.expected ?? false,
         });
 
         return output;

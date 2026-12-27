@@ -178,6 +178,7 @@ function Settle({
         {
           pending: `Replacing ${name} in ${inTools}…`,
           done: `${name} from ${origin} is in all your tools`,
+          expected: true,
           notes: () => [
             `The one from ${inTools} is backed up. Restore it on the Adopt page.`,
           ],
@@ -212,6 +213,7 @@ function Settle({
         {
           pending: `Adopting ${name} from ${harnessShort[copy.harness]}…`,
           done: `BarnDog manages your ${name} in all your tools`,
+          expected: true,
           notes: (output) => output.notes.map((note) => note.text),
         },
       );
@@ -282,11 +284,6 @@ function Settle({
           detail={`It's disabled on this machine${keptIn.length ? ` and leaves ${toolNames(keptIn)}` : ""}. The one in ${inTools} stays as it is.`}
         />
       </RadioGroup>
-      {reason ? (
-        <p className="text-sm text-pretty text-muted-foreground">
-          BarnDog can't copy the one in {inTools} to your other tools: {reason}
-        </p>
-      ) : null}
       {choice === RENAME ? (
         <Field data-invalid={problem ? true : undefined}>
           <FieldLabel htmlFor="tool-clash-name">
@@ -303,6 +300,11 @@ function Settle({
           />
           {problem ? <FieldError>{problem}</FieldError> : null}
         </Field>
+      ) : null}
+      {reason ? (
+        <p className="text-sm text-pretty text-muted-foreground">
+          BarnDog can't copy the one in {inTools} to your other tools: {reason}
+        </p>
       ) : null}
       <DialogFooter>
         <Button

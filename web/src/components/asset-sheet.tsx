@@ -63,14 +63,14 @@ const awaitsSync: ReadonlySet<AssetState> = new Set([
   "removing",
 ]);
 
-/** Values as the terminal shows them, all in one font. */
-const mono = (text: string) => (
-  <span className="font-mono text-xs break-words">{text}</span>
-);
-
 /** What selects an asset: sets, by name, or the person's own pick. */
+const selectors: Record<string, string> = {
+  individual: "you",
+  local: "local folder",
+};
+
 const selectedBy = (via: readonly string[]) =>
-  via.map((by) => (by === "individual" ? "you" : `${by} set`)).join(", ");
+  via.map((by) => selectors[by] ?? `${by} set`).join(", ");
 
 function toolsText({ state, harnesses }: WebAsset) {
   if (harnesses.length) {
@@ -86,7 +86,7 @@ function toolsText({ state, harnesses }: WebAsset) {
 
 function originText({ origin, state }: WebAsset, offline: boolean) {
   if (origin !== "—") {
-    return mono(origin);
+    return origin;
   }
 
   if (offline) {
@@ -129,19 +129,19 @@ function placeRows(asset: WebAsset, offline: boolean) {
   const rows: [string, ReactNode][] = [];
   if (asset.installedName !== asset.name) {
     rows.push(
-      ["Original name", mono(asset.name)],
-      ["Name on this machine", mono(asset.installedName)],
+      ["Original name", asset.name],
+      ["Installed as", asset.installedName],
     );
   }
 
   rows.push(["Origin", originText(asset, offline)]);
 
   if (asset.via.length) {
-    rows.push(["Selected by", mono(selectedBy(asset.via))]);
+    rows.push(["Selected by", selectedBy(asset.via)]);
   }
 
   if (asset.state !== "available") {
-    rows.push(["Coding tools", mono(toolsText(asset))]);
+    rows.push(["Coding tools", toolsText(asset)]);
   }
 
   return rows;
@@ -264,10 +264,7 @@ function PackageFacts({
 
   return (
     <Facts
-      rows={[
-        ...rows,
-        ["Version", mono(data ? versionText(data.version) : unknown)],
-      ]}
+      rows={[...rows, ["Version", data ? versionText(data.version) : unknown]]}
     />
   );
 }

@@ -33,6 +33,7 @@ export function SetAside() {
         {
           pending: `Restoring ${item.name}…`,
           done: `Your ${item.name} is back in ${tools}`,
+          expected: true,
           notes: (output) =>
             output.disabled.map(
               ({ name, origin }) => `${name} from ${origin} is disabled.`,

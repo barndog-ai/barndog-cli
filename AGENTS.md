@@ -110,6 +110,16 @@ A file does one job you can name in a few words: a command group, a sync phase, 
 
 Commands render tables and key/value blocks through `src/ui/format.ts` and end failures with a `Fix:` command (`CliError` in `src/errors.ts`). `--json` prints the underlying data instead, and failures print `{"error":{"message","fix","command"}}` on stderr (`fix` and `command` only when present; a change that needs override decisions adds `decisions`, each `{assetId, kind, name}`) with the same exit code. Asset and set commands open a searchable picker (`src/ui/pick.ts`) only when the name is omitted in an interactive terminal; `--json`, `--no-interactive`, `CI`, or a non-TTY make missing names fail with a usage hint. Pickers draw from the right source: `install` from the catalog minus what is selected, `remove`/`disable`/`enable`/`rename` from the local inventory (`src/features/inventory/`). Bare `barndog` runs setup, as `barndog init` does, when `~/.barndog/config.yaml` doesn't exist yet and it runs in a terminal; otherwise it prints help grouped into Get started, Assets, Working copy & review, and Workspace sections.
 
+### The local page
+
+`barndog ui` (`src/commands/ui.ts`, `src/ui/web/`, `web/`) serves a page that calls the same `CommandContext` operations the commands do.
+
+- Nothing the page runs may ask in the terminal: nobody is looking there. `serveUi()` turns off every prompt a sync can open (both members of `clashPrompt`); a new prompt must be turned off there too, reported as a typed event, and answered on the page. A choice the person cancels is a neutral message, never an error.
+- Icons for Skills, MCP servers, Hooks and Knowledge are the BarnDog platform's Tabler icons (`web/src/components/kind-icon.tsx`), and the logo is its `barndog-logo.svg`.
+- Labels on buttons, menus and search boxes don't end in "…"; only a message about work still running does. Destructive actions come last. A state is a colored word, without a dot beside it.
+- A control stays where it is whatever is typed or filtered: hide it only when the page has no data for it.
+- Name things for the person ("Selected by you", "Original name"), not by internal terms such as `individual` or "published as".
+
 ## Architecture
 
 Commander.js owns command parsing, argument validation, and generated help. Inquirer is responsible for interactive prompts.
@@ -125,7 +135,7 @@ src/
 ├── harnesses/              # Native adapters, hook profiles, registry and detection
 ├── config/                 # Settings, installation state and build-time config
 ├── shared/                 # Feature-free helpers: lookups, patterns, value guards, files, locks, shell quoting
-├── ui/                     # Prompts, result formatting and shared theme
+├── ui/                     # Prompts, result formatting, shared theme and the server behind `barndog ui`
 └── tests/                  # Command, workflow and filesystem coverage
 ```
 

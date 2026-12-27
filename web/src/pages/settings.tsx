@@ -57,10 +57,6 @@ function Commands({ rows }: { rows: { does: string; command: string }[] }) {
   );
 }
 
-const mono = (text: string) => (
-  <span className="font-mono text-xs break-all">{text}</span>
-);
-
 const roles: Record<string, string> = {
   organization_admin: "Organization admin",
 };
@@ -84,7 +80,7 @@ function Account() {
     <Facts
       rows={[
         ["Organization", organization.name],
-        ["Server", mono(server)],
+        ["Server", server],
         ["Signed in as", `${developer.name} (@${developer.slug})`],
         ["Role", roles[developer.role] ?? "Developer"],
       ]}
@@ -96,11 +92,11 @@ function Account() {
 function sourceRows({ workspace, home }: AppState) {
   const rows: [string, ReactNode][] = [];
   if (workspace.mode === "git" && workspace.label) {
-    rows.push(["Git repository", mono(workspace.label)]);
+    rows.push(["Git repository", workspace.label]);
   }
 
   if (workspace.localFolder) {
-    rows.push(["Local folder", mono(tildePath(workspace.localFolder, home))]);
+    rows.push(["Local folder", tildePath(workspace.localFolder, home)]);
   }
 
   return rows;

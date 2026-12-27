@@ -25,7 +25,9 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
           <dt className="text-muted-foreground">{label}</dt>
-          <dd className="min-w-0">{value}</dd>
+          <dd className="min-w-0 self-center font-mono text-xs wrap-break-word">
+            {value}
+          </dd>
         </div>
       ))}
     </dl>

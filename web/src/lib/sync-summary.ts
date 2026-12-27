@@ -14,6 +14,7 @@ import {
   harnessShort,
   kinds,
   plural,
+  toolNames,
   type AssetKind,
   type Harness,
   type SyncEvent,
@@ -123,12 +124,16 @@ function groupChanges(events: readonly SyncEvent[]) {
 const cantRun = (event: SyncEvent) =>
   event.type === "unsupported" && event.cause.type === "missing-requirement";
 
+const toolClashText = ({ name, places }: ToolClashEvent) =>
+  `${toolNames(places.map(({ harness }) => harness))} already ${places.length === 1 ? "has" : "have"} ${name}`;
+
 /** The phrases for what a sync left undone, counted; nothing for a count of none. */
 function problemsIn(events: readonly SyncEvent[]): Problem[] {
   const count = (type: SyncEvent["type"]) =>
     events.filter((event) => event.type === type).length;
 
-  const nameClashes = count("clash") + count("foreign");
+  const clashes = clashesIn(events);
+  const [clash] = clashes;
 
   const brokenHooks = new Set(
     events.flatMap((e) =>
@@ -139,8 +144,11 @@ function problemsIn(events: readonly SyncEvent[]): Problem[] {
   const found: (Problem & { count: number })[] = [
     {
       about: "clash",
-      count: nameClashes,
-      text: `${plural(nameClashes, "name clash", "name clashes")} skipped`,
+      count: clashes.length,
+      text:
+        clashes.length === 1 && clash?.type === "foreign"
+          ? toolClashText(clash)
+          : `${plural(clashes.length, "name clash", "name clashes")} skipped`,
     },
     {
       about: "invalid",

@@ -202,7 +202,7 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
       {count !== null ? (
         <SidebarMenuBadge
           data-numeric
-          className={attention ? "text-warning" : "text-muted-foreground"}
+          className={attention ? "text-warning!" : "text-muted-foreground"}
         >
           {count}
           {attention ? (
