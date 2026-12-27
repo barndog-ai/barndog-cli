@@ -38,8 +38,10 @@ export type UninstallSurvey = {
   /** `~/.barndog/`, which uninstall deletes. */
   root: string;
   installed: InstalledAsset[];
-  /** Adopted assets whose originals can still be put back. */
+  /** The developer's own assets BarnDog adopted or set aside, which can still be put back. */
   adopted: AdoptedAsset[];
+  /** Folders holding the only copy of an original set aside for a workspace asset. */
+  backups: string[];
   /** The local workspace folder, which uninstall can keep inside `~/.barndog/`. */
   workspace?: string;
   /** Servers this machine is signed in to. */
@@ -133,6 +135,12 @@ export function mcpVariables(state: State): McpVariable[] {
   }));
 }
 
+/** The folders of originals set aside for a workspace asset. When the setup stays, the workspace's copy stays too, so these are the developer's only ones. */
+export const backupFolders = async (home: string) =>
+  (await readAdoptions(home))
+    .filter((record) => record.instead && record.status !== "undone")
+    .map((record) => barndogPaths(home).adoption(record.id).folder);
+
 export async function uninstallSurvey(
   runtime: RuntimeContext,
 ): Promise<UninstallSurvey> {
@@ -155,6 +163,7 @@ export async function uninstallSurvey(
 
   return {
     root,
+    backups: await backupFolders(home),
     installed: installedAssets(state),
     adopted: adoptions
       .filter((record) => record.status !== "undone")

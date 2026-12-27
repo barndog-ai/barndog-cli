@@ -4,8 +4,8 @@
  * BarnDog's copies install in their place. `undo.ts` puts them back.
  */
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import { stringify } from "yaml";
 
@@ -19,6 +19,7 @@ import { ifExists, writeAtomic } from "../../shared/files.js";
 import { defined } from "../../shared/lookup.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import type { SyncEvent } from "../environment/events.js";
+import type { ClashResolver } from "../environment/names.js";
 import { synchronize } from "../environment/sync.js";
 import { locked } from "../environment/transaction.js";
 import { ensureLocalWorkspace } from "../imports/local.js";
@@ -33,14 +34,16 @@ import {
 } from "../mcps/import.js";
 import { writePackage } from "../workspace/directory.js";
 import { localRepoSource } from "../workspace/repo-source.js";
+import { originLabel } from "../server/origin.js";
 import { copyFingerprint, installed } from "./copies.js";
-import { takeOut } from "./originals.js";
+import { backUpSettings, takeOut } from "./originals.js";
 import { restore } from "./restore.js";
 import {
-  readAdoptions,
+  assertNoneUnfinished,
   writeAdoption,
   type Adoption,
   type NativeAssetKind,
+  type WorkspaceAsset,
 } from "./record.js";
 import {
   findNativeAssets,
@@ -118,6 +121,8 @@ type AdoptionNote = {
 export type AdoptionResult = {
   id: string;
   adopted: PlannedAsset[];
+  /** Workspace assets disabled for the adopted ones, until undo. */
+  replaced: WorkspaceAsset[];
   /** Where the originals wait until undo. */
   backup: string;
   /** What to do before an adopted asset works. */
@@ -194,16 +199,7 @@ export async function adoptNative(
   const { home } = runtime;
 
   return locked(runtime, async () => {
-    const unfinished = (await readAdoptions(home)).find(
-      (record) => record.status === "pending",
-    );
-
-    if (unfinished) {
-      throw new CliError(
-        "An earlier adoption didn't finish. Undo it before adopting more.",
-        `barndog adopt undo ${unfinished.id}`,
-      );
-    }
+    await assertNoneUnfinished(home);
 
     const { found, skipped } = await findNativeAssets(runtime);
     const plan = adoptionPlan({ assets: found, skipped }, keys);
@@ -251,10 +247,10 @@ export async function adoptNative(
     };
 
     // Undo removes every copy, so none may be there already.
-    for (const item of record.items) {
-      if ((await ifExists(lstat(item.copy))) !== null) {
+    for (const { copy, name } of record.items) {
+      if (copy && (await ifExists(lstat(copy))) !== null) {
         throw new CliError(
-          `${item.copy} already exists, so ${item.name} can't be adopted.`,
+          `${copy} already exists, so ${name} can't be adopted.`,
           "barndog adopt --dry-run",
         );
       }
@@ -265,7 +261,7 @@ export async function adoptNative(
     const values = { forget: async () => {} };
 
     try {
-      const events = await apply(
+      const { events, replaced } = await apply(
         { record, plan, sourceOf, workspace, keep, values },
         runtime,
       );
@@ -273,6 +269,7 @@ export async function adoptNative(
       return {
         id,
         adopted: plan,
+        replaced,
         backup: paths.folder,
         ...adoptionNotes(plan, sourceOf, keep),
         signIn: await signInTools(
@@ -300,6 +297,47 @@ export async function adoptNative(
   });
 }
 
+/**
+ * Settles each clash between an adopted asset and a workspace asset for the
+ * adopted one, which the developer chose, and lists what that disables. Other
+ * clashes stay undecided. The record names each asset before the sync disables
+ * it, so undo can always enable it again.
+ */
+function preferAdopted(record: Adoption, home: string) {
+  const replaced: WorkspaceAsset[] = [];
+  const itemOf = (id: string) =>
+    record.items.find((item) => item.assetId === id);
+
+  const resolver: ClashResolver = async ({ kind, installed, incoming }) => {
+    const [item, other] = itemOf(installed.id)
+      ? [itemOf(installed.id), incoming]
+      : [itemOf(incoming.id), installed];
+
+    if (!item?.copy) {
+      return undefined;
+    }
+
+    const asset: WorkspaceAsset = {
+      id: other.id,
+      kind,
+      name: other.name,
+      origin: originLabel(other.origin),
+    };
+
+    replaced.push(asset);
+    record.replaced = [
+      ...(record.replaced ?? []),
+      { ...asset, copy: item.copy },
+    ];
+
+    await writeAdoption(record, home);
+
+    return other === incoming ? "skip-incoming" : "replace-installed";
+  };
+
+  return { replaced, resolver };
+}
+
 async function apply(
   input: {
     record: Adoption;
@@ -311,7 +349,7 @@ async function apply(
     values: { forget: () => Promise<void> };
   },
   runtime: RuntimeContext,
-): Promise<SyncEvent[]> {
+): Promise<Pick<AdoptionResult, "events" | "replaced">> {
   const { home } = runtime;
   const { record, plan, sourceOf, workspace } = input;
 
@@ -319,15 +357,19 @@ async function apply(
   const written = new Map<string, string>();
   for (const [index, asset] of plan.entries()) {
     const item = defined(record.items[index], "Each planned asset has an item");
-    if (!written.has(item.copy)) {
-      await writeCopy(item.copy, sourceOf(asset), runtime);
+    const copy = defined(item.copy, "Each adopted asset has a copy");
+    if (!written.has(copy)) {
+      await writeCopy(copy, sourceOf(asset), runtime);
       written.set(
-        item.copy,
-        defined(await copyFingerprint(item, runtime), "The copy was written"),
+        copy,
+        defined(
+          await copyFingerprint({ kind: item.kind, copy }, runtime),
+          "The copy was written",
+        ),
       );
     }
 
-    item.fingerprint = defined(written.get(item.copy), "The copy was written");
+    item.fingerprint = written.get(copy);
   }
 
   const model = await localRepoSource(workspace, runtime).model();
@@ -373,42 +415,27 @@ async function apply(
     runtime,
   );
 
-  // A settings file is saved as the user left it, before BarnDog's first change.
-  for (const item of record.items) {
-    const { original } = item;
-    if (
-      original.type === "entry" &&
-      !record.files.some((saved) => saved.file === original.file)
-    ) {
-      const backup = join(
-        barndogPaths(home).adoption(record.id).settings,
-        `${record.files.length + 1}-${basename(original.file)}`,
-      );
-
-      await mkdir(dirname(backup), { recursive: true });
-      await copyFile(original.file, backup);
-      record.files.push({ file: original.file, backup });
-    }
-  }
-
+  await backUpSettings(record, home);
   await writeAdoption(record, home);
 
   for (const item of record.items) {
     await takeOut(item.harness, item.original, item.backup);
   }
 
+  const { replaced, resolver } = preferAdopted(record, home);
   const events = await synchronize(undefined, runtime, undefined, {
     prompt: false,
+    resolveClash: resolver,
   });
 
   const state = await readState(home);
   const missing = record.items.filter((item) => !installed(item, state));
   if (missing.length) {
     const clashes = events.flatMap((event) =>
-      event.type === "clash" &&
-      missing.some((item) => item.name === event.skipped.name)
+      event.type === "foreign" &&
+      missing.some((item) => item.name === event.name)
         ? [
-            `BarnDog already installs ${assetKinds[event.kind].a} named ${event.installed.name} from ${event.installed.origin}.`,
+            `Something else named ${event.name} is already in ${event.places.map((place) => place.location).join(", ")}.`,
           ]
         : [],
     );
@@ -422,7 +449,7 @@ async function apply(
   record.status = "applied";
   await writeAdoption(record, home);
 
-  return events;
+  return { events, replaced };
 }
 
 async function writeCopy(

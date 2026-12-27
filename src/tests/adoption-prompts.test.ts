@@ -75,6 +75,7 @@ const scan: NativeScan = {
 const result: AdoptionResult = {
   id: "a1",
   adopted: [],
+  replaced: [],
   backup: "/home/dev/.barndog/adoptions/a1",
   signIn: [],
   notes: [
@@ -260,7 +261,7 @@ test("a problem while adopting at setup is reported, not raised", async () => {
     write: (line) => lines.push(line),
   });
 
-  expect(lines.join("\n")).toMatch(/Nothing was adopted[\s\S]*barndog adopt/);
+  expect(lines.join("\n")).toMatch(/Nothing was adopted[\s\S]*barndog init/);
 });
 
 test("adoption output covers empty and partial results", () => {

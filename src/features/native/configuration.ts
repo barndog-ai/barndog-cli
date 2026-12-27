@@ -72,6 +72,40 @@ function json(text: string, file: string) {
   return object(value, file);
 }
 
+/** The MCP server names a tool's settings file holds at its top level, BarnDog's or not. */
+export function mcpServerNames(
+  harness: Harness,
+  file: string,
+  text: string,
+): string[] {
+  let data: Record<string, unknown>;
+  if (file.endsWith(".toml")) {
+    try {
+      data = object(parseToml(text), file);
+    } catch (error) {
+      if (error instanceof CliError) {
+        throw error;
+      }
+
+      throw new CliError(
+        `${file} isn't valid TOML, so BarnDog left it unchanged. Fix it, then sync again.`,
+        "barndog sync",
+        { cause: error },
+      );
+    }
+  } else {
+    data = json(text, file);
+  }
+
+  const servers = adapters[harness].mcp.path.reduce<Record<string, unknown>>(
+    (parent, key) =>
+      parent[key] === undefined ? {} : object(parent[key], file),
+    data,
+  );
+
+  return Object.keys(servers);
+}
+
 /**
  * Replaces or removes one `[mcp_servers.<key>]` entry in Codex's config.toml by
  * cutting its source range out of the text, so comments and unrelated settings

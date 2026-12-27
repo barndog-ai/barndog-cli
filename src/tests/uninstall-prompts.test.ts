@@ -51,6 +51,7 @@ const survey: UninstallSurvey = {
     { kind: "mcp", name: "github", harness: "claude" },
   ],
   adopted: [adopted("claude/mcp/github"), adopted("codex/skill/notes")],
+  backups: [],
   workspace: "/home/dev/.barndog/workspace",
   servers: ["https://barndog.dev"],
   variables: [{ name: "GITHUB_TOKEN", servers: ["github"] }],
@@ -110,9 +111,9 @@ test("the plan says what stays, what goes back and what is deleted for good", ()
   );
 
   expect(removing).not.toMatch(/session-start|knowledge index/);
-  expect(removing).toContain("put back 1 adopted asset where it came from");
+  expect(removing).toContain("put back 1 asset of your own where it came from");
   expect(removing).toContain(
-    "delete 1 adopted asset for good: codex/skill/notes",
+    "delete 1 asset of your own for good: codex/skill/notes",
   );
 
   expect(removing).toContain("sign out of https://barndog.dev");
@@ -163,6 +164,7 @@ test("the result lists what was left, put back and signed out, then the last ste
       },
     ],
     restored: [adopted("claude/mcp/github")],
+    keptBackups: [],
     signedOut: [
       { server: "https://a.example", revoked: true },
       { server: "https://b.example", revoked: false },
@@ -205,6 +207,7 @@ test("in a terminal, uninstall shows the plan and stops unless confirmed", async
           removed: [],
           variables: [],
           restored: [],
+          keptBackups: [],
           signedOut: [],
           root: survey.root,
         };
@@ -240,6 +243,7 @@ test("with nothing of the developer's installed, uninstall doesn't ask what to d
           removed: [],
           variables: [],
           restored: [],
+          keptBackups: [],
           signedOut: [],
           root: survey.root,
         };

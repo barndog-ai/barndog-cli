@@ -549,7 +549,7 @@ test("cloud setup retries authentication only for a missing session", async (t) 
 
   await runSetup(options);
   expect(runLogin).toHaveBeenCalledWith(
-    expect.objectContaining({ force: true, browser: true }),
+    expect.objectContaining({ force: true, browser: true, duringSetup: true }),
     expect.any(Function),
   );
 

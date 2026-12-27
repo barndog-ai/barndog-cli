@@ -263,7 +263,7 @@ test("uninstall needs a choice without a terminal, and --dry-run changes nothing
   const dry = await command(home, ["uninstall", "--remove-all", "--dry-run"]);
   expect(dry.failure).toBeUndefined();
   expect(dry.output.join("\n")).toMatch(
-    /remove 1 Skill, 1 MCP server and 1 Hook[\s\S]*put back 3 adopted assets/,
+    /remove 1 Skill, 1 MCP server and 1 Hook[\s\S]*put back 3 assets of your own/,
   );
 
   expect(await readFile(join(home, ".claude/settings.json"), "utf8")).toBe(
@@ -312,6 +312,7 @@ test("uninstall passes its options to the workflow", async () => {
       uninstallSurvey: async () => ({
         root: "/home/.barndog",
         installed: [],
+        backups: [],
         adopted: [
           {
             key: "claude/mcp/github",
@@ -336,6 +337,7 @@ test("uninstall passes its options to the workflow", async () => {
           removed: [],
           variables: [],
           restored: [],
+          keptBackups: [],
           signedOut: [],
           root: "/r",
         };

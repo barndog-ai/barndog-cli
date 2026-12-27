@@ -102,7 +102,7 @@ const chooseRestored = (adopted: readonly AdoptedAsset[]) =>
   checkbox<string>({
     loop: false,
     message:
-      "Put these adopted assets back where they were? Unchecked ones are deleted.",
+      "Put these assets of yours back where they were? Unchecked ones are deleted.",
     pageSize: checklistPageSize(adopted.length + harnesses.length),
     choices: harnesses.flatMap((harness) => {
       const mine = adopted.filter((item) => item.harness === harness);
@@ -145,7 +145,8 @@ export async function askUninstall(
         {
           name: "Remove them",
           value: false,
-          description: "Adopted assets can go back where they came from.",
+          description:
+            "Your own from before BarnDog can go back where they were.",
         },
       ],
       theme: promptTheme,
@@ -167,6 +168,25 @@ export async function askUninstall(
       })));
 
   return { keepSetup, restore, keepWorkspace, force: choices.force };
+}
+
+/** What stays of `~/.barndog/`, as the end of a sentence about deleting it. */
+function exceptions(
+  kept: { workspace: string | undefined; backups: readonly string[] },
+  runtime: RuntimeContext,
+) {
+  const parts = [
+    ...(kept.workspace
+      ? [`your local workspace in ${displayPath(kept.workspace, runtime)}`]
+      : []),
+    ...(kept.backups.length
+      ? [
+          `your replaced originals in ${kept.backups.map((path) => displayPath(path, runtime)).join(", ")}`,
+        ]
+      : []),
+  ];
+
+  return parts.length ? `, except ${parts.join(" and ")}` : "";
 }
 
 /** What uninstalling with `options` will do. */
@@ -216,14 +236,14 @@ export function renderUninstallPlan(
 
   if (restored.length) {
     step(
-      `put back ${plural(restored.length, "adopted asset")} where ${restored.length === 1 ? "it" : "they"} came from`,
+      `put back ${plural(restored.length, "asset")} of your own where ${restored.length === 1 ? "it" : "they"} came from`,
     );
   }
 
   if (dropped.length) {
     step(
       warn(
-        `delete ${plural(dropped.length, "adopted asset")} for good: ${dropped.map((item) => item.key).join(", ")}`,
+        `delete ${plural(dropped.length, "asset")} of your own for good: ${dropped.map((item) => item.key).join(", ")}`,
       ),
     );
   }
@@ -232,11 +252,15 @@ export function renderUninstallPlan(
     step(`sign out of ${survey.servers.join(", ")}`);
   }
 
-  const workspace = survey.workspace;
+  const { workspace } = survey;
   step(
-    workspace && options.keepWorkspace
-      ? `delete ${root}, except your local workspace in ${displayPath(workspace, runtime)}`
-      : `delete ${root}`,
+    `delete ${root}${exceptions(
+      {
+        workspace: options.keepWorkspace ? workspace : undefined,
+        backups: options.keepSetup ? survey.backups : [],
+      },
+      runtime,
+    )}`,
   );
 
   return lines;
@@ -308,9 +332,10 @@ export function renderUninstall(
   }
 
   lines.push(
-    result.keptWorkspace
-      ? `Deleted ${displayPath(result.root, runtime)}, except your local workspace in ${displayPath(result.keptWorkspace, runtime)}.`
-      : `Deleted ${displayPath(result.root, runtime)}.`,
+    `Deleted ${displayPath(result.root, runtime)}${exceptions(
+      { workspace: result.keptWorkspace, backups: result.keptBackups },
+      runtime,
+    )}.`,
   );
 
   lines.push("", hint(REMOVE_CLI, "Next"));

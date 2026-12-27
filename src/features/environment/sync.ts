@@ -12,6 +12,13 @@ import { type ClashResolver } from "./names.js";
 import { selectionState, withSelection } from "../../config/environment.js";
 import type { SyncEvent } from "./events.js";
 import { heldName, settleNames } from "./settle-names.js";
+import {
+  linksStillOurs,
+  placeFinder,
+  settleForeignNames,
+  type ForeignResolver,
+  type ReservedName,
+} from "./foreign-names.js";
 import { stageAssets } from "./stage.js";
 import { mcpRecords } from "./mcp-records.js";
 import { assertSupportedConfigHomes, startupEntries } from "./own-entries.js";
@@ -56,16 +63,40 @@ export type SyncOptions = {
   checkpoint?: (index: number) => Promise<void>;
   catalog?: AssetCatalog;
   dryRun?: boolean;
-  /** false never prompts, even when a terminal resolver is registered. */
+  /** false never prompts, even when a terminal resolver is registered; a resolver given here still decides. */
   prompt?: boolean;
   resolveClash?: ClashResolver;
+  /** Settles a clash with a Skill or MCP server of the developer's own. */
+  resolveForeign?: ForeignResolver;
+  /** Names the developer's own assets are about to take back. */
+  reserved?: readonly ReservedName[];
   /** How a repo-backed workspace looks for new commits. */
   refresh?: RefreshPolicy;
   source?: WorkspaceSource;
 };
 
-/** The CLI registers a terminal prompt here; library callers default to skipping. */
-export const clashPrompt: { resolver?: ClashResolver } = {};
+/** The CLI registers terminal prompts here; library callers default to skipping. */
+export const clashPrompt: {
+  resolver?: ClashResolver;
+  foreign?: ForeignResolver;
+} = {};
+
+/** Who settles name clashes this run; nobody for a dry run, and no prompt for `prompt: false`. */
+function resolvers(options: SyncOptions): {
+  clash?: ClashResolver;
+  foreign?: ForeignResolver;
+} {
+  if (options.dryRun) {
+    return {};
+  }
+
+  const prompts = options.prompt === false ? {} : clashPrompt;
+
+  return {
+    clash: options.resolveClash ?? prompts.resolver,
+    foreign: options.resolveForeign ?? prompts.foreign,
+  };
+}
 
 /**
  * Locks the environment, plans harness updates and applies journaled writes;
@@ -96,7 +127,12 @@ export async function synchronize(
     const stateFile = barndogPaths(home).state;
     const rawState = await fileText(stateFile);
 
-    const before = await readState(home);
+    const recorded = await readState(home);
+    const before = {
+      ...recorded,
+      links: await linksStillOurs(recorded.links),
+    };
+
     const { native: oldNative, installed: installedState } = before;
 
     let selection = selectionState(settings);
@@ -170,28 +206,49 @@ export async function synchronize(
       message,
     }));
 
+    const ask = resolvers(options);
+    const savedNames = settings.localNames ?? {};
+    const { harnesses } = settings;
+    const placesOf = placeFinder(
+      { harnesses, state: before, reserved: options.reserved },
+      runtime,
+    );
+
     const settled = await settleNames(
       {
         assets: effective.assets,
         invalid,
         state: before,
-        savedNames: settings.localNames ?? {},
-        resolver:
-          options.prompt === false || options.dryRun
-            ? undefined
-            : (options.resolveClash ?? clashPrompt.resolver),
+        savedNames,
+        resolver: ask.clash,
+        takenIn: placesOf,
       },
       runtime,
     );
 
-    const { vanished, localNames, skipped } = settled;
-    events.push(...settled.events);
+    const foreign = await settleForeignNames({
+      assets: effective.assets,
+      // Whatever was just turned down isn't asked about again.
+      skipped: new Set([...settled.skipped, ...settled.disabledAssetIds]),
+      invalid,
+      state: before,
+      localNames: settled.localNames,
+      savedNames,
+      harnesses,
+      placesOf,
+      resolver: ask.foreign,
+    });
+
+    const { vanished } = settled;
+    const { localNames, skipped } = foreign;
+    events.push(...settled.events, ...foreign.events);
     selection = {
       ...selection,
       disabledAssetIds: [
         ...new Set([
           ...selection.disabledAssetIds,
           ...settled.disabledAssetIds,
+          ...foreign.disabledAssetIds,
         ]),
       ],
     };
@@ -203,6 +260,7 @@ export async function synchronize(
       invalid,
       vanished,
       skipped,
+      keptIn: foreign.keptIn,
       localNames,
       state: before,
       source,

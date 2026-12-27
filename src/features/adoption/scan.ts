@@ -37,7 +37,9 @@ import type { RuntimeContext } from "../../runtime.js";
 import { ifExists, readIfExists } from "../../shared/files.js";
 import { slugify, validAssetName } from "../../shared/patterns.js";
 import { asRecord, isRecord } from "../../shared/values.js";
+import { linksStillOurs } from "../environment/foreign-names.js";
 import { discoverSkills, ROOT_TOKEN } from "../imports/discover.js";
+import { nativeAssetKey } from "../native/asset-key.js";
 import { readFolder } from "../imports/folder.js";
 import { renamedSkill } from "../imports/local.js";
 import { convertServer, harnessServers } from "../mcps/import.js";
@@ -112,9 +114,16 @@ type Found = { found: FoundAsset[]; skipped: SkippedAsset[] };
 /** An asset before cross-tool comparison fills in `sameName` and `identical`. */
 type Candidate = Omit<FoundAsset, "key" | "sameName" | "identical" | "copy">;
 
-/** What can be adopted, without the file contents. */
-export async function scanNative(runtime: RuntimeContext): Promise<NativeScan> {
-  const { found, skipped } = await findNativeAssets(runtime);
+/**
+ * What can be adopted, without the file contents. Looks in the tools BarnDog
+ * is saved to manage, unless `harnesses` says which: a sync that enables a
+ * tool, or first sets BarnDog up, saves its tools only at the end.
+ */
+export async function scanNative(
+  runtime: RuntimeContext,
+  harnesses?: readonly Harness[],
+): Promise<NativeScan> {
+  const { found, skipped } = await findNativeAssets(runtime, harnesses);
 
   return { assets: found.map(publicAsset), skipped };
 }
@@ -136,17 +145,19 @@ const publicAsset = (asset: FoundAsset): NativeAsset => ({
 /** Every adoptable asset in the selected tools, with its contents. */
 export async function findNativeAssets(
   runtime: RuntimeContext,
+  harnesses?: readonly Harness[],
 ): Promise<Found> {
   const { home } = runtime;
 
   const settings = await readSettings(home);
-  if (!settings) {
+  const selected = harnesses ?? settings?.harnesses;
+  if (!selected) {
     throw new SetupRequiredError();
   }
 
-  const state = await readState(home);
-  const selected = settings.harnesses;
-  const local = settings.localWorkspace?.path;
+  const recorded = await readState(home);
+  const state = { ...recorded, links: await linksStillOurs(recorded.links) };
+  const local = settings?.localWorkspace?.path;
   /** The local asset a candidate's name collides with; for an MCP server, ignoring case. */
   const taken = async (kind: NativeAssetKind, name: string) => {
     if (kind === "mcp") {
@@ -248,10 +259,10 @@ function compare(candidates: Candidate[]): FoundAsset[] {
 
     return {
       ...candidate,
-      key: assetKey(candidate),
+      key: nativeAssetKey(candidate),
       copy: assetPath("org", candidate.kind, candidate.name),
       sameName: others.map((other) => ({
-        key: assetKey(other),
+        key: nativeAssetKey(other),
         harness: other.harness,
       })),
       identical: others.every((other) =>
@@ -260,9 +271,6 @@ function compare(candidates: Candidate[]): FoundAsset[] {
     };
   });
 }
-
-const assetKey = (asset: Pick<NativeAsset, "harness" | "kind" | "name">) =>
-  `${asset.harness}/${asset.kind}/${asset.name}`;
 
 function sameContent(left: AdoptedContent, right: AdoptedContent) {
   if (left.kind === "mcp" || right.kind === "mcp") {

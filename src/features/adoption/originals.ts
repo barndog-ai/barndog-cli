@@ -3,6 +3,7 @@
  * the disk first, so running it again after a crash does only what is left.
  */
 import {
+  copyFile,
   cp,
   lstat,
   mkdir,
@@ -12,21 +13,27 @@ import {
   symlink,
   unlink,
 } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { parse as parseJsonc } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 
 import { CliError } from "../../errors.js";
-import { adapters, type Harness } from "../../harnesses/registry.js";
+import {
+  adapters,
+  nativeFile,
+  skillDirectory,
+  type Harness,
+} from "../../harnesses/registry.js";
+import { barndogPaths } from "../../config/paths.js";
 import { directoryLinkType } from "../../platform.js";
 import type { RuntimeContext } from "../../runtime.js";
 import { ifExists, readIfExists, writeAtomic } from "../../shared/files.js";
-import { asRecord } from "../../shared/values.js";
-import { errorCode } from "../../shared/values.js";
+import { asRecord, errorCode, isRecord } from "../../shared/values.js";
+import type { NamedKind } from "../environment/names.js";
 import { patchNative, type NativeEntry } from "../native/configuration.js";
-import type { Original } from "./record.js";
+import type { Adoption, Original } from "./record.js";
 
 type EntryOriginal = Extract<Original, { type: "entry" }>;
 
@@ -57,23 +64,90 @@ const nativeEntry = (
   value: original.value,
 });
 
+const settingsData = (file: string, text: string) =>
+  asRecord(file.endsWith(".toml") ? parseToml(text) : parseJsonc(text));
+
+const serverEntry = (
+  harness: Harness,
+  name: string,
+  data: Record<string, unknown>,
+) =>
+  asRecord(
+    adapters[harness].mcp.path.reduce<unknown>(
+      (value, key) => asRecord(value)[key],
+      data,
+    ),
+  )[name];
+
+/** The developer's own Skill or MCP server `name` in one tool, whatever it holds; null when it has none. */
+export async function findOriginal(
+  { harness, kind, name }: { harness: Harness; kind: NamedKind; name: string },
+  home: string,
+): Promise<Original | null> {
+  if (kind === "skill") {
+    const path = join(skillDirectory(harness, home), name);
+    const info = await ifExists(lstat(path));
+    if (!info) {
+      return null;
+    }
+
+    return info.isSymbolicLink()
+      ? { type: "link", path, target: await readlink(path) }
+      : { type: "folder", path };
+  }
+
+  const file = nativeFile(harness, "mcp", home);
+  const text = await readIfExists(file);
+  const value =
+    text === null
+      ? undefined
+      : serverEntry(harness, name, settingsData(file, text));
+
+  if (value !== undefined && !isRecord(value)) {
+    throw new CliError(
+      `${name} in ${file} isn't an MCP server BarnDog can back up.`,
+      `Correct or remove ${name} in that file, then run barndog sync`,
+    );
+  }
+
+  return value ? { type: "entry", kind, file, key: name, value } : null;
+}
+
+/** Saves each settings file as the developer left it, before BarnDog's first change. */
+export async function backUpSettings(record: Adoption, home: string) {
+  const { settings } = barndogPaths(home).adoption(record.id);
+  for (const { original } of record.items) {
+    if (
+      original.type !== "entry" ||
+      record.files.some((saved) => saved.file === original.file)
+    ) {
+      continue;
+    }
+
+    const backup = join(
+      settings,
+      `${record.files.length + 1}-${basename(original.file)}`,
+    );
+
+    await mkdir(settings, { recursive: true });
+    await copyFile(original.file, backup);
+    record.files.push({ file: original.file, backup });
+  }
+}
+
 /** Whether the tool's settings file holds this entry exactly as it was adopted. */
 function holds(text: string | null, harness: Harness, original: EntryOriginal) {
   if (text === null) {
     return false;
   }
 
-  const data = asRecord(
-    original.file.endsWith(".toml") ? parseToml(text) : parseJsonc(text),
-  );
+  const data = settingsData(original.file, text);
 
   if (original.kind === "mcp") {
-    const servers = adapters[harness].mcp.path.reduce<unknown>(
-      (value, key) => asRecord(value)[key],
-      data,
+    return isDeepStrictEqual(
+      serverEntry(harness, original.key, data),
+      original.value,
     );
-
-    return isDeepStrictEqual(asRecord(servers)[original.key], original.value);
   }
 
   const list = asRecord(data.hooks)[original.key];
@@ -134,8 +208,8 @@ export async function putBack(
 ) {
   const occupied = (path: string) =>
     new CliError(
-      `${path} exists again, so BarnDog can't put the adopted copy back there.`,
-      "Move it aside, then run barndog adopt undo again",
+      `${path} exists again, so BarnDog can't put your original back there.`,
+      "Move it aside, then run the same command again",
     );
 
   switch (original.type) {
