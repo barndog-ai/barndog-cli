@@ -13,6 +13,7 @@ import { HookDetails } from "./hook-details";
 import { ErrorState } from "./load-state";
 import { McpDetails } from "./mcp-details";
 import { Message } from "./message";
+import { Origin } from "./origin";
 import { StateBadge } from "./state-badge";
 import { ToolLogos } from "./tool-logo";
 import { useSync } from "@/lib/actions";
@@ -86,7 +87,7 @@ function toolsText({ state, harnesses }: WebAsset) {
 
 function originText({ origin, state }: WebAsset, offline: boolean) {
   if (origin !== "—") {
-    return origin;
+    return <Origin origin={origin} />;
   }
 
   if (offline) {

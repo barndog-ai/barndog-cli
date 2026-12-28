@@ -35,6 +35,7 @@ import { SearchInput } from "@/components/search-input";
 import { SelectionBar } from "@/components/selection-bar";
 import { StateBadge } from "@/components/state-badge";
 import { ToolLogo, ToolLogos } from "@/components/tool-logo";
+import { Origin, OriginIcon } from "@/components/origin";
 import { AssetSheet } from "@/components/asset-sheet";
 import { addRequest } from "@/components/add-dialog";
 import { UpdateImportedButton } from "@/components/update-imported";
@@ -230,7 +231,10 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
   const originOptions = counted(
     all.map((a) => a.origin),
     (value) => (value === "—" ? "Not selected" : value),
-  );
+  ).map((option) => ({
+    ...option,
+    icon: <OriginIcon origin={option.value} />,
+  }));
 
   const showOrigin = originOptions.length > 1;
   const toolOptions = counted(
@@ -632,9 +636,9 @@ function AssetRow({
       </TableCell>
       {showOrigin ? (
         <TableCell className="hidden md:table-cell">
-          <span className="block truncate font-mono text-xs text-muted-foreground">
-            {asset.origin}
-          </span>
+          <div className="text-muted-foreground">
+            <Origin origin={asset.origin} />
+          </div>
         </TableCell>
       ) : null}
       <TableCell className="hidden md:table-cell">

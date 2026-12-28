@@ -29,6 +29,7 @@ import { BusyButton } from "@/components/busy-button";
 import { Choice } from "@/components/choice";
 import { confirm } from "@/components/dialogs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
+import { Origin } from "@/components/origin";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Paginator } from "@/components/paginator";
@@ -426,9 +427,9 @@ function SubscriptionRow({
         >
           {name}
         </p>
-        <p className="truncate font-mono text-xs text-muted-foreground">
-          {origin}
-        </p>
+        <div className="text-muted-foreground">
+          <Origin origin={origin} />
+        </div>
         {empty ? (
           <p className="text-xs text-pretty text-muted-foreground">
             {emptyHint(origin)}
@@ -660,10 +661,9 @@ export function SetsPage() {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{scope.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {scopeTypes[setKind(scope)] ?? scope.type} ·{" "}
-                      <span className="font-mono">{scope.origin}</span>
-                    </p>
+                    <div className="text-muted-foreground">
+                      <Origin origin={scope.origin} />
+                    </div>
                   </div>
                   <Button
                     variant="outline"
