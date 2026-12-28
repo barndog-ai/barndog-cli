@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { IconDots, IconStack2 } from "@tabler/icons-react";
+import { IconDots } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -31,6 +31,7 @@ import { confirm } from "@/components/dialogs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { Origin } from "@/components/origin";
 import { Notice } from "@/components/notice";
+import { pageIcons } from "@/components/page-icon";
 import { PageHeader } from "@/components/page-header";
 import { Paginator } from "@/components/paginator";
 import { RequestDialog } from "@/components/request-dialog";
@@ -548,7 +549,7 @@ export function SetsPage() {
       <>
         {header}
         <EmptyState
-          icon={<IconStack2 />}
+          icon={pageIcons["/sets"]}
           title="Your local folder is your only set"
         >
           Connect a Git repository or a BarnDog server to subscribe to what your

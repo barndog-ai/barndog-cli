@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { IconBook } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +14,7 @@ import { CopyCommand } from "@/components/copy-command";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { Message } from "@/components/message";
 import { Notice } from "@/components/notice";
+import { pageIcons } from "@/components/page-icon";
 import { PageHeader } from "@/components/page-header";
 import { Paginator } from "@/components/paginator";
 import { SearchInput } from "@/components/search-input";
@@ -200,7 +200,7 @@ export function KnowledgePage() {
       <>
         {header}
         <EmptyState
-          icon={<IconBook />}
+          icon={pageIcons["/knowledge"]}
           title="A local folder can't hold knowledge yet"
         >
           Connect a Git repository or a BarnDog server to share documents with
@@ -314,7 +314,7 @@ export function KnowledgePage() {
             )}
           </>
         ) : (
-          <EmptyState icon={<IconBook />} title="No knowledge yet">
+          <EmptyState icon={pageIcons["/knowledge"]} title="No knowledge yet">
             Your workspace has no knowledge documents.
           </EmptyState>
         )}

@@ -13,7 +13,6 @@ export type Adoptable = {
   key: string;
   asset: Found;
   tools: Harness[];
-  locations: string[];
   /** Tools that have another asset of this kind and name. */
   differsIn: Harness[];
 };
@@ -52,7 +51,6 @@ export function adoptables(found: readonly Found[]): Adoptable[] {
       key: asset.key,
       asset,
       tools: inOrder(copies.map((copy) => copy.harness)),
-      locations: copies.map((copy) => copy.location),
       differsIn: inOrder(
         asset.sameName
           .filter((other) => !other.identical)

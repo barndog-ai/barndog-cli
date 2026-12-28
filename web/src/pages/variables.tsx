@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { IconEye, IconEyeOff, IconKey } from "@tabler/icons-react";
+import { IconEye, IconEyeOff } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +29,7 @@ import { Choice } from "@/components/choice";
 import { confirm } from "@/components/dialogs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { Notice } from "@/components/notice";
+import { pageIcons } from "@/components/page-icon";
 import { PageHeader } from "@/components/page-header";
 import { Paginator } from "@/components/paginator";
 import { RequestDialog } from "@/components/request-dialog";
@@ -526,7 +527,10 @@ export function VariablesPage() {
             ) : null}
           </>
         ) : (
-          <EmptyState icon={<IconKey />} title="No MCP server reads a variable">
+          <EmptyState
+            icon={pageIcons["/variables"]}
+            title="No MCP server reads a variable"
+          >
             {servers.length
               ? "Your MCP servers take no environment variables or headers."
               : "Install an MCP server whose configuration refers to a variable, and it shows here."}

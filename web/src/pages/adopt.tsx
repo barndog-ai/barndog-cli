@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { IconHistory, IconInbox, IconArrowBackUp } from "@tabler/icons-react";
+import { IconHistory, IconArrowBackUp } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,6 +18,7 @@ import { FilterTabs } from "@/components/filter-tabs";
 import { KindIcon } from "@/components/kind-icon";
 import { Notice } from "@/components/notice";
 import { BusyButton } from "@/components/busy-button";
+import { pageIcons } from "@/components/page-icon";
 import { PageHeader } from "@/components/page-header";
 import { RequestDialog } from "@/components/request-dialog";
 import { SetAside } from "@/components/set-aside";
@@ -478,7 +479,6 @@ function AdoptableRow({
   checked,
   winner,
   other,
-  home,
   onToggle,
 }: {
   row: Adoptable;
@@ -487,7 +487,6 @@ function AdoptableRow({
   winner: Adoptable | undefined;
   /** BarnDog's copy beside it. */
   other: WebAsset | undefined;
-  home: string;
   onToggle: (on: boolean) => void;
 }) {
   const { asset, key } = row;
@@ -498,7 +497,7 @@ function AdoptableRow({
       <label
         htmlFor={id}
         className={cn(
-          "flex items-start gap-3 px-4 py-2.5",
+          "flex items-start gap-4 px-4 py-2.5",
           !winner && "hover:bg-muted/40",
         )}
       >
@@ -509,13 +508,15 @@ function AdoptableRow({
           disabled={Boolean(winner)}
           onCheckedChange={(on) => onToggle(on === true)}
         />
-        <KindIcon
-          kind={asset.kind}
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        />
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-            <span className="text-sm font-medium">{asset.name}</span>
+            <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+              <KindIcon
+                kind={asset.kind}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              {asset.name}
+            </span>
             <VersionNote row={row} winner={winner} />
           </span>
           {asset.description ? (
@@ -523,9 +524,6 @@ function AdoptableRow({
               {asset.description}
             </span>
           ) : null}
-          <span className="block truncate font-mono text-[11px] text-muted-foreground/80">
-            {row.locations.map((path) => tildePath(path, home)).join(", ")}
-          </span>
           {other ? (
             <span className="block text-xs text-muted-foreground">
               BarnDog also installs its own copy, as{" "}
@@ -543,14 +541,12 @@ function GroupSection({
   group: { tools, items },
   picked,
   managed,
-  home,
   onToggle,
 }: {
   group: ToolGroup;
   picked: readonly Adoptable[];
   /** What BarnDog installs already. */
   managed: readonly WebAsset[];
-  home: string;
   onToggle: (keys: readonly string[], on: boolean) => void;
 }) {
   const open = items.filter((row) => !replacedBy(row, picked));
@@ -593,7 +589,6 @@ function GroupSection({
             checked={picked.includes(row)}
             winner={replacedBy(row, picked)}
             other={besides(row, managed)}
-            home={home}
             onToggle={(on) => onToggle([row.key], on)}
           />
         ))}
@@ -618,7 +613,6 @@ export function AdoptPage() {
   const [toolParam, setTools] = useQueryParam("tool");
   const [review, setReview] = useState<Picks | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const home = state.data?.home ?? "";
   const kind = isKindFilter(kindParam) ? kindParam : "all";
   const tools = toolParam ? toolParam.split(",") : [];
 
@@ -731,7 +725,6 @@ export function AdoptPage() {
                 group={group}
                 picked={picked}
                 managed={state.data?.assets ?? []}
-                home={home}
                 onToggle={toggle}
               />
             ))}
@@ -742,7 +735,7 @@ export function AdoptPage() {
             ) : null}
           </div>
         ) : (
-          <EmptyState icon={<IconInbox />} title="Nothing to adopt">
+          <EmptyState icon={pageIcons["/adopt"]} title="Nothing to adopt">
             Your coding tools have no Skills, MCP servers or Hooks that BarnDog
             doesn't already manage.
           </EmptyState>

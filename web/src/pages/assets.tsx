@@ -3,7 +3,6 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconDots,
-  IconPackage,
   IconPlus,
   IconSearchOff,
   IconSelector,
@@ -29,6 +28,7 @@ import {
 import { FilterTabs } from "@/components/filter-tabs";
 import { FilterMenu, type FilterOption } from "@/components/filter-menu";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
+import { KindIcon } from "@/components/kind-icon";
 import { PageHeader } from "@/components/page-header";
 import { Paginator } from "@/components/paginator";
 import { SearchInput } from "@/components/search-input";
@@ -341,7 +341,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
 
       {all.length === 0 ? (
         <EmptyState
-          icon={<IconPackage />}
+          icon={<KindIcon kind={kind} />}
           title={`No ${words.many} yet`}
           action={
             <Button onClick={() => addRequest.set(kind)}>

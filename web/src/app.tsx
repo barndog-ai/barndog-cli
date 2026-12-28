@@ -5,20 +5,12 @@ import {
   type ReactNode,
 } from "react";
 import {
-  IconBook,
   IconCommand,
   IconDeviceDesktop,
-  IconHome,
-  IconKey,
   IconMoon,
-  IconPackageImport,
   IconRefresh,
   IconSearch,
-  IconSettings,
-  IconStack2,
-  IconStethoscope,
   IconSun,
-  IconTerminal2,
 } from "@tabler/icons-react";
 import {
   Sidebar,
@@ -43,8 +35,8 @@ import { Separator } from "@/components/ui/separator";
 import { Dialogs } from "@/components/dialogs";
 import { AddDialog } from "@/components/add-dialog";
 import { CommandPalette, paletteOpen } from "@/components/command-palette";
-import { KindIcon } from "@/components/kind-icon";
 import { Logo, LogoMark } from "@/components/logo";
+import { pageIcons, type PagePath } from "@/components/page-icon";
 import { PageLink } from "@/components/page-link";
 import { useTheme } from "@/components/theme-provider";
 import { useSync } from "@/lib/actions";
@@ -65,9 +57,8 @@ import { SettingsPage } from "@/pages/settings";
 import { NotFoundPage, SessionEndedPage } from "@/pages/not-found";
 
 type NavItem = {
-  path: string;
+  path: PagePath;
   label: string;
-  icon: ReactNode;
   count?: (state: AppState) => number | null;
   attention?: (state: AppState) => boolean;
   shown?: (state: AppState) => boolean;
@@ -81,7 +72,7 @@ const attentionOf = (kind: "skill" | "mcp" | "hook") => (state: AppState) =>
 
 const navGroups: { label?: string; items: NavItem[] }[] = [
   {
-    items: [{ path: "/", label: "Overview", icon: <IconHome /> }],
+    items: [{ path: "/", label: "Overview" }],
   },
   {
     label: "Assets",
@@ -89,34 +80,29 @@ const navGroups: { label?: string; items: NavItem[] }[] = [
       {
         path: "/skills",
         label: "Skills",
-        icon: <KindIcon kind="skill" />,
         count: countOf("skill"),
         attention: attentionOf("skill"),
       },
       {
         path: "/mcp",
         label: "MCP servers",
-        icon: <KindIcon kind="mcp" />,
         count: countOf("mcp"),
         attention: attentionOf("mcp"),
       },
       {
         path: "/hooks",
         label: "Hooks",
-        icon: <KindIcon kind="hook" />,
         count: countOf("hook"),
         attention: attentionOf("hook"),
       },
       {
         path: "/sets",
         label: "Sets",
-        icon: <IconStack2 />,
         shown: (state) => state.workspace.mode !== "local",
       },
       {
         path: "/knowledge",
         label: "Knowledge",
-        icon: <IconBook />,
         shown: (state) => state.workspace.mode !== "local",
       },
     ],
@@ -124,10 +110,10 @@ const navGroups: { label?: string; items: NavItem[] }[] = [
   {
     label: "This machine",
     items: [
-      { path: "/tools", label: "Coding tools", icon: <IconTerminal2 /> },
-      { path: "/variables", label: "MCP variables", icon: <IconKey /> },
-      { path: "/adopt", label: "Adopt", icon: <IconPackageImport /> },
-      { path: "/doctor", label: "Doctor", icon: <IconStethoscope /> },
+      { path: "/tools", label: "Coding tools" },
+      { path: "/variables", label: "MCP variables" },
+      { path: "/adopt", label: "Adopt" },
+      { path: "/doctor", label: "Doctor" },
     ],
   },
 ];
@@ -193,7 +179,7 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
         tooltip={tooltip}
         render={<SidebarLink to={item.path} />}
       >
-        {item.icon}
+        {pageIcons[item.path]}
         <span>{item.label}</span>
       </SidebarMenuButton>
       {count !== null ? (
@@ -214,7 +200,6 @@ function NavLink({ item, state }: { item: NavItem; state?: AppState }) {
 const settingsItem: NavItem = {
   path: "/settings",
   label: "Settings",
-  icon: <IconSettings />,
 };
 
 function AppSidebar() {

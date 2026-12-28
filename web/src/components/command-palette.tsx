@@ -3,12 +3,7 @@
  * It's opened many times a day, so it opens and closes without animation.
  */
 import { useEffect } from "react";
-import {
-  IconActivity,
-  IconArrowRight,
-  IconPlus,
-  IconRefresh,
-} from "@tabler/icons-react";
+import { IconPlus, IconRefresh } from "@tabler/icons-react";
 import {
   Command,
   CommandDialog,
@@ -21,6 +16,7 @@ import {
 } from "@/components/ui/command";
 import { addRequest } from "./add-dialog";
 import { KindIcon } from "./kind-icon";
+import { pageIcons, type PagePath } from "./page-icon";
 import { StateBadge } from "./state-badge";
 import { useSync } from "@/lib/actions";
 import { createStore } from "@/lib/store";
@@ -31,7 +27,11 @@ import { paletteScore } from "@/lib/palette-search";
 
 export const paletteOpen = createStore(false);
 
-const destinations = [
+const destinations: {
+  path: PagePath;
+  label: string;
+  workspaceOnly?: boolean;
+}[] = [
   { path: "/", label: "Overview" },
   { path: "/skills", label: "Skills" },
   { path: "/mcp", label: "MCP servers" },
@@ -110,7 +110,7 @@ export function CommandPalette() {
               label="Run doctor checks"
               onSelect={() => go(() => navigate("/doctor"))}
             >
-              <IconActivity />
+              {pageIcons["/doctor"]}
               Run doctor checks
             </CommandItem>
           </CommandGroup>
@@ -124,7 +124,7 @@ export function CommandPalette() {
                   label={d.label}
                   onSelect={() => go(() => navigate(d.path))}
                 >
-                  <IconArrowRight />
+                  {pageIcons[d.path]}
                   {d.label}
                 </CommandItem>
               ))}
