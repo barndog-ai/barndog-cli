@@ -4,14 +4,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import {
-  IconCommand,
-  IconDeviceDesktop,
-  IconMoon,
-  IconRefresh,
-  IconSearch,
-  IconSun,
-} from "@tabler/icons-react";
+import { IconCommand, IconRefresh, IconSearch } from "@tabler/icons-react";
 import {
   Sidebar,
   SidebarContent,
@@ -38,7 +31,6 @@ import { CommandPalette, paletteOpen } from "@/components/command-palette";
 import { Logo, LogoMark } from "@/components/logo";
 import { pageIcons, type PagePath } from "@/components/page-icon";
 import { PageLink } from "@/components/page-link";
-import { useTheme } from "@/components/theme-provider";
 import { useSync } from "@/lib/actions";
 import { hasToken } from "@/lib/api";
 import { readCookie } from "@/lib/cookies";
@@ -242,41 +234,10 @@ function AppSidebar() {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
-          <ThemeItem />
           <NavLink item={settingsItem} />
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
-  );
-}
-
-const themeCycle = { system: "light", light: "dark", dark: "system" } as const;
-const themeIcon = {
-  system: <IconDeviceDesktop />,
-  light: <IconSun />,
-  dark: <IconMoon />,
-};
-
-const themeLabel = {
-  system: "System theme",
-  light: "Light theme",
-  dark: "Dark theme",
-};
-
-function ThemeItem() {
-  const { theme, setTheme } = useTheme();
-  const tooltip = useCollapsedTooltip(themeLabel[theme]);
-
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        tooltip={tooltip}
-        onClick={() => setTheme(themeCycle[theme])}
-      >
-        {themeIcon[theme]}
-        <span>{themeLabel[theme]}</span>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
   );
 }
 
