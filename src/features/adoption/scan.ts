@@ -63,7 +63,7 @@ export type NativeAsset = {
    * Other tools' Skills or MCP servers with this name. BarnDog installs one
    * copy in every tool it manages, so adopting one takes these over too.
    */
-  sameName: AssetRef[];
+  sameName: SameNameRef[];
   /** Whether every asset in `sameName` is identical to this one. */
   identical: boolean;
   /** What changes once BarnDog manages it, such as a variable to set. */
@@ -82,6 +82,9 @@ export type NativeAsset = {
 
 /** Another tool's asset, by key and tool. */
 export type AssetRef = { key: string; harness: Harness };
+
+/** Another tool's asset of the same kind and name, and whether it's the same asset. */
+type SameNameRef = AssetRef & { identical: boolean };
 
 /** Something that looks like an asset but can't be adopted, and why. */
 type SkippedAsset = {
@@ -257,17 +260,18 @@ function compare(candidates: Candidate[]): FoundAsset[] {
               other.name === candidate.name,
           );
 
+    const sameName = others.map((other) => ({
+      key: nativeAssetKey(other),
+      harness: other.harness,
+      identical: sameContent(other.content, candidate.content),
+    }));
+
     return {
       ...candidate,
       key: nativeAssetKey(candidate),
       copy: assetPath("org", candidate.kind, candidate.name),
-      sameName: others.map((other) => ({
-        key: nativeAssetKey(other),
-        harness: other.harness,
-      })),
-      identical: others.every((other) =>
-        sameContent(other.content, candidate.content),
-      ),
+      sameName,
+      identical: sameName.every((other) => other.identical),
     };
   });
 }

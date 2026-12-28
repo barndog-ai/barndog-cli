@@ -162,7 +162,7 @@ test("a scan lists each tool's own assets and skips what BarnDog installed", asy
 
   const github = scan.assets.find((asset) => asset.key === "claude/mcp/github");
   expect(github?.sameName).toStrictEqual([
-    { key: "cursor/mcp/github", harness: "cursor" },
+    { key: "cursor/mcp/github", harness: "cursor", identical: true },
   ]);
 
   expect(github?.identical).toBe(true);
@@ -172,6 +172,30 @@ test("a scan lists each tool's own assets and skips what BarnDog installed", asy
 
   // BarnDog's own session-start entry is in settings.json and isn't offered.
   expect(scan.assets.some((asset) => asset.name.includes("sync"))).toBe(false);
+});
+
+test("a scan says which tools' copies match when only some do", async (t) => {
+  const { home, runtime } = await machine(t, ["claude", "codex", "cursor"]);
+  await write(home, ".claude/skills/notes/SKILL.md", skill("notes"));
+  await write(home, ".agents/skills/notes/SKILL.md", skill("notes"));
+  await write(home, ".cursor/skills/notes/SKILL.md", skill("notes", "Other."));
+
+  const { assets } = await scanNative(runtime);
+  const matches = Object.fromEntries(
+    assets.map(({ harness, identical, sameName }) => [
+      harness,
+      {
+        identical,
+        same: sameName.filter((o) => o.identical).map((o) => o.harness),
+      },
+    ]),
+  );
+
+  expect(matches).toStrictEqual({
+    claude: { identical: false, same: ["codex"] },
+    codex: { identical: false, same: ["claude"] },
+    cursor: { identical: false, same: [] },
+  });
 });
 
 test("adopting moves the chosen assets to BarnDog and undo puts them back", async (t) => {

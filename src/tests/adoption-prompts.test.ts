@@ -44,13 +44,17 @@ const asset = (overrides: Partial<NativeAsset>): NativeAsset => ({
 const scan: NativeScan = {
   assets: [
     asset({
-      sameName: [{ key: "cursor/mcp/github", harness: "cursor" }],
+      sameName: [
+        { key: "cursor/mcp/github", harness: "cursor", identical: true },
+      ],
       identical: false,
     }),
     asset({
       key: "cursor/mcp/github",
       harness: "cursor",
-      sameName: [{ key: "claude/mcp/github", harness: "claude" }],
+      sameName: [
+        { key: "claude/mcp/github", harness: "claude", identical: true },
+      ],
       identical: false,
     }),
     asset({
@@ -58,7 +62,9 @@ const scan: NativeScan = {
       harness: "codex",
       kind: "skill",
       name: "notes",
-      sameName: [{ key: "opencode/skill/notes", harness: "opencode" }],
+      sameName: [
+        { key: "opencode/skill/notes", harness: "opencode", identical: false },
+      ],
     }),
   ],
   skipped: [
@@ -114,7 +120,7 @@ test("the picker asks tool by tool and adopts only what's picked", async () => {
       ...scan.assets,
       skill("cursor/skill/review"),
       skill("opencode/skill/notes", [
-        { key: "codex/skill/notes", harness: "codex" },
+        { key: "codex/skill/notes", harness: "codex", identical: false },
       ]),
       skill("opencode/skill/lint"),
     ],
