@@ -4,7 +4,13 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { IconCommand, IconRefresh, IconSearch } from "@tabler/icons-react";
+import {
+  IconArrowUpRight,
+  IconCommand,
+  IconFileText,
+  IconRefresh,
+  IconSearch,
+} from "@tabler/icons-react";
 import {
   Sidebar,
   SidebarContent,
@@ -194,6 +200,37 @@ const settingsItem: NavItem = {
   label: "Settings",
 };
 
+const DOCS_URL = "https://barndog.dev/docs";
+
+/** The one item that leaves the page: quieter than the pages, with an arrow out. */
+function DocsLink() {
+  const tooltip = useCollapsedTooltip("Docs, in a new tab");
+
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        tooltip={tooltip}
+        className="text-muted-foreground"
+        render={
+          <a
+            href={DOCS_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Docs, opens in a new tab"
+          />
+        }
+      >
+        <IconFileText aria-hidden />
+        <span>Docs</span>
+        <IconArrowUpRight
+          aria-hidden
+          className="ml-auto group-data-[collapsible=icon]:hidden"
+        />
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
 function AppSidebar() {
   const state = useAppState();
 
@@ -234,6 +271,7 @@ function AppSidebar() {
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
+          <DocsLink />
           <NavLink item={settingsItem} />
         </SidebarMenu>
       </SidebarFooter>
