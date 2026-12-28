@@ -1,4 +1,4 @@
-/** `barndog hooks add`: brings Hooks from a repository into the local workspace. */
+/** `barndog hooks add`: brings Hooks from a repository or folder into the local workspace. */
 import { GIT_MODE } from "../features/workspace/snapshot.js";
 import { basename } from "node:path";
 import { CliError } from "../errors.js";
@@ -20,8 +20,14 @@ import { adaptHook, toolNames } from "../features/hooks/adapt.js";
 import { folderDivergence } from "../features/hooks/divergence.js";
 import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
 import { assertNamesFree, saveImported } from "../features/imports/local.js";
-import { assertSourceExists, plainFolder } from "../features/imports/folder.js";
-import { fetchRemote, parseLocation } from "../features/imports/remote.js";
+import {
+  assertFolderOptions,
+  assertNotToolFolder,
+  findSource,
+  finishMove,
+  folderTransfer,
+  withSource,
+} from "./add-source.js";
 import { bold, choiceDescription, dim, ok, warn } from "./format.js";
 import { setYamlName, slugify } from "../shared/patterns.js";
 import { only } from "../shared/lookup.js";
@@ -206,21 +212,17 @@ export async function addHook(
   options: AddOptions,
   context: AddContext,
 ): Promise<Added> {
-  assertSourceExists(url, context.runtime);
-  if (await plainFolder(url, context.runtime)) {
-    throw new CliError(
-      `${url} isn't a Git repo, and Hooks can only be added from one for now.`,
-      "git init, commit the Hook, then run barndog hooks add again",
-    );
-  }
-
-  const location = parseLocation(url);
+  const source = await findSource(url, context.runtime);
+  const { folder } = source;
+  const place = folder ? "folder" : "repo";
+  assertFolderOptions("hook", options, folder);
   const fallback =
     slugify(basename(url.replace(/\/$/, "").replace(/\.git$/, ""))) || "hook";
 
-  const saved = await fetchRemote(
-    location,
+  const saved = await withSource(
+    source,
     { allowPrompt: context.interactive },
+    context.runtime,
     async (remote) => {
       const { candidates, skipped } = discoverHooks(remote, fallback);
       for (const skip of skipped) {
@@ -233,7 +235,11 @@ export async function addHook(
 
       if (packages.length) {
         const chosen = await choosePackages(packages, url, options, context);
-        const mode = await updateMode(options, context);
+        const transfer = folder
+          ? await folderTransfer(chosen.length, options, context)
+          : null;
+
+        const mode = folder ? "fork" : await updateMode(options, context);
         const added = chosen.map((candidate) => options.as ?? candidate.name);
         const notes: string[] = [];
         await assertNamesFree("hook", added, context.runtime);
@@ -255,7 +261,15 @@ export async function addHook(
             context.runtime,
           );
 
-          context.write(`${ok("✔")} Added ${bold(name)}`);
+          if (folder && transfer === "move") {
+            const { root, entries } = candidate;
+            notes.push(
+              ...(await finishMove({ name, folder, root, entries }, context)),
+            );
+          } else {
+            context.write(`${ok("✔")} Added ${bold(name)}`);
+          }
+
           notes.push(...(await reportCoverage(name, saved.path, context)));
         }
 
@@ -270,6 +284,14 @@ export async function addHook(
         throw notFound(remote, url, "Hook");
       }
 
+      assertNotToolFolder(folder, context.runtime);
+      if (options.move) {
+        throw new CliError(
+          `${url} has loose scripts, not a packaged Hook, and the settings that run them would break if they moved.`,
+          `barndog hooks add ${url} --copy`,
+        );
+      }
+
       // A draft is built from loose scripts and settings, so it has no name to choose by.
       if (options.only?.length) {
         throw new CliError(
@@ -278,7 +300,7 @@ export async function addHook(
         );
       }
 
-      const mode = await updateMode(options, context);
+      const mode = folder ? "fork" : await updateMode(options, context);
 
       const modes = new Map(
         remote.snapshot.entries.map((e) => [e.path, e.mode]),
@@ -300,7 +322,7 @@ export async function addHook(
                 await context.prompts.chooseMany(
                   "Which coding tools should this Hook support?",
                   written.map((h) => ({
-                    name: `${adapters[h].name}  ${dim(`found in this ${remote.path ? "folder" : "repo"}`)}`,
+                    name: `${adapters[h].name}  ${dim(`found in this ${remote.path ? "folder" : place}`)}`,
                     short: adapters[h].name,
                     value: h,
                     checked: true,
@@ -331,16 +353,12 @@ export async function addHook(
           ? (await context.prompts.text("Hook name", candidate.name)).trim()
           : candidate.name);
 
+      const origin = `Hook from ${folder ? basename(folder) : remote.url}`;
       const description =
         options.description ??
         (context.interactive
-          ? (
-              await context.prompts.text(
-                "What does it do?",
-                `Hook from ${remote.url}`,
-              )
-            ).trim()
-          : `Hook from ${remote.url}`);
+          ? (await context.prompts.text("What does it do?", origin)).trim()
+          : origin);
 
       const built = buildHookPackage(remote, {
         name,
@@ -394,7 +412,6 @@ export async function addHook(
 
       return { added: [name], notes };
     },
-    context.runtime,
   );
 
   return { ...saved, events: await finish(context) };

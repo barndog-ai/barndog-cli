@@ -85,7 +85,7 @@ export async function readFolder(
 
   if (path === home || path === parse(path).root) {
     throw new CliError(
-      `${path} is too broad to search. Point at the folder holding the Skill.`,
+      `${path} is too broad to search. Point at the folder holding the Skill or Hook.`,
     );
   }
 

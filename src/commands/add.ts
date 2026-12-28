@@ -75,14 +75,21 @@ export function registerAdd(program: Command, context: CommandContext) {
     );
 
   group("hooks")
-    .command("add <url>")
+    .command("add <source>")
     .description(
-      "Add Hooks from a repository, for the coding tools they were written for",
+      "Add Hooks from a folder or repository, for the coding tools they were written for",
     )
     .addOption(updates())
+    .addOption(
+      new Option(
+        "--copy",
+        "From a folder: leave the original in place",
+      ).conflicts("move"),
+    )
+    .option("--move", "From a folder: remove the original once it's added")
     .option("--as <name>", "Add one Hook under a different name")
     .option("--only <names...>", "Choose Hooks by name or folder")
-    .option("--all", "Add every Hook in the repository")
+    .option("--all", "Add every Hook found there")
     .option("--description <text>", "What the Hook does")
     .action((url: string, options: AddOptions) =>
       reporting((context) => addHook(url, options, context)),

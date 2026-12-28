@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { AdoptLink } from "./adopt-link";
 import { BusyButton } from "./busy-button";
 import { Choice } from "./choice";
 import { FixSteps } from "./fix-steps";
@@ -71,7 +72,7 @@ const lookedFor: Record<PackageKind, string> = {
 
 const sourceExample: Record<PackageKind, string> = {
   skill: "~/my-skills or https://github.com/owner/repo",
-  hook: "https://github.com/owner/repo",
+  hook: "~/my-hooks or https://github.com/owner/repo",
 };
 
 export function AddPackages({
@@ -179,17 +180,12 @@ function SourceStep({
           Add {words.one}
         </DialogTitle>
         <DialogDescription>
-          {kind === "skill"
-            ? "From a folder on this machine or a Git repo."
-            : "From a Git repo."}{" "}
-          BarnDog copies them into your local folder and installs them in your
-          coding tools.
+          From a folder on this machine or a Git repo. BarnDog copies them into
+          your local folder and installs them in your coding tools.
         </DialogDescription>
       </DialogHeader>
       <Field data-invalid={problem ? true : undefined}>
-        <FieldLabel htmlFor="add-source">
-          {kind === "skill" ? "Folder or repo" : "Repo"}
-        </FieldLabel>
+        <FieldLabel htmlFor="add-source">Folder or repo</FieldLabel>
         <Input
           id="add-source"
           value={source}
@@ -216,6 +212,7 @@ function SourceStep({
         )}
       </Field>
       <DialogFooter>
+        <AdoptLink kind={kind} onLeave={onDone} />
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>

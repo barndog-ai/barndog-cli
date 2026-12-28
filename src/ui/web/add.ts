@@ -10,19 +10,10 @@ import {
   discoverHooks,
   discoverSkills,
 } from "../../features/imports/discover.js";
-import {
-  assertSourceExists,
-  plainFolder,
-  readFolder,
-} from "../../features/imports/folder.js";
-import {
-  fetchRemote,
-  parseLocation,
-  type RemoteRepo,
-} from "../../features/imports/remote.js";
 import { slugify } from "../../shared/patterns.js";
 import type { PackageKind } from "../../config/selection.js";
 import type { UpdateMode } from "../../features/imports/local.js";
+import { assertNotToolFolder, findSource, withSource } from "../add-source.js";
 import { addSkills } from "../add-skills.js";
 import { addHook } from "../add-hook.js";
 import { addMcp } from "../add-mcp.js";
@@ -50,41 +41,16 @@ const withoutTerminal = (runtime: RuntimeContext): AddContext => ({
   prompts: noPrompts,
 });
 
-/** A plain folder is read in place; anything else is fetched with Git, never prompting. */
-async function withSource<T>(
-  source: string,
-  runtime: RuntimeContext,
-  use: (remote: RemoteRepo) => Promise<T>,
-): Promise<T> {
-  assertSourceExists(source, runtime);
-  const folder = await plainFolder(source, runtime);
-  if (folder) {
-    return use(await readFolder(folder, runtime));
-  }
-
-  return fetchRemote(
-    parseLocation(source),
-    { allowPrompt: false },
-    use,
-    runtime,
-  );
-}
-
 /** What a source offers, before anything is added. */
 export async function previewAdd(
   kind: PackageKind,
   source: string,
   runtime: RuntimeContext,
 ): Promise<AddPreview> {
-  const folder = (await plainFolder(source, runtime)) !== null;
-  if (kind === "hook" && folder) {
-    throw new CliError(
-      `${source} isn't a Git repo, and Hooks can only be added from one for now.`,
-      "Commit the Hook to a Git repo, then add it from there",
-    );
-  }
+  const found = await findSource(source, runtime);
+  const folder = found.folder !== null;
 
-  return withSource(source, runtime, (remote) => {
+  return withSource(found, { allowPrompt: false }, runtime, (remote) => {
     if (kind === "skill") {
       const { skills, skipped } = discoverSkills(remote);
 
@@ -106,8 +72,9 @@ export async function previewAdd(
     );
 
     if (!packages.length && candidates.length) {
+      assertNotToolFolder(found.folder, runtime);
       throw new CliError(
-        "This repo has hook scripts but no packaged Hook, so events must be chosen for each coding tool.",
+        `This ${folder ? "folder" : "repo"} has hook scripts but no packaged Hook, so events must be chosen for each coding tool.`,
         `barndog hooks add ${source}`,
       );
     }

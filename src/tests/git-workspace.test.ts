@@ -2420,8 +2420,8 @@ test("a plain folder can be copied or moved into the workspace", async (t) => {
   ).rejects.toThrow(/no history to update from/);
 
   await expect(
-    addHook(join(root, "plain/keep"), {}, quiet(home)),
-  ).rejects.toThrow(/isn't a Git repo/);
+    addHook(join(root, "plain/stays"), {}, quiet(home)),
+  ).rejects.toThrow(/No valid Hook found/);
 });
 
 test("setup asks nothing about an empty Git repo but still follows it", async () => {

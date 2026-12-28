@@ -345,7 +345,7 @@ export function discoverHooks(remote: RemoteRepo, fallbackName: string) {
       if (!rewritten) {
         skipped.push({
           path: entry.path,
-          reason: `${hook.event}: "${hook.command}" doesn't run a script in this ${remote.path ? "folder" : "repo"}`,
+          reason: `${hook.event}: "${hook.command}" doesn't run a script in this ${remote.path || !remote.commit ? "folder" : "repo"}`,
         });
       } else {
         (implementations[harness] ??= []).push({

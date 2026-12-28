@@ -1,12 +1,20 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { saveSettings } from "../config/settings.js";
 import { CliError } from "../errors.js";
 import { fetchRemote, type RemoteRepo } from "../features/imports/remote.js";
 import { GIT_MODE } from "../features/workspace/snapshot.js";
+import { addHook } from "../ui/add-hook.js";
 import { addPackages, previewAdd } from "../ui/web/add.js";
 import type { RuntimeContext } from "../runtime.js";
 import { packages } from "./cloud.js";
@@ -145,4 +153,116 @@ test("adding a chosen Hook from a repo adds only that one", async () => {
   expect(await readdir(join(workspace, "org", "hooks"))).toStrictEqual([
     "two-hook",
   ]);
+});
+
+/** Writes files under a folder in the temporary home, and returns that folder. */
+async function folderOf(name: string, files: Record<string, string | Buffer>) {
+  const folder = join(home, name);
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, path)), { recursive: true });
+    await writeFile(join(folder, path), content);
+  }
+
+  return folder;
+}
+
+const packagedFiles = () =>
+  Object.fromEntries(
+    packages.hook.map((file) => [
+      `mine/${file.path}`,
+      Buffer.from(file.content, "base64"),
+    ]),
+  );
+
+const looseHook = {
+  ".claude/settings.json": JSON.stringify({
+    hooks: {
+      Stop: [{ hooks: [{ type: "command", command: "sh scripts/stop.sh" }] }],
+    },
+  }),
+  "scripts/stop.sh": "echo stop\n",
+};
+
+const terminal = () => ({
+  runtime,
+  interactive: false,
+  write: () => {},
+  prompts: {
+    chooseMany: vi.fn(),
+    chooseOne: vi.fn(),
+    text: vi.fn(),
+    yes: vi.fn(),
+    paste: vi.fn(),
+  },
+});
+
+test("a packaged Hook in a plain folder is copied, or moved out of it", async () => {
+  const workspace = await localWorkspace();
+  const source = await folderOf("my-hooks", packagedFiles());
+
+  const preview = await previewAdd("hook", source, runtime);
+  expect(preview).toMatchObject({
+    folder: true,
+    candidates: [{ name: "release-notes", root: "mine" }],
+  });
+
+  const copied = await addPackages(
+    { kind: "hook", source, only: ["mine"], as: "copied", transfer: "copy" },
+    runtime,
+  );
+
+  expect(copied.added).toStrictEqual(["copied"]);
+  expect(await readdir(source)).toStrictEqual(["mine"]);
+
+  await addPackages(
+    { kind: "hook", source, only: ["mine"], transfer: "move" },
+    runtime,
+  );
+
+  expect(await readdir(source)).toStrictEqual([]);
+  expect((await readdir(join(workspace, "org", "hooks"))).sort()).toStrictEqual(
+    ["copied", "release-notes"],
+  );
+
+  expect(fetchRemote).not.toHaveBeenCalled();
+});
+
+test("loose hook scripts in a folder are packaged from its settings, never moved", async () => {
+  const workspace = await localWorkspace();
+  const source = await folderOf("project", looseHook);
+
+  await expect(previewAdd("hook", source, runtime)).rejects.toThrow(
+    /This folder has hook scripts but no packaged Hook/,
+  );
+
+  await expect(addHook(source, { move: true }, terminal())).rejects.toThrow(
+    /would break if they moved/,
+  );
+
+  const { added } = await addHook(source, {}, terminal());
+  expect(added).toStrictEqual(["project"]);
+  const manifest = await readFile(
+    join(workspace, "org", "hooks", "project", "hook.yaml"),
+    "utf8",
+  );
+
+  expect(manifest).toContain("Stop");
+  expect(manifest).not.toContain(home);
+});
+
+test("a tool's own hook scripts are left to adopt, as a copy would run them twice", async () => {
+  await localWorkspace();
+  const source = await folderOf(".claude/hooks", { "check.sh": "echo hi\n" });
+
+  for (const add of [
+    () => previewAdd("hook", source, runtime),
+    () => addHook(source, {}, terminal()),
+  ]) {
+    await expect(add()).rejects.toSatisfy(
+      (error) =>
+        error instanceof CliError &&
+        /run them twice/.test(error.message) &&
+        error.hint === "barndog adopt",
+    );
+  }
 });

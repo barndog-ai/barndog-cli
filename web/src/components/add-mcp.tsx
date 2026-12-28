@@ -17,11 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { AdoptLink } from "./adopt-link";
 import { BusyButton } from "./busy-button";
 import { useDialogRun } from "@/lib/actions";
 import { countOrName, kinds } from "@/lib/labels";
 import { nameProblem } from "@/lib/names";
-import { navigate } from "@/lib/router";
 
 /** The pasted text as JSON; undefined while it isn't valid. */
 function parsedJson(text: string): unknown {
@@ -162,18 +162,7 @@ export function AddMcp({ onDone }: { onDone: () => void }) {
         </Label>
       </div>
       <DialogFooter>
-        <Button
-          type="button"
-          variant="link"
-          className="px-0 sm:mr-auto"
-          disabled={busy}
-          onClick={() => {
-            onDone();
-            navigate("/adopt?kind=mcp");
-          }}
-        >
-          Take over servers your tools already have
-        </Button>
+        <AdoptLink kind="mcp" onLeave={onDone} disabled={busy} />
         <Button
           type="button"
           variant="outline"

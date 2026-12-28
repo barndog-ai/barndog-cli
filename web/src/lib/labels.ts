@@ -33,7 +33,7 @@ export const kinds = {
     many: "Hooks",
     path: "/hooks",
     command: "hooks",
-    addHint: "a Git repo with hook.yaml",
+    addHint: "a folder or Git repo with hook.yaml",
   },
 } satisfies Record<AssetKind, unknown>;
 
