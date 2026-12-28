@@ -121,6 +121,7 @@ Commands render tables and key/value blocks through `src/ui/format.ts` and end f
 - Labels on buttons, menus and search boxes don't end in "…"; only a message about work still running does. Destructive actions come last. A state is a colored word, without a dot beside it.
 - List things the way Skills does: a table with filter tabs, search, sortable headers and rows that open, from `data-table.tsx` and `filter-tabs.tsx`. Don't invent another row for one page.
 - The cursor is the arrow everywhere, as in a desktop app, set once in `index.css`: no `cursor-pointer`. Only a link that opens outside the page (`target="_blank"`) gets the hand.
+- A message (toast) says one thing per line: what happened, then what needs attention in the warning color. What to do about it is an underlined link at the end of its line, never a button beside the text; several kinds of problem link to Doctor.
 - A control stays where it is whatever is typed or filtered: hide it only when the page has no data for it.
 - Name things for the person ("Selected by you", "Original name"), not by internal terms such as `individual` or "published as".
 

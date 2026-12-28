@@ -53,6 +53,8 @@ type Problem = { about: "clash" | "invalid" | "hook" | "value"; text: string };
 export type SyncSummary = {
   /** What changed: "Installed 3, removed 1." */
   headline: string;
+  /** Whether anything did. */
+  changed: boolean;
   problems: Problem[];
   /** Sentences the sync had for the person, such as a repo it couldn't reach. */
   notices: string[];
@@ -236,6 +238,7 @@ export function summarize(events: readonly SyncEvent[]): SyncSummary {
     headline: changed.length
       ? `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}`
       : quiet,
+    changed: changed.length > 0,
     problems,
     notices,
     clashes: clashesIn(events),

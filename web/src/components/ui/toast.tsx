@@ -145,7 +145,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
 
   if (type === "warning") {
     icon = (
-      <IconAlertTriangle aria-hidden="true" />
+      <IconAlertTriangle className="text-warning" aria-hidden="true" />
     )
   }
 
@@ -187,16 +187,12 @@ function Toaster({
       <ToastRegion {...props}>
         {(toastItem) => (
           <Toast>
-            {/* Icon, first line and buttons share a row; an action that would
-                squeeze the text goes under it. */}
+            {/* What to do next is a link in the text, never a button beside it. */}
             <ToastContent className="items-start">
               <ToastIcon type={toastItem.type} />
-              <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1.5">
-                <div className="flex min-w-0 flex-[1_1_11rem] flex-col gap-1 py-1">
-                  <ToastTitle />
-                  <ToastDescription />
-                </div>
-                <ToastAction />
+              <div className="flex min-w-0 flex-1 flex-col gap-1 py-1">
+                <ToastTitle />
+                <ToastDescription />
               </div>
               <ToastClose />
             </ToastContent>

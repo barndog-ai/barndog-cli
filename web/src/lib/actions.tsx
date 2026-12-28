@@ -14,6 +14,7 @@ import {
 } from "react";
 import type { ToastOptions } from "@ui-sdk/react/toast";
 import { Message } from "@/components/message";
+import { ToastLines, type ToastLine } from "@/components/toast-lines";
 import { toast } from "@/components/ui/toast";
 import { ApiError, call, type Input, type Output, type RouteName } from "./api";
 import { fixParts, pageFor, SYNC_COMMAND, type Fix } from "./fix";
@@ -48,6 +49,9 @@ export const reportRequest = createStore<Report | null>(null);
 
 /** The page that sets the values MCP servers need. */
 const VARIABLES_PATH = "/variables";
+
+/** The page that lists everything wrong, each with its fix. */
+const DOCTOR_PATH = "/doctor";
 
 /** Long enough to read a problem and reach its button. */
 const PROBLEM_MS = 10_000;
@@ -108,28 +112,49 @@ export function errorText(error: unknown): { title: string } & Fix {
   return { title: error instanceof Error ? error.message : String(error) };
 }
 
-type Result = ToastOptions<ReactNode>;
+type Result = Omit<ToastOptions<ReactNode>, "description" | "action"> & {
+  lines: readonly ToastLine[];
+};
 
 /**
  * Turns the "Installing…" message into its result. When that message is gone,
  * because the person closed it or a question took its place, the result still
- * shows, on its own.
+ * shows, on its own. Following a line's link closes the message.
  */
-function showResult(id: string | undefined, result: Result) {
-  if (!id || !toast.update(id, result)) {
-    toast(result);
+function showResult(id: string | undefined, { lines, ...result }: Result) {
+  let shown = id;
+  const closing = lines.map(({ link, ...line }) => ({
+    ...line,
+    link: link && {
+      ...link,
+      onClick: () => {
+        link.onClick();
+        if (shown) {
+          toast.dismiss(shown);
+        }
+      },
+    },
+  }));
+
+  const options: ToastOptions<ReactNode> = {
+    ...result,
+    description: lines.length ? <ToastLines lines={closing} /> : undefined,
+  };
+
+  if (!id || !toast.update(id, options)) {
+    shown = toast(options);
   }
 }
 
 /** Does here what the command does, or copies it when only a terminal can. */
-function fixAction(command: string, sync: () => void): Result["action"] {
+function fixLink(command: string, sync: () => void): ToastLine["link"] {
   if (command === SYNC_COMMAND) {
-    return { label: "Sync now", onAction: sync };
+    return { label: "Sync now", onClick: sync };
   }
 
   const page = pageFor(command);
   if (page && page.path !== window.location.pathname) {
-    return { label: `Open ${page.name}`, onAction: () => navigate(page.path) };
+    return { label: `Open ${page.name}`, onClick: () => navigate(page.path) };
   }
 
   // The page already shows what its own command would print.
@@ -139,8 +164,7 @@ function fixAction(command: string, sync: () => void): Result["action"] {
 
   return {
     label: "Copy command",
-    // A message's text can't be selected, and a refused copy keeps it open.
-    onAction: () => navigator.clipboard.writeText(command),
+    onClick: () => void navigator.clipboard.writeText(command),
   };
 }
 
@@ -150,43 +174,43 @@ function toastError(error: unknown, sync: () => void, id?: string) {
 
   showResult(id, {
     title: <Message text={title} />,
-    description:
-      fix || command ? (
-        <>
-          Fix: {fix}{" "}
-          {command ? (
-            <code className="font-mono text-xs break-all text-foreground">
-              {command}
-            </code>
-          ) : null}
-        </>
-      ) : undefined,
+    lines:
+      fix || command
+        ? [
+            {
+              text: (
+                <>
+                  Fix: {fix}{" "}
+                  {command ? (
+                    <code className="font-mono text-xs break-all text-foreground">
+                      {command}
+                    </code>
+                  ) : null}
+                </>
+              ),
+              link: command ? fixLink(command, sync) : undefined,
+            },
+          ]
+        : [],
     type: "error",
     duration: PROBLEM_MS,
-    action: command ? fixAction(command, sync) : undefined,
   });
 }
 
-/** The way on from a change: settle a clash, set missing values, or read the rest. */
-function nextStep(
-  { problems, clashes }: SyncSummary,
-  report: Report,
-): Result["action"] {
+/** Where a sync's problems are dealt with: a single kind at its own place, several in Doctor. */
+function problemLink({ problems, clashes }: SyncSummary): ToastLine["link"] {
   const [clash] = clashes;
-  if (clash) {
-    return { label: "Choose", onAction: () => clashRequest.set(clash) };
+  if (clash && problems.length === 1) {
+    return { label: "Choose", onClick: () => clashRequest.set(clash) };
   }
 
-  const onlyValues =
-    problems.length > 0 && problems.every(({ about }) => about === "value");
+  const [path, label] = problems.every(({ about }) => about === "value")
+    ? [VARIABLES_PATH, "Set values"]
+    : [DOCTOR_PATH, "Open Doctor"];
 
-  if (onlyValues && window.location.pathname !== VARIABLES_PATH) {
-    return { label: "Set values", onAction: () => navigate(VARIABLES_PATH) };
-  }
-
-  return report.rows.length
-    ? { label: "Details", onAction: () => reportRequest.set(report) }
-    : undefined;
+  return window.location.pathname === path
+    ? undefined
+    : { label, onClick: () => navigate(path) };
 }
 
 /** The message still offering to settle a clash. */
@@ -208,12 +232,6 @@ function reportResult(
   const { headline, problems } = summary;
   const counted = countedRoutes.has(route);
   const notes = [...result.notes, ...summary.notices];
-  const sentences = [
-    ...(counted ? [headline] : []),
-    ...(problems.length ? [`${problems.map((p) => p.text).join(", ")}.`] : []),
-    ...notes.slice(0, 1),
-  ];
-
   const troubled =
     problems.length > 0 ||
     summary.notices.length > 0 ||
@@ -232,16 +250,38 @@ function reportResult(
 
   clashMessage = clash ? id : undefined;
 
+  const report = {
+    title: done,
+    summary: headline,
+    rows: more ? [...result.notes, ...summary.rows] : [],
+  };
+
+  // When only problems are left to read, their own link leads to them.
+  const details =
+    report.rows.length && (summary.changed || !problems.length)
+      ? { label: "Details", onClick: () => reportRequest.set(report) }
+      : undefined;
+
+  const [note] = notes;
   showResult(id, {
     title: done,
-    description: sentences.join(" ") || undefined,
+    lines: [
+      ...(counted
+        ? [{ text: headline, link: note ? undefined : details }]
+        : []),
+      ...(problems.length
+        ? [
+            {
+              text: `${problems.map((p) => p.text).join(", ")}.`,
+              warn: true,
+              link: problemLink(summary),
+            },
+          ]
+        : []),
+      ...(note ? [{ text: note, link: details }] : []),
+    ],
     type: troubled ? "warning" : "success",
-    duration: troubled || notes.length ? troubleMs : SUCCESS_MS,
-    action: nextStep(summary, {
-      title: done,
-      summary: headline,
-      rows: more ? [...result.notes, ...summary.rows] : [],
-    }),
+    duration: troubled || note ? troubleMs : SUCCESS_MS,
   });
 
   // Turning a tool on is when it's found to have something of its own.
