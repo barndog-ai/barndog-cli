@@ -24,6 +24,7 @@ import { RequestDialog } from "@/components/request-dialog";
 import { SetAside } from "@/components/set-aside";
 import { SearchInput } from "@/components/search-input";
 import { SelectionBar } from "@/components/selection-bar";
+import { ToolLogo, ToolLogos } from "@/components/tool-logo";
 import { useRun } from "@/lib/actions";
 import type { Output } from "@/lib/api";
 import {
@@ -164,8 +165,9 @@ function Review({
               <span className="min-w-0 flex-1 truncate font-medium">
                 {asset.name}
               </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {harnessShort[asset.harness]} · {kindWords[asset.kind]}
+              <span className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
+                {kindWords[asset.kind]}
+                <ToolLogos tools={[asset.harness]} />
               </span>
               {note?.replaced ? (
                 <Badge
@@ -413,8 +415,9 @@ function AdoptionItem({ adoption }: { adoption: Adoption }) {
               >
                 {item.name}
               </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {harnessShort[item.harness]} · {kindWords[item.kind]}
+              <span className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
+                {kindWords[item.kind]}
+                <ToolLogos tools={[item.harness]} />
               </span>
               {!item.undone && open.length > 1 ? (
                 <Button
@@ -496,6 +499,7 @@ function ToolSection({
   return (
     <section className="overflow-hidden rounded-xl border">
       <header className="flex items-center gap-2 border-b bg-muted/30 px-4 py-2.5">
+        <ToolLogo tool={harness} />
         <h2 className="flex-1 text-sm font-medium">
           {harnessShort[harness]}{" "}
           <span className="font-normal text-muted-foreground">

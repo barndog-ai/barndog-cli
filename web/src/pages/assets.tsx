@@ -33,6 +33,7 @@ import { Paginator } from "@/components/paginator";
 import { SearchInput } from "@/components/search-input";
 import { SelectionBar } from "@/components/selection-bar";
 import { StateBadge } from "@/components/state-badge";
+import { ToolLogo, ToolLogos } from "@/components/tool-logo";
 import { AssetSheet } from "@/components/asset-sheet";
 import { addRequest } from "@/components/add-dialog";
 import { UpdateImportedButton } from "@/components/update-imported";
@@ -56,6 +57,7 @@ import {
   type AssetGroup,
   type AssetKind,
   type AssetState,
+  type Harness,
   type WebAsset,
 } from "@/lib/labels";
 import { useAppState } from "@/lib/queries";
@@ -232,8 +234,11 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
   const showOrigin = originOptions.length > 1;
   const toolOptions = counted(
     all.flatMap((a) => a.harnesses),
-    (value) => harnessShort[value as keyof typeof harnessShort] ?? value,
-  );
+    (value) => harnessShort[value as Harness] ?? value,
+  ).map((option) => ({
+    ...option,
+    icon: <ToolLogo tool={option.value as Harness} />,
+  }));
 
   const filtering = Boolean(query || originFilter.length || toolFilter.length);
 
@@ -470,7 +475,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                       Origin
                     </SortHead>
                   ) : null}
-                  <TableHead className="hidden w-48 lg:table-cell">
+                  <TableHead className="hidden w-36 md:table-cell">
                     Coding tools
                   </TableHead>
                   <TableHead className="w-12">
@@ -657,12 +662,12 @@ function AssetRow({
           </span>
         </TableCell>
       ) : null}
-      <TableCell className="hidden lg:table-cell">
-        <span className="block truncate text-xs text-muted-foreground">
-          {asset.harnesses.length
-            ? asset.harnesses.map((h) => harnessShort[h]).join(", ")
-            : "—"}
-        </span>
+      <TableCell className="hidden md:table-cell">
+        {asset.harnesses.length ? (
+          <ToolLogos tools={asset.harnesses} />
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        )}
       </TableCell>
       <TableCell className="pr-2 text-right">
         <DropdownMenu>

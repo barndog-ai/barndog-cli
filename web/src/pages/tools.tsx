@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
+import { ToolLogo } from "@/components/tool-logo";
 import { ErrorState } from "@/components/load-state";
 import { confirm } from "@/components/dialogs";
 import { useRun } from "@/lib/actions";
@@ -94,6 +95,7 @@ export function ToolsPage() {
 
           return (
             <li key={h.id} className="flex items-center gap-4 px-4 py-4">
+              <ToolLogo tool={h.id} className="size-5" />
               <label
                 htmlFor={switchId}
                 className="min-w-0 flex-1 cursor-pointer"

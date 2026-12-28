@@ -17,7 +17,7 @@ import {
   IconSun,
   IconTerminal2,
 } from "@tabler/icons-react";
-import { CommandIcon, RefreshCwIcon } from "lucide-react";
+import { CommandIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -36,7 +36,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { Kbd } from "@/components/ui/kbd";
 import { Separator } from "@/components/ui/separator";
 import {
   Tooltip,
@@ -354,14 +354,14 @@ function Header() {
         <Button
           variant="outline"
           size="sm"
-          className="hidden w-56 justify-between text-muted-foreground sm:inline-flex"
+          className="hidden w-56 pr-1 text-muted-foreground sm:inline-flex"
           onClick={() => paletteOpen.set(true)}
         >
-          <span>Search</span>
-          <KbdGroup>
-            <Kbd>{onMac ? <CommandIcon className="size-3" /> : "Ctrl"}</Kbd>
-            <Kbd>K</Kbd>
-          </KbdGroup>
+          <SearchIcon data-icon="inline-start" />
+          <span className="flex-1 text-left">Search</span>
+          <Kbd className="gap-0.5 px-1.5">
+            {onMac ? <CommandIcon /> : "Ctrl+"}K
+          </Kbd>
         </Button>
         <SyncButton />
       </div>

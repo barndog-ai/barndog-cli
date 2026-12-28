@@ -115,7 +115,7 @@ Commands render tables and key/value blocks through `src/ui/format.ts` and end f
 `barndog ui` (`src/commands/ui.ts`, `src/ui/web/`, `web/`) serves a page that calls the same `CommandContext` operations the commands do.
 
 - Nothing the page runs may ask in the terminal: nobody is looking there. `serveUi()` turns off every prompt a sync can open (both members of `clashPrompt`); a new prompt must be turned off there too, reported as a typed event, and answered on the page. A choice the person cancels is a neutral message, never an error.
-- Icons for Skills, MCP servers, Hooks and Knowledge are the BarnDog platform's Tabler icons (`web/src/components/kind-icon.tsx`), and the logo is its `barndog-logo.svg`.
+- Icons for Skills, MCP servers, Hooks and Knowledge are the BarnDog platform's Tabler icons (`web/src/components/kind-icon.tsx`), and the logo is its `barndog-logo.svg`. In tables and detail rows a coding tool is its logo alone (`ToolLogos` in `tool-logo.tsx`, which names it on hover); where there is room, its logo beside its name.
 - Labels on buttons, menus and search boxes don't end in "…"; only a message about work still running does. Destructive actions come last. A state is a colored word, without a dot beside it.
 - A control stays where it is whatever is typed or filtered: hide it only when the page has no data for it.
 - Name things for the person ("Selected by you", "Original name"), not by internal terms such as `individual` or "published as".

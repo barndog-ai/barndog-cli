@@ -1,11 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  ArrowRightIcon,
-  CheckCircle2Icon,
-  CircleDashedIcon,
-  PlusIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { ArrowRightIcon, CheckCircle2Icon, PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { KindIcon } from "@/components/kind-icon";
@@ -13,6 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { PageLink } from "@/components/page-link";
 import { ErrorState } from "@/components/load-state";
 import { Notice } from "@/components/notice";
+import { ToolLogo } from "@/components/tool-logo";
 import { StateBadge } from "@/components/state-badge";
 import { NoToolsNotice } from "@/components/no-tools-notice";
 import { WorkspaceNotice } from "@/components/workspace-notice";
@@ -228,18 +223,6 @@ function toolStatus(tool: Tool) {
   return tool.evidence ? "Found, not managed" : "Not found on this machine";
 }
 
-function ToolIcon({ tool }: { tool: Tool }) {
-  if (missing(tool)) {
-    return <TriangleAlertIcon className="size-4 shrink-0 text-warning" />;
-  }
-
-  return tool.enabled ? (
-    <CheckCircle2Icon className="size-4 shrink-0 text-success" />
-  ) : (
-    <CircleDashedIcon className="size-4 shrink-0 text-muted-foreground" />
-  );
-}
-
 function Tools({ state }: { state: AppState }) {
   return (
     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -251,10 +234,18 @@ function Tools({ state }: { state: AppState }) {
             !h.enabled && "border-dashed",
           )}
         >
-          <ToolIcon tool={h} />
+          <ToolLogo
+            tool={h.id}
+            className={cn("size-5", !h.enabled && "opacity-50")}
+          />
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">{h.name}</span>
-            <span className="block truncate text-xs text-muted-foreground">
+            <span
+              className={cn(
+                "block truncate text-xs",
+                missing(h) ? "text-warning" : "text-muted-foreground",
+              )}
+            >
               {toolStatus(h)}
             </span>
           </span>

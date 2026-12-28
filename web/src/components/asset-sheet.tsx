@@ -14,6 +14,7 @@ import { ErrorState } from "./load-state";
 import { McpDetails } from "./mcp-details";
 import { Message } from "./message";
 import { StateBadge } from "./state-badge";
+import { ToolLogos } from "./tool-logo";
 import { useSync } from "@/lib/actions";
 import {
   canRename,
@@ -24,7 +25,6 @@ import {
   type AssetChange,
 } from "@/lib/asset-actions";
 import {
-  harnessShort,
   kinds,
   states,
   tildePath,
@@ -74,7 +74,7 @@ const selectedBy = (via: readonly string[]) =>
 
 function toolsText({ state, harnesses }: WebAsset) {
   if (harnesses.length) {
-    return harnesses.map((h) => harnessShort[h]).join(", ");
+    return <ToolLogos tools={harnesses} />;
   }
 
   if (state === "disabled") {

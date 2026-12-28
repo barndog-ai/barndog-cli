@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CheckIcon, PlusCircleIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +18,12 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
-export type FilterOption = { value: string; label: string; count: number };
+export type FilterOption = {
+  value: string;
+  label: string;
+  count: number;
+  icon?: ReactNode;
+};
 
 /** Past this many options a list is easier to search than to scan. */
 const SEARCH_THRESHOLD = 7;
@@ -109,6 +115,7 @@ export function FilterMenu({
                     >
                       {isChosen ? <CheckIcon className="size-3" /> : null}
                     </span>
+                    {option.icon}
                     <span className="min-w-0 flex-1 truncate">
                       {option.label}
                     </span>

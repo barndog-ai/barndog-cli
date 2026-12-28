@@ -17,6 +17,7 @@ import { eventCommands } from "../../../src/features/hooks/commands";
 import { DetailsSkeleton } from "./details";
 import { confirm } from "./dialogs";
 import { ErrorState } from "./load-state";
+import { ToolLogo } from "./tool-logo";
 import { useShowError } from "@/lib/actions";
 import { call, type Output } from "@/lib/api";
 import { harnessShort, type WebAsset } from "@/lib/labels";
@@ -85,7 +86,8 @@ function HookSupport({
       {compatibility.map((entry) => (
         <li key={entry.harness} className="space-y-1.5 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <ToolLogo tool={entry.harness} />
               {harnessShort[entry.harness]}
             </span>
             <Badge
