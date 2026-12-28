@@ -1,4 +1,4 @@
-import { ArrowRightIcon } from "lucide-react";
+import { IconArrowRight } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { useSync } from "@/lib/actions";
 import { fixParts, pageFor, SYNC_COMMAND, type Fix } from "@/lib/fix";
@@ -22,7 +22,7 @@ function FixButton({ command }: { command: string }) {
   return page && page.path !== path ? (
     <Button variant="outline" size="sm" onClick={() => navigate(page.path)}>
       Open {page.name}
-      <ArrowRightIcon data-icon="inline-end" />
+      <IconArrowRight data-icon="inline-end" />
     </Button>
   ) : null;
 }

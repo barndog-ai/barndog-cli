@@ -6,18 +6,20 @@ import {
 } from "react";
 import {
   IconBook,
+  IconCommand,
   IconDeviceDesktop,
   IconHome,
   IconKey,
   IconMoon,
   IconPackageImport,
+  IconRefresh,
+  IconSearch,
   IconSettings,
   IconStack2,
   IconStethoscope,
   IconSun,
   IconTerminal2,
 } from "@tabler/icons-react";
-import { CommandIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -320,7 +322,7 @@ function SyncButton() {
           />
         }
       >
-        <RefreshCwIcon
+        <IconRefresh
           data-icon="inline-start"
           className={syncing ? "animate-spin" : undefined}
         />
@@ -357,10 +359,10 @@ function Header() {
           className="hidden w-56 pr-1 text-muted-foreground sm:inline-flex"
           onClick={() => paletteOpen.set(true)}
         >
-          <SearchIcon data-icon="inline-start" />
+          <IconSearch data-icon="inline-start" />
           <span className="flex-1 text-left">Search</span>
           <Kbd className="gap-0.5 px-1.5">
-            {onMac ? <CommandIcon /> : "Ctrl+"}K
+            {onMac ? <IconCommand /> : "Ctrl+"}K
           </Kbd>
         </Button>
         <SyncButton />

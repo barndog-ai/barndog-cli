@@ -1,14 +1,15 @@
 import {
-  CheckCircle2Icon,
-  ChevronRightIcon,
-  CircleAlertIcon,
-  RotateCwIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+  IconAlertCircle,
+  IconAlertTriangle,
+  IconCircleCheck,
+  IconRotateClockwise,
+} from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState } from "@/components/load-state";
+import { Disclosure } from "@/components/disclosure";
 import { FixSteps } from "@/components/fix-steps";
 import { Message } from "@/components/message";
 import { useRoute } from "@/lib/queries";
@@ -19,9 +20,9 @@ import { cn } from "@/lib/utils";
 type Check = Output<"doctor">["checks"][number];
 
 const statusIcon = {
-  ok: <CheckCircle2Icon className="size-4 text-success" />,
-  warn: <TriangleAlertIcon className="size-4 text-warning" />,
-  fail: <CircleAlertIcon className="size-4 text-destructive" />,
+  ok: <IconCircleCheck className="size-4 text-success" />,
+  warn: <IconAlertTriangle className="size-4 text-warning" />,
+  fail: <IconAlertCircle className="size-4 text-destructive" />,
 };
 
 function CheckItem({ check }: { check: Check }) {
@@ -48,23 +49,26 @@ function CheckItem({ check }: { check: Check }) {
           </dl>
         ) : null}
         {check.table?.length ? (
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-xs">
-              <tbody className="divide-y">
+          <div className="overflow-hidden rounded-lg border">
+            <Table className="text-xs">
+              <TableBody>
                 {check.table.map((cells, index) => (
-                  <tr key={index}>
+                  <TableRow key={index}>
                     {cells.map((cell, i) => (
-                      <td
+                      <TableCell
                         key={i}
-                        className={cn("px-3 py-1.5", i === 0 && "font-medium")}
+                        className={cn(
+                          "px-3 py-1.5 whitespace-normal",
+                          i === 0 && "font-medium",
+                        )}
                       >
                         {cell}
-                      </td>
+                      </TableCell>
                     ))}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : null}
         {check.status !== "ok" ? (
@@ -88,7 +92,7 @@ export function DoctorPage() {
           onClick={() => void report.refetch()}
           disabled={report.isFetching}
         >
-          <RotateCwIcon
+          <IconRotateClockwise
             data-icon="inline-start"
             className={report.isFetching ? "animate-spin" : undefined}
           />
@@ -156,17 +160,17 @@ export function DoctorPage() {
         ) : null}
 
         {passed.length ? (
-          <details className="group rounded-xl border" open={!problems.length}>
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium select-none group-open:border-b [&::-webkit-details-marker]:hidden">
-              <ChevronRightIcon className="size-4 text-muted-foreground transition-transform duration-200 ease-(--ease-out) group-open:rotate-90" />
-              {plural(passed.length, "passing check")}
-            </summary>
+          <Disclosure
+            title={plural(passed.length, "passing check")}
+            defaultOpen={!problems.length}
+            className="rounded-xl border p-2"
+          >
             <ul className="divide-y">
               {passed.map((check, index) => (
                 <CheckItem key={`${check.name}/${index}`} check={check} />
               ))}
             </ul>
-          </details>
+          </Disclosure>
         ) : null}
 
         {hooksMissingTools ? (

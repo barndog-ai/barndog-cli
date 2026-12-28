@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { XIcon } from "lucide-react";
+import { IconX } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -37,7 +37,7 @@ export function SelectionBar({
           aria-label="Clear selection"
           onClick={onClear}
         >
-          <XIcon />
+          <IconX />
         </Button>
       </div>
     </div>

@@ -6,6 +6,7 @@ import {
   IconSun,
   type TablerIcon,
 } from "@tabler/icons-react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CopyCommand } from "@/components/copy-command";
 import { DetailsSkeleton, Facts } from "@/components/details";
@@ -14,7 +15,6 @@ import { PageHeader } from "@/components/page-header";
 import { useTheme, type Theme } from "@/components/theme-provider";
 import { tildePath, type AppState } from "@/lib/labels";
 import { useAppState, useRoute } from "@/lib/queries";
-import { cn } from "@/lib/utils";
 
 function Block({
   title,
@@ -149,23 +149,24 @@ function Appearance() {
 
   return (
     <Block title="Appearance">
-      <div role="group" aria-label="Theme" className="flex flex-wrap gap-2">
+      <ToggleGroup
+        variant="outline"
+        aria-label="Theme"
+        value={[theme]}
+        onValueChange={(value: string[]) => {
+          const chosen = themes.find((option) => option.value === value[0]);
+          if (chosen) {
+            setTheme(chosen.value);
+          }
+        }}
+      >
         {themes.map(({ value, label, icon: Icon }) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={theme === value}
-            onClick={() => setTheme(value)}
-            className={cn(
-              "inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              theme === value && "border-primary/50 bg-primary/5",
-            )}
-          >
-            <Icon aria-hidden className="size-4" />
+          <ToggleGroupItem key={value} value={value}>
+            <Icon aria-hidden data-icon="inline-start" />
             {label}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
     </Block>
   );
 }

@@ -1,10 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  ChevronRightIcon,
-  HistoryIcon,
-  InboxIcon,
-  RotateCwIcon,
-} from "lucide-react";
+import { IconHistory, IconInbox, IconArrowBackUp } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,6 +12,10 @@ import {
 import { CopyCommand } from "@/components/copy-command";
 import { confirm } from "@/components/dialogs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
+import { Disclosure } from "@/components/disclosure";
+import { FilterMenu } from "@/components/filter-menu";
+import { FilterTabs } from "@/components/filter-tabs";
+import { KindIcon } from "@/components/kind-icon";
 import { Notice } from "@/components/notice";
 import { BusyButton } from "@/components/busy-button";
 import { PageHeader } from "@/components/page-header";
@@ -28,73 +27,42 @@ import { ToolLogo, ToolLogos } from "@/components/tool-logo";
 import { useRun } from "@/lib/actions";
 import type { Output } from "@/lib/api";
 import {
-  byName,
+  adoptables,
+  groupByTools,
+  replacedBy,
+  type Adoptable,
+  type ToolGroup,
+} from "@/lib/adoptable";
+import {
   harnessShort,
+  kindList,
+  kinds,
   plural,
   tildePath,
   toolNames,
+  type AssetKind,
   type Harness,
   type WebAsset,
 } from "@/lib/labels";
 import { useAppState, useRoute } from "@/lib/queries";
+import { useQueryParam } from "@/lib/router";
 import { cn } from "@/lib/utils";
-
-type Scan = Output<"scanNative">;
-
-type Found = Scan["assets"][number];
 
 type Result = Output<"adoptNative">;
 
 type Adoption = Output<"listAdoptions">[number];
 
-const kindWords: Record<Found["kind"], string> = {
-  skill: "Skill",
-  mcp: "MCP server",
-  hook: "Hook",
-};
-
-const toolOrder: Harness[] = ["claude", "codex", "cursor", "opencode"];
-
-const kindOrder = Object.keys(kindWords);
-
-/** Skills, then MCP servers, then Hooks, each by name. */
-const byKindAndName = (a: Found, b: Found) =>
-  kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) ||
-  byName(a.name, b.name);
-
-/** The asset another pick already brings along, and how. */
-function broughtAlong(asset: Found, picked: ReadonlySet<string>) {
-  const twin = asset.sameName.find((other) => picked.has(other.key));
-  if (!twin) {
-    return null;
-  }
-
-  const tool = harnessShort[twin.harness];
-
-  return asset.identical
-    ? { text: `Comes with ${tool}'s copy`, replaced: false }
-    : { text: `Replaced by ${tool}'s copy`, replaced: true };
-}
-
-function sharing(asset: Found) {
-  if (!asset.sameName.length) {
-    return null;
-  }
-
-  const tools = asset.sameName
-    .map((other) => harnessShort[other.harness])
-    .join(", ");
-
-  return asset.identical ? `Same as in ${tools}` : `Differs from ${tools}`;
-}
+/** A tool's asset as adopted: matching copies in other tools are the same one. */
+const assetCount = (items: readonly { kind: AssetKind; name: string }[]) =>
+  new Set(items.map(({ kind, name }) => `${kind}/${name}`)).size;
 
 /* ---------- Review ---------- */
 
 /** What's about to be adopted, as found when the person asked to review it. */
-type Picks = { assets: Found[]; picked: ReadonlySet<string> };
+type Picks = { picked: readonly Adoptable[]; replaced: readonly Adoptable[] };
 
 function Review({
-  picks: { assets, picked },
+  picks: { picked, replaced },
   onClose,
   onAdopted,
 }: {
@@ -103,16 +71,8 @@ function Review({
   onAdopted: (result: Result) => void;
 }) {
   const run = useRun();
-  const chosen = assets.filter((a) => picked.has(a.key));
-  // Each pick, then the other tools' assets that BarnDog's one copy takes over from.
-  const rows = chosen.flatMap((pick) => [
-    pick,
-    ...assets.filter(
-      (a) =>
-        !picked.has(a.key) &&
-        a.sameName.some((other) => other.key === pick.key),
-    ),
-  ]);
+  const chosen = picked.map((row) => row.asset);
+  const count = plural(picked.length, "asset");
 
   const values = chosen.flatMap((asset) =>
     asset.values.map((value) => ({ server: asset.name, ...value })),
@@ -133,10 +93,10 @@ function Review({
 
     const result = await run(
       "adoptNative",
-      { keys: [...picked], keep },
+      { keys: picked.map((row) => row.key), keep },
       {
-        pending: `Adopting ${plural(picked.size, "asset")}…`,
-        done: (output) => `Adopted ${plural(output.adopted.length, "asset")}`,
+        pending: `Adopting ${count}…`,
+        done: `Adopted ${count}`,
       },
     );
 
@@ -149,7 +109,7 @@ function Review({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Adopt {plural(rows.length, "asset")}?</DialogTitle>
+        <DialogTitle>Adopt {count}?</DialogTitle>
         <DialogDescription>
           Originals move into ~/.barndog/adoptions/ and BarnDog installs its
           copies in their place, in every coding tool it manages. You can put
@@ -157,29 +117,26 @@ function Review({
         </DialogDescription>
       </DialogHeader>
       <ul className="max-h-60 divide-y overflow-y-auto rounded-lg border text-sm">
-        {rows.map((asset) => {
-          const note = broughtAlong(asset, picked);
-
-          return (
-            <li key={asset.key} className="flex items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {asset.name}
-              </span>
-              <span className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
-                {kindWords[asset.kind]}
-                <ToolLogos tools={[asset.harness]} />
-              </span>
-              {note?.replaced ? (
-                <Badge
-                  variant="outline"
-                  className="border-warning/40 text-warning"
-                >
-                  replaced
-                </Badge>
-              ) : null}
-            </li>
-          );
-        })}
+        {[...picked, ...replaced].map((row) => (
+          <li key={row.key} className="flex items-center gap-2.5 px-3 py-2">
+            <KindIcon
+              kind={row.asset.kind}
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+            <span className="min-w-0 flex-1 truncate font-medium">
+              {row.asset.name}
+            </span>
+            {replaced.includes(row) ? (
+              <Badge
+                variant="outline"
+                className="border-warning/40 text-warning"
+              >
+                Replaced
+              </Badge>
+            ) : null}
+            <ToolLogos tools={row.tools} />
+          </li>
+        ))}
       </ul>
       {queries.length ? (
         <Notice
@@ -268,7 +225,7 @@ function Adopted({ result, onDone }: { result: Result; onDone: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>
-          Adopted {plural(result.adopted.length, "asset")}
+          Adopted {plural(assetCount(result.adopted), "asset")}
         </DialogTitle>
         <DialogDescription>
           The originals wait in {tildePath(result.backup, home)} until you put
@@ -330,30 +287,52 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 });
 
 /** " · 2 put back", or nothing while every asset is still adopted. */
-function putBack(adoption: Adoption, open: number) {
-  if (adoption.status === "undone") {
+function putBack(all: number, open: number) {
+  if (open === 0) {
     return " · all put back";
   }
 
-  return open < adoption.items.length
-    ? ` · ${adoption.items.length - open} put back`
-    : "";
+  return open < all ? ` · ${all - open} put back` : "";
+}
+
+/** One adopted asset, which tools with the same name share and get back together. */
+type AdoptedCopy = {
+  key: string;
+  kind: AssetKind;
+  name: string;
+  tools: Harness[];
+  undone: boolean;
+};
+
+function copiesOf({ items }: Adoption): AdoptedCopy[] {
+  const copies = new Map<string, AdoptedCopy>();
+  for (const { key, kind, name, harness, undone, copy = key } of items) {
+    const known = copies.get(copy);
+    if (known) {
+      known.tools.push(harness);
+      known.undone &&= undone;
+    } else {
+      copies.set(copy, { key, kind, name, tools: [harness], undone });
+    }
+  }
+
+  return [...copies.values()];
 }
 
 function AdoptionItem({ adoption }: { adoption: Adoption }) {
   const run = useRun();
-  const open = adoption.items.filter((item) => !item.undone);
+  const assets = copiesOf(adoption);
+  const open = assets.filter((asset) => !asset.undone);
 
   /** Puts back one asset, or all that are left. */
-  const undo = async (item?: Adoption["items"][number]) => {
-    // Tools that had the same name share BarnDog's one copy, so they go back together.
-    const together = open.filter((other) => !item || other.copy === item.copy);
-    const tools = toolNames(together.map((other) => other.harness));
+  const undo = async (asset?: AdoptedCopy) => {
+    const together = asset ? [asset] : open;
+    const tools = toolNames(together.flatMap((other) => other.tools));
     const yes = await confirm({
-      title: item
-        ? `Put ${item.name} back?`
+      title: asset
+        ? `Put ${asset.name} back?`
         : `Put back ${plural(open.length, "asset")}?`,
-      description: item
+      description: asset
         ? `BarnDog removes its copy and returns the original to ${tools}.`
         : `BarnDog removes its copies and returns the originals to ${tools}.`,
       confirm: "Put back",
@@ -362,68 +341,63 @@ function AdoptionItem({ adoption }: { adoption: Adoption }) {
     if (yes) {
       await run(
         "undoAdoption",
-        { id: adoption.id, only: item && [item.key] },
+        { id: adoption.id, only: asset && [asset.key] },
         {
           pending: "Putting the originals back…",
-          done: (output) =>
-            `Put back ${plural(output.restored.length, "asset")}`,
+          done: `Put back ${plural(together.length, "asset")}`,
         },
       );
     }
   };
 
   return (
-    <li className="px-4 py-3">
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center gap-3">
-          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-(--ease-out) group-open:rotate-90" />
-          <span className="min-w-0 flex-1">
+    <li className="p-2 pr-4">
+      <Disclosure
+        title={
+          <>
             <span className="block text-sm font-medium">
               {dateFormat.format(new Date(adoption.createdAt))}
             </span>
-            <span className="block text-xs text-muted-foreground">
-              {plural(adoption.items.length, "asset")}
-              {putBack(adoption, open.length)}
+            <span className="block text-xs font-normal text-muted-foreground">
+              {plural(assets.length, "asset")}
+              {putBack(assets.length, open.length)}
               {adoption.status === "pending" ? " · didn't finish" : ""}
             </span>
-          </span>
-          {open.length ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={(event) => {
-                event.preventDefault();
-                void undo();
-              }}
-            >
-              <RotateCwIcon data-icon="inline-start" className="-scale-x-100" />
+          </>
+        }
+        action={
+          open.length ? (
+            <Button variant="outline" size="sm" onClick={() => void undo()}>
+              <IconArrowBackUp data-icon="inline-start" />
               {adoption.status === "pending" ? "Finish undoing" : "Put back"}
             </Button>
-          ) : null}
-        </summary>
-        <ul className="mt-3 divide-y rounded-lg border">
-          {adoption.items.map((item) => (
+          ) : null
+        }
+      >
+        <ul className="divide-y rounded-lg border">
+          {assets.map((asset) => (
             <li
-              key={item.key}
-              className="flex items-center gap-3 px-3 py-2 text-sm"
+              key={asset.key}
+              className="flex items-center gap-2.5 px-3 py-2 text-sm"
             >
+              <KindIcon
+                kind={asset.kind}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
               <span
                 className={cn(
                   "min-w-0 flex-1 truncate",
-                  item.undone && "text-muted-foreground line-through",
+                  asset.undone && "text-muted-foreground line-through",
                 )}
               >
-                {item.name}
+                {asset.name}
               </span>
-              <span className="flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
-                {kindWords[item.kind]}
-                <ToolLogos tools={[item.harness]} />
-              </span>
-              {!item.undone && open.length > 1 ? (
+              <ToolLogos tools={asset.tools} />
+              {!asset.undone && open.length > 1 ? (
                 <Button
                   variant="ghost"
                   size="xs"
-                  onClick={() => void undo(item)}
+                  onClick={() => void undo(asset)}
                 >
                   Put back
                 </Button>
@@ -431,7 +405,7 @@ function AdoptionItem({ adoption }: { adoption: Adoption }) {
             </li>
           ))}
         </ul>
-      </details>
+      </Disclosure>
     </li>
   );
 }
@@ -450,7 +424,7 @@ function PastAdoptions() {
   return (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-sm font-medium">
-        <HistoryIcon className="size-4 text-muted-foreground" />
+        <IconHistory className="size-4 text-muted-foreground" />
         Past adoptions
       </h2>
       <ul className="divide-y overflow-hidden rounded-xl border">
@@ -464,162 +438,195 @@ function PastAdoptions() {
 
 /* ---------- Page ---------- */
 
-/** BarnDog's own copy of an asset the tool also has, when it's installed under another name. */
-const besides = (found: Found, assets: readonly WebAsset[]) =>
-  assets.find(
+/** BarnDog's own copy of an asset a tool also has, installed under another name. */
+const besides = ({ asset, tools }: Adoptable, managed: readonly WebAsset[]) =>
+  managed.find(
     ({ kind, name, installedName, harnesses }) =>
-      kind === found.kind &&
-      name === found.name &&
+      kind === asset.kind &&
+      name === asset.name &&
       installedName !== name &&
-      harnesses.includes(found.harness),
+      harnesses.some((tool) => tools.includes(tool)),
   );
 
-function ToolSection({
-  harness,
-  items,
+/** What sets a row apart: another version it gives way to, or one elsewhere. */
+function VersionNote({
+  row,
+  winner,
+}: {
+  row: Adoptable;
+  winner: Adoptable | undefined;
+}) {
+  if (!winner && !row.differsIn.length) {
+    return null;
+  }
+
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-xs",
+        winner ? "text-warning" : "text-muted-foreground",
+      )}
+    >
+      {winner ? "Replaced by the version in" : "Different version in"}
+      <ToolLogos tools={winner ? winner.tools : row.differsIn} />
+    </span>
+  );
+}
+
+function AdoptableRow({
+  row,
+  checked,
+  winner,
+  other,
+  home,
+  onToggle,
+}: {
+  row: Adoptable;
+  checked: boolean;
+  /** The picked version that replaces this one. */
+  winner: Adoptable | undefined;
+  /** BarnDog's copy beside it. */
+  other: WebAsset | undefined;
+  home: string;
+  onToggle: (on: boolean) => void;
+}) {
+  const { asset, key } = row;
+  const id = `adopt-${key}`;
+
+  return (
+    <li>
+      <label
+        htmlFor={id}
+        className={cn(
+          "flex items-start gap-3 px-4 py-2.5",
+          winner ? "cursor-default" : "cursor-pointer hover:bg-muted/40",
+        )}
+      >
+        <Checkbox
+          id={id}
+          className="mt-0.5"
+          checked={checked}
+          disabled={Boolean(winner)}
+          onCheckedChange={(on) => onToggle(on === true)}
+        />
+        <KindIcon
+          kind={asset.kind}
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="min-w-0 flex-1 space-y-0.5">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span className="text-sm font-medium">{asset.name}</span>
+            <VersionNote row={row} winner={winner} />
+          </span>
+          {asset.description ? (
+            <span className="line-clamp-1 text-xs text-muted-foreground">
+              {asset.description}
+            </span>
+          ) : null}
+          <span className="block truncate font-mono text-[11px] text-muted-foreground/80">
+            {row.locations.map((path) => tildePath(path, home)).join(", ")}
+          </span>
+          {other ? (
+            <span className="block text-xs text-muted-foreground">
+              BarnDog also installs its own copy, as{" "}
+              <span className="font-mono">{other.installedName}</span>.
+            </span>
+          ) : null}
+        </span>
+      </label>
+    </li>
+  );
+}
+
+/** The assets exactly these tools have, matching in each of them. */
+function GroupSection({
+  group: { tools, items },
   picked,
   managed,
   home,
   onToggle,
 }: {
-  harness: Harness;
-  items: Found[];
-  picked: ReadonlySet<string>;
+  group: ToolGroup;
+  picked: readonly Adoptable[];
   /** What BarnDog installs already. */
   managed: readonly WebAsset[];
   home: string;
-  onToggle: (key: string, on: boolean) => void;
+  onToggle: (keys: readonly string[], on: boolean) => void;
 }) {
-  const open = items.filter(
-    (a) => picked.has(a.key) || !broughtAlong(a, picked),
-  );
-
-  const allOn = open.length > 0 && open.every((a) => picked.has(a.key));
+  const open = items.filter((row) => !replacedBy(row, picked));
+  const allOn = open.length > 0 && open.every((row) => picked.includes(row));
 
   return (
     <section className="overflow-hidden rounded-xl border">
-      <header className="flex items-center gap-2 border-b bg-muted/30 px-4 py-2.5">
-        <ToolLogo tool={harness} />
-        <h2 className="flex-1 text-sm font-medium">
-          {harnessShort[harness]}{" "}
-          <span className="font-normal text-muted-foreground">
+      <header className="flex min-h-11 items-center gap-2.5 border-b bg-muted/30 px-4 py-2">
+        <span className="flex items-center gap-2">
+          {tools.map((tool) => (
+            <ToolLogo key={tool} tool={tool} />
+          ))}
+        </span>
+        <h2 className="min-w-0 flex-1 text-sm font-medium">
+          {tools.length > 1 ? "Same in " : "Only in "}
+          {toolNames(tools)}{" "}
+          <span data-numeric className="font-normal text-muted-foreground">
             {items.length}
           </span>
         </h2>
-        {open.length > 1 ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={() => open.forEach((a) => onToggle(a.key, !allOn))}
-          >
-            {allOn ? "Choose none" : "Choose all"}
-          </Button>
-        ) : null}
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={!open.length}
+          onClick={() =>
+            onToggle(
+              open.map((row) => row.key),
+              !allOn,
+            )
+          }
+        >
+          {allOn ? "Choose none" : "Choose all"}
+        </Button>
       </header>
       <ul className="divide-y">
-        {items.map((asset) => {
-          const id = `adopt-${asset.key}`;
-          const along = picked.has(asset.key)
-            ? null
-            : broughtAlong(asset, picked);
-
-          const note = sharing(asset);
-          const other = besides(asset, managed);
-
-          return (
-            <li key={asset.key}>
-              <label
-                htmlFor={id}
-                className={cn(
-                  "flex items-start gap-3 px-4 py-2.5",
-                  along ? "cursor-default" : "cursor-pointer hover:bg-muted/40",
-                )}
-              >
-                <Checkbox
-                  id={id}
-                  className="mt-0.5"
-                  checked={picked.has(asset.key) || Boolean(along)}
-                  disabled={Boolean(along)}
-                  onCheckedChange={(on) => onToggle(asset.key, on === true)}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="text-sm font-medium">{asset.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {kindWords[asset.kind]}
-                    </span>
-                    {along ? (
-                      <span
-                        className={cn(
-                          "text-xs",
-                          along.replaced
-                            ? "text-warning"
-                            : "text-muted-foreground",
-                        )}
-                      >
-                        {along.text}
-                      </span>
-                    ) : null}
-                    {!along && note ? (
-                      <span className="text-xs text-muted-foreground">
-                        {note}
-                      </span>
-                    ) : null}
-                  </span>
-                  {asset.description ? (
-                    <span className="line-clamp-1 text-xs text-muted-foreground">
-                      {asset.description}
-                    </span>
-                  ) : null}
-                  {other ? (
-                    <span className="block text-xs text-muted-foreground">
-                      Your own copy. BarnDog's, from {other.origin}, is
-                      installed beside it as{" "}
-                      <span className="font-mono">{other.installedName}</span>.
-                    </span>
-                  ) : null}
-                  <span className="block truncate font-mono text-[11px] text-muted-foreground/80">
-                    {tildePath(asset.location, home)}
-                  </span>
-                </span>
-              </label>
-            </li>
-          );
-        })}
+        {items.map((row) => (
+          <AdoptableRow
+            key={row.key}
+            row={row}
+            checked={picked.includes(row)}
+            winner={replacedBy(row, picked)}
+            other={besides(row, managed)}
+            home={home}
+            onToggle={(on) => onToggle([row.key], on)}
+          />
+        ))}
       </ul>
     </section>
   );
 }
 
+const kindFilters = ["all", ...kindList] as const;
+
+type KindFilter = (typeof kindFilters)[number];
+
+const isKindFilter = (value: string): value is KindFilter =>
+  kindFilters.some((known) => known === value);
+
 export function AdoptPage() {
   const scan = useRoute("scanNative", {});
   const state = useAppState();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useQueryParam("q");
+  const [kindParam, setKind] = useQueryParam("kind", "all");
+  const [toolParam, setTools] = useQueryParam("tool");
   const [review, setReview] = useState<Picks | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const home = state.data?.home ?? "";
+  const kind = isKindFilter(kindParam) ? kindParam : "all";
+  const tools = toolParam ? toolParam.split(",") : [];
 
-  const found = useMemo(
-    () => [...(scan.data?.assets ?? [])].sort(byKindAndName),
-    [scan.data],
-  );
-
-  const assets = useMemo(() => {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-
-    return found.filter((a) =>
-      terms.every((t) =>
-        `${a.name} ${kindWords[a.kind]} ${a.description}`
-          .toLowerCase()
-          .includes(t),
-      ),
-    );
-  }, [found, query]);
+  const found = useMemo(() => adoptables(scan.data?.assets ?? []), [scan.data]);
 
   // A tool's settings may change while the page is open, taking a ticked asset away.
   const picked = useMemo(
-    () => new Set(found.filter((a) => ticked.has(a.key)).map((a) => a.key)),
+    () => found.filter((row) => ticked.has(row.key)),
     [found, ticked],
   );
 
@@ -648,24 +655,41 @@ export function AdoptPage() {
     );
   }
 
-  const toggle = (key: string, on: boolean) =>
+  const toggle = (keys: readonly string[], on: boolean) =>
     setTicked((current) => {
       const next = new Set(current);
-      if (on) {
-        next.add(key);
-      } else {
-        next.delete(key);
+      for (const key of keys) {
+        if (on) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
       }
 
       return next;
     });
 
-  const tools = toolOrder
-    .map((harness) => ({
-      harness,
-      items: assets.filter((a) => a.harness === harness),
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = found.filter(
+    ({ asset, tools: having }) =>
+      (!tools.length || having.some((tool) => tools.includes(tool))) &&
+      terms.every((term) =>
+        `${asset.name} ${asset.description}`.toLowerCase().includes(term),
+      ),
+  );
+
+  const ofKind = (filter: KindFilter) =>
+    matching.filter((row) => filter === "all" || row.asset.kind === filter);
+
+  const groups = groupByTools(ofKind(kind));
+  const toolOptions = (Object.keys(harnessShort) as Harness[])
+    .map((tool) => ({
+      value: tool,
+      label: harnessShort[tool],
+      count: found.filter((row) => row.tools.includes(tool)).length,
+      icon: <ToolLogo tool={tool} />,
     }))
-    .filter((group) => group.items.length);
+    .filter((option) => option.count);
 
   const { skipped } = scan.data;
 
@@ -675,66 +699,96 @@ export function AdoptPage() {
       <div className="space-y-8">
         {found.length ? (
           <div className="space-y-4">
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="Search what your tools have"
-              className="sm:max-w-sm"
-            />
-            {tools.map(({ harness, items }) => (
-              <ToolSection
-                key={harness}
-                harness={harness}
-                items={items}
+            <div className="space-y-3">
+              <FilterTabs
+                label="Filter by kind"
+                tabs={kindFilters.map((value) => ({
+                  value,
+                  label: value === "all" ? "All" : kinds[value].many,
+                  count: ofKind(value).length,
+                }))}
+                active={kind}
+                onChange={setKind}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <SearchInput
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Search what your tools have"
+                  className="w-full sm:w-72"
+                />
+                <FilterMenu
+                  title="Coding tool"
+                  options={toolOptions}
+                  selected={tools}
+                  onChange={(next) => setTools(next.join(","))}
+                />
+              </div>
+            </div>
+            {groups.map((group) => (
+              <GroupSection
+                key={group.id}
+                group={group}
                 picked={picked}
                 managed={state.data?.assets ?? []}
                 home={home}
                 onToggle={toggle}
               />
             ))}
-            {!tools.length ? (
+            {!groups.length ? (
               <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                Nothing matches “{query}”.
+                Nothing matches these filters.
               </p>
             ) : null}
           </div>
         ) : (
-          <EmptyState icon={<InboxIcon />} title="Nothing to adopt">
+          <EmptyState icon={<IconInbox />} title="Nothing to adopt">
             Your coding tools have no Skills, MCP servers or Hooks that BarnDog
             doesn't already manage.
           </EmptyState>
         )}
 
         {skipped.length ? (
-          <details className="rounded-xl border px-4 py-3 text-sm">
-            <summary className="cursor-pointer font-medium">
-              {plural(skipped.length, "asset")} can't be adopted
-            </summary>
-            <ul className="mt-3 space-y-2">
+          <Disclosure
+            title={`${skipped.length} can't be adopted`}
+            className="rounded-xl border p-2 text-sm"
+          >
+            <ul className="space-y-2 px-2 pb-2">
               {skipped.map((s) => (
-                <li key={`${s.harness}/${s.kind}/${s.name}`}>
-                  <span className="font-medium">{s.name}</span>{" "}
-                  <span className="text-muted-foreground">
-                    · {harnessShort[s.harness]} · {s.reason}
+                <li
+                  key={`${s.harness}/${s.kind}/${s.name}`}
+                  className="flex items-start gap-2.5"
+                >
+                  <span className="flex h-5 items-center">
+                    <ToolLogos tools={[s.harness]} />
+                  </span>
+                  <span>
+                    <span className="font-medium">{s.name}</span>{" "}
+                    <span className="text-muted-foreground">{s.reason}</span>
                   </span>
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         ) : null}
 
         <SetAside />
         <PastAdoptions />
       </div>
 
-      {picked.size ? (
+      {picked.length ? (
         <SelectionBar
-          label={`${plural(picked.size, "asset")} chosen`}
+          label={`${plural(picked.length, "asset")} chosen`}
           onClear={() => setTicked(new Set())}
         >
           <Button
             size="sm"
-            onClick={() => setReview({ assets: found, picked })}
+            onClick={() =>
+              setReview({
+                picked,
+                replaced: found.filter((row) => replacedBy(row, picked)),
+              })
+            }
           >
             Review and adopt
           </Button>

@@ -1,6 +1,6 @@
 /** What a Hook supports, a test run of its scripts, and a prompt that adapts it to other tools. */
 import { useState } from "react";
-import { CheckIcon, CopyIcon, PlayIcon } from "lucide-react";
+import { IconCheck, IconCopy, IconPlayerPlay } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -300,7 +300,7 @@ function HookTest({
         onClick={() => void runTest()}
         disabled={running || !chosenEvent || Boolean(jsonProblem)}
       >
-        <PlayIcon data-icon="inline-start" />
+        <IconPlayerPlay data-icon="inline-start" />
         {running ? "Running" : "Run test"}
       </Button>
       {result ? (
@@ -375,9 +375,9 @@ function HookAdapt({ asset }: { asset: WebAsset }) {
       </pre>
       <Button variant="outline" size="sm" onClick={() => void copy(prompt)}>
         {copied ? (
-          <CheckIcon data-icon="inline-start" className="text-success" />
+          <IconCheck data-icon="inline-start" className="text-success" />
         ) : (
-          <CopyIcon data-icon="inline-start" />
+          <IconCopy data-icon="inline-start" />
         )}
         {copied ? "Copied" : "Copy prompt"}
       </Button>

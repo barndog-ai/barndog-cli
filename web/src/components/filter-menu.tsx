@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CheckIcon, PlusCircleIcon } from "lucide-react";
+import { IconCheck, IconCirclePlus } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -71,7 +71,7 @@ export function FilterMenu({
           />
         }
       >
-        <PlusCircleIcon data-icon="inline-start" />
+        <IconCirclePlus data-icon="inline-start" />
         {title}
         {labels.length ? (
           <>
@@ -113,7 +113,7 @@ export function FilterMenu({
                           "border-primary bg-primary text-primary-foreground",
                       )}
                     >
-                      {isChosen ? <CheckIcon className="size-3" /> : null}
+                      {isChosen ? <IconCheck className="size-3" /> : null}
                     </span>
                     {option.icon}
                     <span className="min-w-0 flex-1 truncate">

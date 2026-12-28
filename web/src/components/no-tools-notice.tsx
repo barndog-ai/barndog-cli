@@ -1,4 +1,4 @@
-import { ArrowRightIcon } from "lucide-react";
+import { IconArrowRight } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { navigate } from "@/lib/router";
 import type { AppState } from "@/lib/labels";
@@ -18,7 +18,7 @@ export function NoToolsNotice({ state }: { state: AppState }) {
       action={
         <Button variant="outline" size="sm" onClick={() => navigate("/tools")}>
           Open Coding tools
-          <ArrowRightIcon data-icon="inline-end" />
+          <IconArrowRight data-icon="inline-end" />
         </Button>
       }
     >

@@ -4,11 +4,11 @@
  */
 import { useEffect } from "react";
 import {
-  ActivityIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  ArrowRightIcon,
-} from "lucide-react";
+  IconActivity,
+  IconArrowRight,
+  IconPlus,
+  IconRefresh,
+} from "@tabler/icons-react";
 import {
   Command,
   CommandDialog,
@@ -91,7 +91,7 @@ export function CommandPalette() {
               label="Sync coding tools"
               onSelect={() => go(() => void sync())}
             >
-              <RefreshCwIcon />
+              <IconRefresh />
               Sync coding tools
             </CommandItem>
             {kindList.map((kind) => (
@@ -101,7 +101,7 @@ export function CommandPalette() {
                 label={`Add ${kinds[kind].one}`}
                 onSelect={() => go(() => addRequest.set(kind))}
               >
-                <PlusIcon />
+                <IconPlus />
                 Add {kinds[kind].many}
               </CommandItem>
             ))}
@@ -110,7 +110,7 @@ export function CommandPalette() {
               label="Run doctor checks"
               onSelect={() => go(() => navigate("/doctor"))}
             >
-              <ActivityIcon />
+              <IconActivity />
               Run doctor checks
             </CommandItem>
           </CommandGroup>
@@ -124,7 +124,7 @@ export function CommandPalette() {
                   label={d.label}
                   onSelect={() => go(() => navigate(d.path))}
                 >
-                  <ArrowRightIcon />
+                  <IconArrowRight />
                   {d.label}
                 </CommandItem>
               ))}

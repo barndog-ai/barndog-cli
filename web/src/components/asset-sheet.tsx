@@ -124,7 +124,7 @@ function InvalidFiles({ asset, why }: { asset: WebAsset; why: string }) {
   );
 }
 
-/** Where an asset comes from and, once it's selected, what of it is on this machine. */
+/** Where an asset comes from, and what selects it. */
 function placeRows(asset: WebAsset, offline: boolean) {
   const rows: [string, ReactNode][] = [];
   if (asset.installedName !== asset.name) {
@@ -138,10 +138,6 @@ function placeRows(asset: WebAsset, offline: boolean) {
 
   if (asset.via.length) {
     rows.push(["Selected by", selectedBy(asset.via)]);
-  }
-
-  if (asset.state !== "available") {
-    rows.push(["Coding tools", toolsText(asset)]);
   }
 
   return rows;
@@ -222,6 +218,9 @@ function SheetBody({
           ) : (
             <Facts rows={placeRows(asset, offline)} />
           )}
+          {asset.state !== "available" ? (
+            <Facts rows={[["Coding tools", toolsText(asset)]]} />
+          ) : null}
           {asset.paths.length ? (
             <CodeBlock>
               <ul className="space-y-1">

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { SearchIcon, XIcon } from "lucide-react";
+import { IconSearch, IconX } from "@tabler/icons-react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -51,7 +51,7 @@ export function SearchInput({
   return (
     <InputGroup className={cn("h-8", className)}>
       <InputGroupAddon>
-        <SearchIcon />
+        <IconSearch />
       </InputGroupAddon>
       <InputGroupInput
         ref={input}
@@ -78,7 +78,7 @@ export function SearchInput({
               input.current?.focus();
             }}
           >
-            <XIcon />
+            <IconX />
           </InputGroupButton>
         ) : null}
         {!value && shortcut ? <Kbd>/</Kbd> : null}

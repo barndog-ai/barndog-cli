@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { EyeIcon, EyeOffIcon, KeyRoundIcon } from "lucide-react";
+import { IconEye, IconEyeOff, IconKey } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -185,15 +185,15 @@ function ManageForm({
                 aria-label={shown ? "Hide value" : "Show value"}
                 onClick={() => setShown(!shown)}
               >
-                {shown ? <EyeOffIcon /> : <EyeIcon />}
+                {shown ? <IconEyeOff /> : <IconEye />}
               </InputGroupButton>
             </InputGroupAddon>
           </InputGroup>
-          {kept && !kept.from ? (
-            <FieldDescription>
-              Replaces the value BarnDog keeps now.
-            </FieldDescription>
-          ) : null}
+          <FieldDescription>
+            {kept && !kept.from
+              ? "Replaces the value BarnDog keeps now."
+              : "Sync writes it into each coding tool."}
+          </FieldDescription>
         </Field>
       ) : (
         <Field data-invalid={fromProblem ? true : undefined}>
@@ -526,10 +526,7 @@ export function VariablesPage() {
             ) : null}
           </>
         ) : (
-          <EmptyState
-            icon={<KeyRoundIcon />}
-            title="No MCP server reads a variable"
-          >
+          <EmptyState icon={<IconKey />} title="No MCP server reads a variable">
             {servers.length
               ? "Your MCP servers take no environment variables or headers."
               : "Install an MCP server whose configuration refers to a variable, and it shows here."}

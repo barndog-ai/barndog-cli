@@ -8,7 +8,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/ui/input-group"
-import { ChevronDownIcon, XIcon, CheckIcon } from "lucide-react"
+import { IconCheck, IconChevronDown, IconX } from "@tabler/icons-react"
 
 const Combobox = ComboboxPrimitive.Combobox
 
@@ -47,7 +47,7 @@ function ComboboxTrigger({
       {...props}
     >
       {children}
-      <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />
+      <IconChevronDown className="pointer-events-none size-4 text-muted-foreground" />
     </ComboboxPrimitive.ComboboxTrigger>
   )
 }
@@ -62,7 +62,7 @@ function ComboboxClear({
       className={cn(className)}
       {...props}
     >
-      <XIcon className="pointer-events-none" />
+      <IconX className="pointer-events-none" />
     </ComboboxPrimitive.ComboboxClear>
   )
 }
@@ -98,7 +98,7 @@ function ComboboxInput({
             className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent [&_svg:not([class*='size-'])]:size-4"
             disabled={disabled}
           >
-            <ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground" />
+            <IconChevronDown className="pointer-events-none size-4 text-muted-foreground" />
           </ComboboxPrimitive.ComboboxTrigger>
         )}
         {showClear && <ComboboxClear disabled={disabled} />}
@@ -188,7 +188,7 @@ function ComboboxItem({
     >
       {children}
       <ComboboxPrimitive.ComboboxItemIndicator className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
-        <CheckIcon className="pointer-events-none" />
+        <IconCheck className="pointer-events-none" />
       </ComboboxPrimitive.ComboboxItemIndicator>
     </ComboboxPrimitive.ComboboxItem>
   )
@@ -285,7 +285,7 @@ function ComboboxChip({
           className="-ml-1 opacity-50 hover:opacity-100"
           aria-label="Remove"
         >
-          <XIcon className="pointer-events-none" />
+          <IconX className="pointer-events-none" />
         </ComboboxPrimitive.ComboboxChipRemove>
       )}
     </ComboboxPrimitive.ComboboxChip>

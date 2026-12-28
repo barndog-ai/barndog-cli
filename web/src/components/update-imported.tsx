@@ -3,7 +3,7 @@
  * have changed since, then takes it.
  */
 import { useState, type ReactNode } from "react";
-import { RefreshCwIcon } from "lucide-react";
+import { IconRefresh } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import {
   DialogDescription,
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Disclosure } from "./disclosure";
 import { BusyButton } from "./busy-button";
 import { FixSteps } from "./fix-steps";
 import { ErrorState } from "./load-state";
@@ -37,7 +38,7 @@ export function UpdateImportedButton({ kind }: { kind: PackageKind }) {
   return (
     <>
       <Button variant="outline" onClick={() => setChecking(kind)}>
-        <RefreshCwIcon data-icon="inline-start" />
+        <IconRefresh data-icon="inline-start" />
         Check for updates
       </Button>
       <RequestDialog request={checking} onClose={close} className="sm:max-w-lg">
@@ -138,18 +139,21 @@ function UpdateList({ updates }: { updates: Compared[] }) {
   return (
     <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
       {updates.map((update) => (
-        <li key={update.name} className="px-3 py-2.5">
-          <details>
-            <summary className="flex cursor-pointer items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-sm font-medium">
-                {update.name}
+        <li key={update.name} className="p-1">
+          <Disclosure
+            title={
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-sm font-medium">
+                  {update.name}
+                </span>
+                <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                  {plural(update.changes.length, "file")}, to{" "}
+                  <span className="font-mono">{update.commit.slice(0, 7)}</span>
+                </span>
               </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {plural(update.changes.length, "file")} · to{" "}
-                <span className="font-mono">{update.commit.slice(0, 7)}</span>
-              </span>
-            </summary>
-            <ul className="mt-2 space-y-1">
+            }
+          >
+            <ul className="space-y-1 px-2">
               {update.changes.map((change) => (
                 <li key={change.path} className="font-mono text-xs break-all">
                   <span className={changeTone[change.kind]}>
@@ -159,7 +163,7 @@ function UpdateList({ updates }: { updates: Compared[] }) {
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         </li>
       ))}
     </ul>

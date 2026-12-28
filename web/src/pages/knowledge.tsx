@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookOpenIcon } from "lucide-react";
+import { IconBook } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -200,7 +200,7 @@ export function KnowledgePage() {
       <>
         {header}
         <EmptyState
-          icon={<BookOpenIcon />}
+          icon={<IconBook />}
           title="A local folder can't hold knowledge yet"
         >
           Connect a Git repository or a BarnDog server to share documents with
@@ -278,10 +278,10 @@ export function KnowledgePage() {
               <ul className="divide-y overflow-hidden rounded-xl border">
                 {rows.map((d) => (
                   <li key={d.id}>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
                       onClick={() => setOpen(d.name)}
-                      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
+                      className="h-auto w-full items-start justify-start gap-3 rounded-none px-4 py-3 text-left font-normal whitespace-normal"
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">
@@ -296,7 +296,7 @@ export function KnowledgePage() {
                           ? "Listed at start"
                           : accessLabels[d.accessMode]}
                       </span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -314,7 +314,7 @@ export function KnowledgePage() {
             )}
           </>
         ) : (
-          <EmptyState icon={<BookOpenIcon />} title="No knowledge yet">
+          <EmptyState icon={<IconBook />} title="No knowledge yet">
             Your workspace has no knowledge documents.
           </EmptyState>
         )}

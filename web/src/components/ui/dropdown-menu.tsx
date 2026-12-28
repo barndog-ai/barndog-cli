@@ -1,7 +1,7 @@
 import * as React from "react"
 import * as MenuPrimitive from "@ui-sdk/react/menu"
 import { cn } from "cn"
-import { ChevronRightIcon, CheckIcon } from "lucide-react"
+import { IconCheck, IconChevronRight } from "@tabler/icons-react"
 
 function DropdownMenu({
   ...props
@@ -110,7 +110,7 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto" />
+      <IconChevronRight className="ml-auto" />
     </MenuPrimitive.MenuSubTrigger>
   )
 }
@@ -165,7 +165,7 @@ function DropdownMenuCheckboxItem({
     >
       <span className="pointer-events-none absolute right-2 flex items-center justify-center">
         <MenuPrimitive.MenuItemIndicator>
-          <CheckIcon
+          <IconCheck
           />
         </MenuPrimitive.MenuItemIndicator>
       </span>
@@ -203,7 +203,7 @@ function DropdownMenuRadioItem({
     >
       <span className="pointer-events-none absolute right-2 flex items-center justify-center">
         <MenuPrimitive.MenuItemIndicator>
-          <CheckIcon
+          <IconCheck
           />
         </MenuPrimitive.MenuItemIndicator>
       </span>

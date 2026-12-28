@@ -11,8 +11,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { BusyButton } from "./busy-button";
 import { Choice } from "./choice";
@@ -26,7 +32,7 @@ import {
   toolNames,
   type WebAsset,
 } from "@/lib/labels";
-import { nameProblem } from "@/lib/names";
+import { nameProblem, nameRule } from "@/lib/names";
 import { useAppState, useRoute } from "@/lib/queries";
 import type { ToolClashEvent } from "@/lib/sync-summary";
 
@@ -276,6 +282,13 @@ function Settle({
             detail={adoptDetail(copy, origin)}
           />
         ))}
+        {scan.isPending ? <Skeleton className="h-16.5 rounded-lg" /> : null}
+        {reason ? (
+          <p className="rounded-lg border border-dashed p-3 text-sm text-pretty text-muted-foreground">
+            BarnDog can't copy the one in {inTools} to your other tools:{" "}
+            {reason}
+          </p>
+        ) : null}
         <Choice
           id="tool-clash-disable"
           value={DISABLE}
@@ -284,28 +297,26 @@ function Settle({
           detail={`It's disabled on this machine${keptIn.length ? ` and leaves ${toolNames(keptIn)}` : ""}. The one in ${inTools} stays as it is.`}
         />
       </RadioGroup>
-      {choice === RENAME ? (
-        <Field data-invalid={problem ? true : undefined}>
-          <FieldLabel htmlFor="tool-clash-name">
-            Name for BarnDog's copy
-          </FieldLabel>
-          <Input
-            id="tool-clash-name"
-            value={text}
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono"
-            aria-invalid={problem ? true : undefined}
-            onChange={(event) => setText(event.target.value)}
-          />
-          {problem ? <FieldError>{problem}</FieldError> : null}
-        </Field>
-      ) : null}
-      {reason ? (
-        <p className="text-sm text-pretty text-muted-foreground">
-          BarnDog can't copy the one in {inTools} to your other tools: {reason}
-        </p>
-      ) : null}
+      <Field data-invalid={problem ? true : undefined}>
+        <FieldLabel htmlFor="tool-clash-name">
+          Name for BarnDog's copy
+        </FieldLabel>
+        <Input
+          id="tool-clash-name"
+          value={choice === RENAME ? text : name}
+          disabled={choice !== RENAME}
+          spellCheck={false}
+          autoComplete="off"
+          className="font-mono"
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => setText(event.target.value)}
+        />
+        {problem ? (
+          <FieldError>{problem}</FieldError>
+        ) : (
+          <FieldDescription>{nameRule(kind)}</FieldDescription>
+        )}
+      </Field>
       <DialogFooter>
         <Button
           type="button"

@@ -128,6 +128,8 @@
 
   html {
     @apply font-sans antialiased;
+    /* Room for the scrollbar, so a longer page doesn't move sideways. */
+    scrollbar-gutter: stable;
     font-feature-settings: "cv11", "ss01";
     text-rendering: optimizeLegibility;
   }
@@ -158,7 +160,7 @@
   }
 
   [data-slot="button"]:active:not(:disabled, [aria-haspopup]) {
-    transform: scale(0.97);
+    transform: scale(0.985);
   }
 }
 

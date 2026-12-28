@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { InfoIcon, TriangleAlertIcon } from "lucide-react";
+import { IconAlertTriangle, IconInfoCircle } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
 
 /** A note above a page's content: a degraded state, or something to know first. */
@@ -16,7 +16,7 @@ export function Notice({
   action?: ReactNode;
   className?: string;
 }) {
-  const Icon = tone === "warning" ? TriangleAlertIcon : InfoIcon;
+  const Icon = tone === "warning" ? IconAlertTriangle : IconInfoCircle;
 
   return (
     <div

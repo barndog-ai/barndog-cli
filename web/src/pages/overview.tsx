@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRightIcon, CheckCircle2Icon, PlusIcon } from "lucide-react";
+import { IconArrowRight, IconCircleCheck, IconPlus } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { KindIcon } from "@/components/kind-icon";
@@ -52,7 +52,7 @@ function KindCard({ kind, assets }: { kind: AssetKind; assets: WebAsset[] }) {
           />
           <span className="truncate">{words.many}</span>
         </p>
-        <ArrowRightIcon className="hidden size-4 shrink-0 text-muted-foreground sm:block transition-transform duration-200 ease-(--ease-out) group-hover:translate-x-0.5" />
+        <IconArrowRight className="hidden size-4 shrink-0 text-muted-foreground sm:block transition-transform duration-200 ease-(--ease-out) group-hover:translate-x-0.5" />
       </div>
       <div className="space-y-1">
         <p
@@ -123,7 +123,7 @@ function AttentionList({
 
     return (
       <div className="flex items-center gap-3 rounded-xl border px-4 py-3.5 text-sm">
-        <CheckCircle2Icon className="size-4 text-success" />
+        <IconCircleCheck className="size-4 text-success" />
         <span>Nothing needs your attention.</span>
         <PageLink
           to="/doctor"
@@ -337,7 +337,7 @@ export function OverviewPage() {
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button onClick={() => addRequest.set("skill")}>
-              <PlusIcon data-icon="inline-start" />
+              <IconPlus data-icon="inline-start" />
               Add Skills
             </Button>
             <Button variant="outline" onClick={() => navigate("/adopt")}>

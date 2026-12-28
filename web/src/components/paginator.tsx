@@ -1,9 +1,9 @@
 import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ChevronsLeftIcon,
-  ChevronsRightIcon,
-} from "lucide-react";
+  IconChevronLeft,
+  IconChevronRight,
+  IconChevronsLeft,
+  IconChevronsRight,
+} from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -80,7 +80,7 @@ export function Paginator({
             disabled={page <= 1}
             onClick={() => onPage(1)}
           >
-            <ChevronsLeftIcon />
+            <IconChevronsLeft />
           </Button>
           <Button
             variant="outline"
@@ -89,7 +89,7 @@ export function Paginator({
             disabled={page <= 1}
             onClick={() => onPage(page - 1)}
           >
-            <ChevronLeftIcon />
+            <IconChevronLeft />
           </Button>
           <Button
             variant="outline"
@@ -98,7 +98,7 @@ export function Paginator({
             disabled={page >= pages}
             onClick={() => onPage(page + 1)}
           >
-            <ChevronRightIcon />
+            <IconChevronRight />
           </Button>
           <Button
             variant="outline"
@@ -108,7 +108,7 @@ export function Paginator({
             disabled={page >= pages}
             onClick={() => onPage(pages)}
           >
-            <ChevronsRightIcon />
+            <IconChevronsRight />
           </Button>
         </div>
       </div>

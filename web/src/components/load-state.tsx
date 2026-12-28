@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { RotateCwIcon, TriangleAlertIcon } from "lucide-react";
+import { IconAlertTriangle, IconRotateClockwise } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorText } from "@/lib/actions";
@@ -22,7 +22,7 @@ export function ErrorState({
       className="flex flex-col items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-5"
     >
       <div className="flex max-w-full items-start gap-2.5">
-        <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+        <IconAlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
         <p className="min-w-0 text-sm font-medium text-pretty">
           <Message text={title} />
         </p>
@@ -30,7 +30,7 @@ export function ErrorState({
       <FixSteps {...fix} linked className="self-stretch" />
       {retry ? (
         <Button variant="outline" size="sm" onClick={retry}>
-          <RotateCwIcon data-icon="inline-start" />
+          <IconRotateClockwise data-icon="inline-start" />
           Try again
         </Button>
       ) : null}

@@ -1,14 +1,14 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  ChevronsUpDownIcon,
-  MoreHorizontalIcon,
-  PackageOpenIcon,
-  PlusIcon,
-  SearchXIcon,
-  XIcon,
-} from "lucide-react";
+  IconArrowDown,
+  IconArrowUp,
+  IconDots,
+  IconPackage,
+  IconPlus,
+  IconSearchOff,
+  IconSelector,
+  IconX,
+} from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FilterTabs } from "@/components/filter-tabs";
 import { FilterMenu, type FilterOption } from "@/components/filter-menu";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { PageHeader } from "@/components/page-header";
@@ -289,7 +290,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
         <>
           {kind !== "mcp" ? <UpdateImportedButton kind={kind} /> : null}
           <Button onClick={() => addRequest.set(kind)}>
-            <PlusIcon data-icon="inline-start" />
+            <IconPlus data-icon="inline-start" />
             Add {words.one}
           </Button>
         </>
@@ -325,11 +326,11 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
 
       {all.length === 0 ? (
         <EmptyState
-          icon={<PackageOpenIcon />}
+          icon={<IconPackage />}
           title={`No ${words.many} yet`}
           action={
             <Button onClick={() => addRequest.set(kind)}>
-              <PlusIcon data-icon="inline-start" />
+              <IconPlus data-icon="inline-start" />
               Add {words.one}
             </Button>
           }
@@ -340,46 +341,19 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
       ) : (
         <div className="space-y-3">
           {shownTabs.length > 1 ? (
-            <div
-              role="group"
-              aria-label={`Filter ${words.many} by state`}
-              className="flex flex-wrap gap-1"
-            >
-              {shownTabs.map((tab) => {
-                const count = counts[tab.value] ?? 0;
-                const active = tab.value === activeGroup;
-
-                return (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setGroup(tab.value);
-                      toFirstPage();
-                    }}
-                    className={cn(
-                      "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                      active && "bg-muted text-foreground",
-                      tab.value === "attention" &&
-                        count > 0 &&
-                        "text-warning hover:text-warning",
-                    )}
-                  >
-                    {tab.label}
-                    <span
-                      data-numeric
-                      className={cn(
-                        "text-xs text-muted-foreground/80",
-                        active && "text-muted-foreground",
-                      )}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <FilterTabs
+              label={`Filter ${words.many} by state`}
+              tabs={shownTabs.map((tab) => ({
+                ...tab,
+                count: counts[tab.value] ?? 0,
+                warn: tab.value === "attention",
+              }))}
+              active={activeGroup}
+              onChange={(value) => {
+                setGroup(value);
+                toFirstPage();
+              }}
+            />
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +391,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
             {filtering ? (
               <Button variant="ghost" size="sm" onClick={clearFilters}>
                 Reset
-                <XIcon data-icon="inline-end" />
+                <IconX data-icon="inline-end" />
               </Button>
             ) : null}
           </div>
@@ -498,7 +472,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
             </Table>
             {!rows.length ? (
               <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-                <SearchXIcon className="size-5 text-muted-foreground" />
+                <IconSearchOff className="size-5 text-muted-foreground" />
                 <p className="text-sm font-medium">No {words.many} match</p>
                 <p className="text-sm text-muted-foreground">
                   {filtering
@@ -537,7 +511,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
   );
 }
 
-const directionIcons = { asc: ArrowUpIcon, desc: ArrowDownIcon };
+const directionIcons = { asc: IconArrowUp, desc: IconArrowDown };
 const ariaSort = { asc: "ascending", desc: "descending" } as const;
 
 function SortHead({
@@ -557,23 +531,24 @@ function SortHead({
 }) {
   const active = current === sortKey;
   const order = direction === "desc" ? "desc" : "asc";
-  const Icon = active ? directionIcons[order] : ChevronsUpDownIcon;
+  const Icon = active ? directionIcons[order] : IconSelector;
 
   return (
     <TableHead
       className={className}
       aria-sort={active ? ariaSort[order] : "none"}
     >
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={() => onSort(sortKey)}
-        className="-ml-2 inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="-ml-2 px-2 text-sm"
       >
         {children}
         <Icon
           className={cn("size-3.5", !active && "text-muted-foreground/60")}
         />
-      </button>
+      </Button>
     </TableHead>
   );
 }
@@ -631,13 +606,13 @@ function AssetRow({
         />
       </TableCell>
       <TableCell className="min-w-0 py-2.5">
-        <button
-          type="button"
+        <Button
+          variant="link"
           onClick={onOpen}
-          className="block max-w-full truncate rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="h-auto max-w-full justify-start border-0 p-0 text-foreground"
         >
-          {asset.installedName}
-        </button>
+          <span className="truncate">{asset.installedName}</span>
+        </Button>
         <p className="truncate text-xs text-muted-foreground">
           {renamed ? (
             <span className="text-foreground/70">
@@ -681,7 +656,7 @@ function AssetRow({
               />
             }
           >
-            <MoreHorizontalIcon />
+            <IconDots />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem onClick={onOpen}>View details</DropdownMenuItem>

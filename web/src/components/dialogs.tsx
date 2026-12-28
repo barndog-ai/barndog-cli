@@ -359,21 +359,24 @@ function ClashForm({
           />
         ) : null}
       </RadioGroup>
-      {choice === "skip" ? null : (
-        <Field data-invalid={problem ? true : undefined}>
-          <FieldLabel htmlFor="clash-name">New name</FieldLabel>
-          <Input
-            id="clash-name"
-            value={text}
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono"
-            aria-invalid={problem ? true : undefined}
-            onChange={(event) => setText(event.target.value)}
-          />
-          {problem ? <FieldError>{problem}</FieldError> : null}
-        </Field>
-      )}
+      <Field data-invalid={problem ? true : undefined}>
+        <FieldLabel htmlFor="clash-name">New name</FieldLabel>
+        <Input
+          id="clash-name"
+          value={text}
+          disabled={choice === "skip"}
+          spellCheck={false}
+          autoComplete="off"
+          className="font-mono"
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => setText(event.target.value)}
+        />
+        {problem ? (
+          <FieldError>{problem}</FieldError>
+        ) : (
+          <FieldDescription>{nameRule(kind)}</FieldDescription>
+        )}
+      </Field>
       <DialogFooter>
         <Button
           type="button"

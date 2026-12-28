@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { Button } from "@/components/ui/button";
 import { useCopy } from "@/lib/use-copy";
 import { cn } from "@/lib/utils";
 
@@ -34,18 +35,15 @@ export function CopyCommand({
       <code ref={text} className="min-w-0 flex-1 truncate" title={command}>
         {command}
       </code>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="text-muted-foreground"
         onClick={() => void copyOrSelect()}
         aria-label={copied ? "Copied" : "Copy command"}
-        className="grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
-        {copied ? (
-          <CheckIcon className="size-3.5 text-success" />
-        ) : (
-          <CopyIcon className="size-3.5" />
-        )}
-      </button>
+        {copied ? <IconCheck className="text-success" /> : <IconCopy />}
+      </Button>
     </div>
   );
 }

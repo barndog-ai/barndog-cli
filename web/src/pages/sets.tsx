@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { EllipsisIcon, LayersIcon } from "lucide-react";
+import { IconDots, IconStack2 } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -451,7 +451,7 @@ function SubscriptionRow({
             />
           }
         >
-          <EllipsisIcon />
+          <IconDots />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-48">
           {scope ? (
@@ -547,7 +547,7 @@ export function SetsPage() {
       <>
         {header}
         <EmptyState
-          icon={<LayersIcon />}
+          icon={<IconStack2 />}
           title="Your local folder is your only set"
         >
           Connect a Git repository or a BarnDog server to subscribe to what your

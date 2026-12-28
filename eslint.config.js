@@ -42,9 +42,10 @@ const everywhere = [
 
 // A later config block replaces a rule's options rather than merging them, so
 // each owner gets the full list minus its own literals.
-function restrictLiterals(owner) {
+function restrictLiterals(owner, extra = []) {
   const restrictions = [
     ...everywhere,
+    ...extra,
     ...Object.entries(ownedLiterals)
       .filter(([module]) => module !== owner)
       .flatMap(([, literals]) => literals),
@@ -52,6 +53,20 @@ function restrictLiterals(owner) {
 
   return { "no-restricted-syntax": ["error", ...restrictions] };
 }
+
+/** HTML controls the page takes from `web/src/components/ui/`, by the component to use. */
+const libraryControls = Object.entries({
+  button: "Button",
+  details: "Disclosure",
+  dialog: "Dialog",
+  input: "Input",
+  select: "Select",
+  table: "Table",
+  textarea: "Textarea",
+}).map(([element, component]) => ({
+  selector: `JSXOpeningElement[name.name="${element}"]`,
+  message: `Use the library's ${component} instead of <${element}>.`,
+}));
 
 /** Forbids imports that point up the layer order from the files `files` matches. */
 function layer(files, message, group) {
@@ -174,6 +189,10 @@ export default defineConfig([
     files: [owner],
     rules: restrictLiterals(owner),
   })),
+  {
+    files: ["web/src/**/*.tsx"],
+    rules: restrictLiterals(undefined, libraryControls),
+  },
   {
     // No module may reach itself through its imports; a cycle means two
     // modules should share a lower one instead.

@@ -3,7 +3,7 @@
  * what to take from it and how it stays current.
  */
 import { useMemo, useState, type FormEvent, type RefObject } from "react";
-import { ArrowLeftIcon, FolderIcon, GitBranchIcon } from "lucide-react";
+import { IconArrowLeft, IconFolder, IconGitBranch } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -24,6 +24,7 @@ import { BusyButton } from "./busy-button";
 import { Choice } from "./choice";
 import { FixSteps } from "./fix-steps";
 import { Message } from "./message";
+import { Disclosure } from "./disclosure";
 import { SearchInput } from "./search-input";
 import { call, type Output } from "@/lib/api";
 import { errorText, useDialogRun } from "@/lib/actions";
@@ -354,9 +355,9 @@ function ChooseStep({
         </DialogTitle>
         <DialogDescription className="flex min-w-0 items-center gap-1.5">
           {folder ? (
-            <FolderIcon className="size-3.5 shrink-0" />
+            <IconFolder className="size-3.5 shrink-0" />
           ) : (
-            <GitBranchIcon className="size-3.5 shrink-0" />
+            <IconGitBranch className="size-3.5 shrink-0" />
           )}
           <span className="truncate font-mono text-xs">{source}</span>
           <span className="shrink-0">
@@ -377,13 +378,14 @@ function ChooseStep({
         <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
           <span data-numeric>{chosen.size} chosen</span>
           {fresh.length > 1 ? (
-            <button
-              type="button"
-              className="rounded-sm font-medium text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            <Button
+              variant="ghost"
+              size="xs"
+              className="-mr-1"
               onClick={() => choose(fresh, !allChosen)}
             >
               {allChosen ? "Choose none" : `Choose all ${fresh.length}`}
-            </button>
+            </Button>
           ) : null}
         </div>
         <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border">
@@ -403,12 +405,11 @@ function ChooseStep({
           ) : null}
         </ul>
         {skipped.length ? (
-          <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">
-              {plural(skipped.length, "folder")} skipped
-            </summary>
-            <Skipped lines={skipped} />
-          </details>
+          <Disclosure title={`${plural(skipped.length, "folder")} skipped`}>
+            <div className="text-xs text-muted-foreground">
+              <Skipped lines={skipped} />
+            </div>
+          </Disclosure>
         ) : null}
         {problem && !single ? <FieldError>{problem}</FieldError> : null}
       </div>
@@ -481,7 +482,7 @@ function ChooseStep({
 
       <DialogFooter className="sm:justify-between">
         <Button variant="ghost" onClick={onBack} disabled={busy}>
-          <ArrowLeftIcon data-icon="inline-start" />
+          <IconArrowLeft data-icon="inline-start" />
           Back
         </Button>
         <BusyButton
