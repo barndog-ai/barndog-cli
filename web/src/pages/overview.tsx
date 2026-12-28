@@ -211,46 +211,46 @@ function AttentionList({
   );
 }
 
-function toolStatus(tool: Tool) {
-  if (missing(tool)) {
-    return "Not found on this machine";
-  }
-
-  if (tool.enabled) {
-    return "Managed by BarnDog";
-  }
-
-  return tool.evidence ? "Found, not managed" : "Not found on this machine";
-}
-
+/** The tools BarnDog manages; the rest are on the Coding tools page. */
 function Tools({ state }: { state: AppState }) {
+  const managed = state.harnesses.filter((tool) => tool.enabled);
+  if (!managed.length) {
+    return (
+      <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        BarnDog manages no coding tool yet.
+      </p>
+    );
+  }
+
   return (
-    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {state.harnesses.map((h) => (
-        <li
-          key={h.id}
-          className={cn(
-            "flex items-center gap-3 rounded-xl border px-4 py-3",
-            !h.enabled && "border-dashed",
-          )}
-        >
-          <ToolLogo
-            tool={h.id}
-            className={cn("size-5", !h.enabled && "opacity-50")}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">{h.name}</span>
-            <span
-              className={cn(
-                "block truncate text-xs",
-                missing(h) ? "text-warning" : "text-muted-foreground",
-              )}
-            >
-              {toolStatus(h)}
+    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      {managed.map((tool) => {
+        const count = state.assets.filter((asset) =>
+          asset.harnesses.includes(tool.id),
+        ).length;
+
+        return (
+          <li
+            key={tool.id}
+            className="flex items-center gap-3 rounded-xl border px-4 py-3"
+          >
+            <ToolLogo tool={tool.id} className="size-5" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{tool.name}</span>
+              <span
+                className={cn(
+                  "block truncate text-xs",
+                  missing(tool) ? "text-warning" : "text-muted-foreground",
+                )}
+              >
+                {missing(tool)
+                  ? "Not found on this machine"
+                  : `${plural(count, "asset")} installed`}
+              </span>
             </span>
-          </span>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -353,27 +353,28 @@ export function OverviewPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        <Section title="Needs attention">
-          <AttentionList
-            state={data}
-            sets={sets.isPending ? undefined : (sets.data?.subscriptions ?? [])}
-          />
-        </Section>
-        <Section
-          title="Coding tools"
-          action={
-            <PageLink
-              to="/tools"
-              className="text-sm text-muted-foreground hover:text-foreground hover:underline"
-            >
-              Manage
-            </PageLink>
-          }
-        >
-          <Tools state={data} />
-        </Section>
-      </div>
+      <Section
+        title="Coding tools"
+        action={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-my-1"
+            onClick={() => navigate("/tools")}
+          >
+            Manage
+          </Button>
+        }
+      >
+        <Tools state={data} />
+      </Section>
+
+      <Section title="Needs attention">
+        <AttentionList
+          state={data}
+          sets={sets.isPending ? undefined : (sets.data?.subscriptions ?? [])}
+        />
+      </Section>
     </div>
   );
 }
