@@ -584,7 +584,7 @@ function AssetRow({
   return (
     <TableRow
       data-state={selected ? "selected" : undefined}
-      className="group cursor-pointer"
+      className="group"
       onClick={(event) => {
         // The row's own controls, and its menu, act on their own.
         const target = event.target;

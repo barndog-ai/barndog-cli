@@ -20,7 +20,7 @@ export function Choice({
     <Label
       htmlFor={id}
       className={cn(
-        "flex cursor-pointer items-start gap-3 rounded-lg border p-3 font-normal transition-colors hover:bg-muted/50",
+        "flex items-start gap-3 rounded-lg border p-3 font-normal transition-colors hover:bg-muted/50",
         current === value && "border-primary/50 bg-primary/5",
       )}
     >

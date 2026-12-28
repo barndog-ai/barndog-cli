@@ -174,7 +174,7 @@ function PickAssets({
                   htmlFor={id}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2.5",
-                    already ? "" : "cursor-pointer hover:bg-muted/40",
+                    already ? "" : "hover:bg-muted/40",
                   )}
                 >
                   <Checkbox

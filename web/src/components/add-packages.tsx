@@ -518,7 +518,7 @@ function CandidateRow({
     <li>
       <label
         htmlFor={id}
-        className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-muted/40"
+        className="flex items-start gap-3 px-3 py-2.5 hover:bg-muted/40"
       >
         <Checkbox
           id={id}

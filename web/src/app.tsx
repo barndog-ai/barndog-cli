@@ -40,11 +40,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Separator } from "@/components/ui/separator";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { Dialogs } from "@/components/dialogs";
 import { AddDialog } from "@/components/add-dialog";
 import { CommandPalette, paletteOpen } from "@/components/command-palette";
@@ -311,28 +306,18 @@ function SyncButton() {
   };
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={start}
-            disabled={syncing}
-          />
-        }
-      >
-        <IconRefresh
-          data-icon="inline-start"
-          className={syncing ? "animate-spin" : undefined}
-        />
-        {syncing ? "Syncing" : "Sync"}
-      </TooltipTrigger>
-      <TooltipContent>
-        Install, update and remove what your selection says, in every coding
-        tool
-      </TooltipContent>
-    </Tooltip>
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => void start()}
+      disabled={syncing}
+    >
+      <IconRefresh
+        data-icon="inline-start"
+        className={syncing ? "animate-spin" : undefined}
+      />
+      Sync
+    </Button>
   );
 }
 

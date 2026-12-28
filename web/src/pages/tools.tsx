@@ -96,10 +96,7 @@ export function ToolsPage() {
           return (
             <li key={h.id} className="flex items-center gap-4 px-4 py-4">
               <ToolLogo tool={h.id} className="size-5" />
-              <label
-                htmlFor={switchId}
-                className="min-w-0 flex-1 cursor-pointer"
-              >
+              <label htmlFor={switchId} className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{h.name}</span>
                 <span className="block truncate text-sm text-muted-foreground">
                   {[
@@ -132,10 +129,7 @@ export function ToolsPage() {
         <div className="mt-8 space-y-3">
           <h2 className="text-sm font-medium">Knowledge</h2>
           <div className="flex items-center gap-4 rounded-xl border px-4 py-4">
-            <label
-              htmlFor="knowledge-switch"
-              className="min-w-0 flex-1 cursor-pointer"
-            >
+            <label htmlFor="knowledge-switch" className="min-w-0 flex-1">
               <span className="block text-sm font-medium">
                 List shared knowledge at session start
               </span>
