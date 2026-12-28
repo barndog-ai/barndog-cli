@@ -139,6 +139,15 @@
     @apply bg-background wrap-break-word text-foreground;
   }
 
+  /*
+   * The browser hides a popup outside the top layer, but a popup's own display
+   * class wins over that. For a moment after closing it would sit in the page,
+   * and make the dialog around it scroll.
+   */
+  [popover]:not(:popover-open) {
+    display: none !important;
+  }
+
   /* Counts and sizes line up in tables and badges. */
   table,
   [data-numeric] {
