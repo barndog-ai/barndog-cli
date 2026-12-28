@@ -762,18 +762,17 @@ test("previewing a folder lists its Skills without adding anything", async () =>
   expect(await readdir(source)).toContain("review");
 });
 
-test("Hooks can't be previewed from a plain folder, and a missing source says so", async () => {
-  await localWorkspace();
-  const source = await skillFolder(["review"]);
+test("a folder without Hooks offers none, and a missing source says so", async () => {
   const { ops } = recorder();
+  const empty = join(home, "empty");
+  await mkdir(empty);
+  expect(
+    await handlers.previewAdd({ kind: "hook", source: empty }, ops),
+  ).toStrictEqual({ candidates: [], skipped: [], folder: true });
 
   await expect(
-    handlers.previewAdd({ kind: "hook", source }, ops),
-  ).rejects.toBeInstanceOf(CliError);
-
-  await expect(
-    handlers.previewAdd({ kind: "skill", source: join(home, "missing") }, ops),
-  ).rejects.toBeInstanceOf(CliError);
+    handlers.previewAdd({ kind: "hook", source: join(home, "nowhere") }, ops),
+  ).rejects.toThrow(/Can't find/);
 });
 
 test("adding chosen Skills copies only those and reports what happened", async () => {
