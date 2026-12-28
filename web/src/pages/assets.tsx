@@ -237,6 +237,17 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
   }));
 
   const showOrigin = originOptions.length > 1;
+  // Assets go into every managed tool, so their tools are worth showing only
+  // when one is missing somewhere: a Hook with no version for it, or a clash.
+  const managed = state.data?.harnesses.filter((tool) => tool.enabled) ?? [];
+  const showTools =
+    toolFilter.length > 0 ||
+    all.some(
+      ({ harnesses }) =>
+        harnesses.length > 0 &&
+        managed.some((tool) => !harnesses.includes(tool.id)),
+    );
+
   const toolOptions = counted(
     all.flatMap((a) => a.harnesses),
     (value) => harnessShort[value as Harness] ?? value,
@@ -381,7 +392,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                 }}
               />
             ) : null}
-            {toolOptions.length > 1 ? (
+            {showTools ? (
               <FilterMenu
                 title="Coding tool"
                 options={toolOptions}
@@ -453,9 +464,11 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                       Origin
                     </SortHead>
                   ) : null}
-                  <TableHead className="hidden w-36 md:table-cell">
-                    Coding tools
-                  </TableHead>
+                  {showTools ? (
+                    <TableHead className="hidden w-36 md:table-cell">
+                      Coding tools
+                    </TableHead>
+                  ) : null}
                   <TableHead className="w-12">
                     <span className="sr-only">Actions</span>
                   </TableHead>
@@ -470,6 +483,7 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
                     onSelect={(on) => toggle(asset.id, on)}
                     onOpen={() => setOpenId(asset.id)}
                     showOrigin={showOrigin}
+                    showTools={showTools}
                   />
                 ))}
               </TableBody>
@@ -563,6 +577,7 @@ function AssetRow({
   onSelect,
   onOpen,
   showOrigin,
+  showTools,
 }: {
   asset: WebAsset;
   selected: boolean;
@@ -570,6 +585,8 @@ function AssetRow({
   onOpen: () => void;
   /** Every asset has one origin, such as a local folder alone: the column says nothing. */
   showOrigin: boolean;
+  /** Some asset is missing from a tool; otherwise all are in every one. */
+  showTools: boolean;
 }) {
   const { change, rename } = useAssetActions();
   const changes = changesFor(asset);
@@ -641,13 +658,15 @@ function AssetRow({
           </div>
         </TableCell>
       ) : null}
-      <TableCell className="hidden md:table-cell">
-        {asset.harnesses.length ? (
-          <ToolLogos tools={asset.harnesses} />
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        )}
-      </TableCell>
+      {showTools ? (
+        <TableCell className="hidden md:table-cell">
+          {asset.harnesses.length ? (
+            <ToolLogos tools={asset.harnesses} />
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          )}
+        </TableCell>
+      ) : null}
       <TableCell className="pr-2 text-right">
         <DropdownMenu>
           <DropdownMenuTrigger
