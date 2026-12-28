@@ -119,6 +119,7 @@ Commands render tables and key/value blocks through `src/ui/format.ts` and end f
 - Avoid layout shift: keep a row, field or message's place while it loads, is empty or doesn't apply (a skeleton of the same size, a disabled field, a hint that an error replaces) instead of adding it later.
 - Skills, MCP servers and Hooks have the icons the platform gives them (`web/src/components/kind-icon.tsx`), as do origins (`origin.tsx`); a page's icon is the same in the sidebar, search and its empty state (`page-icon.tsx`), and the logo is its `barndog-logo.svg`. In tables and detail rows a coding tool is its logo alone (`ToolLogos` in `tool-logo.tsx`, which names it on hover); where there is room, its logo beside its name.
 - Labels on buttons, menus and search boxes don't end in "…"; only a message about work still running does. Destructive actions come last. A state is a colored word, without a dot beside it.
+- List things the way Skills does: a table with filter tabs, search, sortable headers and rows that open, from `data-table.tsx` and `filter-tabs.tsx`. Don't invent another row for one page.
 - A control stays where it is whatever is typed or filtered: hide it only when the page has no data for it.
 - Name things for the person ("Selected by you", "Original name"), not by internal terms such as `individual` or "published as".
 

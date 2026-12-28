@@ -1,13 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconDots,
-  IconPlus,
-  IconSearchOff,
-  IconSelector,
-  IconX,
-} from "@tabler/icons-react";
+import { useMemo, useState } from "react";
+import { IconDots, IconPlus, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -26,6 +18,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { FilterTabs } from "@/components/filter-tabs";
+import {
+  NoMatches,
+  OpenableRow,
+  RowTitle,
+  SortHead,
+} from "@/components/data-table";
 import { FilterMenu, type FilterOption } from "@/components/filter-menu";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { KindIcon } from "@/components/kind-icon";
@@ -65,7 +63,6 @@ import {
 import { useAppState } from "@/lib/queries";
 import { useQueryParam } from "@/lib/router";
 import { pageSizes, usePaging } from "@/lib/use-paging";
-import { cn } from "@/lib/utils";
 
 type SortKey = "name" | "state" | "origin";
 
@@ -489,20 +486,15 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
               </TableBody>
             </Table>
             {!rows.length ? (
-              <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-                <IconSearchOff className="size-5 text-muted-foreground" />
-                <p className="text-sm font-medium">No {words.many} match</p>
-                <p className="text-sm text-muted-foreground">
-                  {filtering
+              <NoMatches
+                title={`No ${words.many} match`}
+                hint={
+                  filtering
                     ? "Try another search, or clear the filters."
-                    : `None are ${tabs.find((t) => t.value === activeGroup)?.label.toLowerCase()}.`}
-                </p>
-                {filtering ? (
-                  <Button variant="outline" size="sm" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                ) : null}
-              </div>
+                    : `None are ${tabs.find((t) => t.value === activeGroup)?.label.toLowerCase()}.`
+                }
+                onClear={filtering ? clearFilters : undefined}
+              />
             ) : null}
           </div>
 
@@ -526,48 +518,6 @@ export function AssetsPage({ kind }: { kind: AssetKind }) {
         onClose={() => setOpenId("")}
       />
     </>
-  );
-}
-
-const directionIcons = { asc: IconArrowUp, desc: IconArrowDown };
-const ariaSort = { asc: "ascending", desc: "descending" } as const;
-
-function SortHead({
-  sortKey,
-  current,
-  direction,
-  onSort,
-  className,
-  children,
-}: {
-  sortKey: SortKey;
-  current: SortKey;
-  direction: string;
-  onSort: (key: SortKey) => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  const active = current === sortKey;
-  const order = direction === "desc" ? "desc" : "asc";
-  const Icon = active ? directionIcons[order] : IconSelector;
-
-  return (
-    <TableHead
-      className={className}
-      aria-sort={active ? ariaSort[order] : "none"}
-    >
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => onSort(sortKey)}
-        className="-ml-2 px-2 text-sm"
-      >
-        {children}
-        <Icon
-          className={cn("size-3.5", !active && "text-muted-foreground/60")}
-        />
-      </Button>
-    </TableHead>
   );
 }
 
@@ -603,21 +553,7 @@ function AssetRow({
   );
 
   return (
-    <TableRow
-      data-state={selected ? "selected" : undefined}
-      className="group"
-      onClick={(event) => {
-        // The row's own controls, and its menu, act on their own.
-        const target = event.target;
-        if (
-          target instanceof Element &&
-          event.currentTarget.contains(target) &&
-          !target.closest("button, [role=checkbox], [role=menu]")
-        ) {
-          onOpen();
-        }
-      }}
-    >
+    <OpenableRow selected={selected} onOpen={onOpen}>
       <TableCell className="pl-3">
         <Checkbox
           aria-label={`Select ${asset.installedName}`}
@@ -627,21 +563,14 @@ function AssetRow({
         />
       </TableCell>
       <TableCell className="min-w-0 py-2.5">
-        <Button
-          variant="link"
-          onClick={onOpen}
-          className="h-auto max-w-full justify-start border-0 p-0 text-foreground"
-        >
-          <span className="truncate">{asset.installedName}</span>
-        </Button>
-        <p className="truncate text-xs text-muted-foreground">
+        <RowTitle title={asset.installedName} onOpen={onOpen}>
           {renamed ? (
             <span className="text-foreground/70">
               Originally {asset.name}.{" "}
             </span>
           ) : null}
           {asset.description || asset.invalid || goneText[asset.state]}
-        </p>
+        </RowTitle>
       </TableCell>
       <TableCell>
         <StateBadge state={asset.state} />
@@ -701,7 +630,7 @@ function AssetRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </TableCell>
-    </TableRow>
+    </OpenableRow>
   );
 }
 

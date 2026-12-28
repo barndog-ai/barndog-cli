@@ -9,8 +9,22 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { CopyCommand } from "@/components/copy-command";
+import {
+  NoMatches,
+  OpenableRow,
+  RowTitle,
+  SortHead,
+} from "@/components/data-table";
+import { FilterTabs } from "@/components/filter-tabs";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/load-state";
 import { Message } from "@/components/message";
 import { Notice } from "@/components/notice";
@@ -26,7 +40,26 @@ import { useQueryParam } from "@/lib/router";
 import { useLast } from "@/lib/use-last";
 import { pageSizes, usePaging } from "@/lib/use-paging";
 
+type Document = Output<"knowledgeList">["documents"][number];
+
 const accessLabels = { always: "Always", "on-demand": "On demand" } as const;
+
+const tabs = [
+  { value: "any", label: "All" },
+  { value: "always", label: accessLabels.always },
+  { value: "on-demand", label: accessLabels["on-demand"] },
+] as const;
+
+type Access = (typeof tabs)[number]["value"];
+
+type SortKey = "name" | "access";
+
+const sorters: Record<SortKey, (a: Document, b: Document) => number> = {
+  name: (a, b) => byName(a.name, b.name),
+  access: (a, b) =>
+    byName(accessLabels[a.accessMode], accessLabels[b.accessMode]) ||
+    byName(a.name, b.name),
+};
 
 function DocumentSheet({
   name,
@@ -169,24 +202,32 @@ export function KnowledgePage() {
   const list = useRoute("knowledgeList", {});
   const state = useAppState();
   const [query, setQuery] = useQueryParam("q", "");
-  const [access, setAccess] = useQueryParam("access", "any");
+  const [accessParam, setAccess] = useQueryParam("access", "any");
+  const [sort, setSort] = useQueryParam("sort", "name");
+  const [direction, setDirection] = useQueryParam("dir", "asc");
   const { toFirstPage, pageOf } = usePaging();
   const [open, setOpen] = useQueryParam("doc", "");
+  const sortKey: SortKey = sort === "access" ? "access" : "name";
+  const access: Access =
+    tabs.find((tab) => tab.value === accessParam)?.value ?? "any";
 
-  const documents = useMemo(() => {
+  const matching = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = (list.data?.documents ?? []).filter((d) =>
+      terms.every((t) =>
+        `${d.name} ${d.description} ${d.tags.join(" ")}`
+          .toLowerCase()
+          .includes(t),
+      ),
+    );
 
-    return (list.data?.documents ?? [])
-      .filter((d) => access === "any" || d.accessMode === access)
-      .filter((d) =>
-        terms.every((t) =>
-          `${d.name} ${d.description} ${d.tags.join(" ")}`
-            .toLowerCase()
-            .includes(t),
-        ),
-      )
-      .sort((a, b) => byName(a.name, b.name));
-  }, [list.data?.documents, query, access]);
+    found.sort(sorters[sortKey]);
+    if (direction === "desc") {
+      found.reverse();
+    }
+
+    return found;
+  }, [list.data?.documents, query, sortKey, direction]);
 
   const header = (
     <PageHeader
@@ -233,8 +274,21 @@ export function KnowledgePage() {
   }
 
   const { documents: all, problems } = list.data;
+  const withAccess = (value: Access) =>
+    matching.filter((d) => value === "any" || d.accessMode === value);
+
+  const documents = withAccess(access);
   const { rows, paging } = pageOf(documents);
-  const always = all.filter((d) => d.accessMode === "always").length;
+  const tagged = all.some((d) => d.tags.length);
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setDirection(direction === "asc" ? "desc" : "asc");
+    } else {
+      setSort(key);
+      setDirection("asc");
+    }
+  };
 
   return (
     <>
@@ -244,75 +298,93 @@ export function KnowledgePage() {
         {problems.length ? <UnreadableDocuments problems={problems} /> : null}
 
         {all.length ? (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <SearchInput
-                value={query}
-                onChange={(value) => {
-                  setQuery(value);
-                  toFirstPage();
-                }}
-                placeholder="Search knowledge"
-                className="w-full sm:w-72"
-              />
-              <ToggleGroup
-                variant="outline"
-                size="sm"
-                value={[access]}
-                onValueChange={(value: string[]) => {
-                  setAccess(value[0] ?? "any");
-                  toFirstPage();
-                }}
-                aria-label="Show"
-              >
-                <ToggleGroupItem value="any">All {all.length}</ToggleGroupItem>
-                <ToggleGroupItem value="always">
-                  Always {always}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="on-demand">
-                  On demand {all.length - always}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </div>
-            {rows.length ? (
-              <ul className="divide-y overflow-hidden rounded-xl border">
-                {rows.map((d) => (
-                  <li key={d.id}>
-                    <Button
-                      variant="ghost"
-                      onClick={() => setOpen(d.name)}
-                      className="h-auto w-full items-start justify-start gap-3 rounded-none px-4 py-3 text-left font-normal whitespace-normal"
+          <div className="space-y-3">
+            <FilterTabs
+              label="Filter documents by access"
+              tabs={tabs.map((tab) => ({
+                ...tab,
+                count: withAccess(tab.value).length,
+              }))}
+              active={access}
+              onChange={(value) => {
+                setAccess(value);
+                toFirstPage();
+              }}
+            />
+            <SearchInput
+              value={query}
+              onChange={(value) => {
+                setQuery(value);
+                toFirstPage();
+              }}
+              placeholder="Search knowledge"
+              className="w-full sm:w-72"
+            />
+            <div className="overflow-hidden rounded-xl border">
+              <Table className="table-fixed">
+                <TableHeader className="bg-muted/40">
+                  <TableRow className="hover:bg-transparent">
+                    <SortHead
+                      sortKey="name"
+                      current={sortKey}
+                      direction={direction}
+                      onSort={toggleSort}
+                      className="pl-4"
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">
-                          {d.name}
-                        </span>
-                        <span className="line-clamp-2 text-sm text-muted-foreground">
+                      Name
+                    </SortHead>
+                    <SortHead
+                      sortKey="access"
+                      current={sortKey}
+                      direction={direction}
+                      onSort={toggleSort}
+                      className="w-28 sm:w-44"
+                    >
+                      Access
+                    </SortHead>
+                    {tagged ? (
+                      <TableHead className="hidden w-48 md:table-cell">
+                        Tags
+                      </TableHead>
+                    ) : null}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((d) => (
+                    <OpenableRow key={d.id} onOpen={() => setOpen(d.name)}>
+                      <TableCell className="min-w-0 py-2.5 pl-4">
+                        <RowTitle title={d.name} onOpen={() => setOpen(d.name)}>
                           {d.description}
-                        </span>
-                      </span>
-                      <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">
-                        {d.listedAtStart
-                          ? "Listed at start"
-                          : accessLabels[d.accessMode]}
-                      </span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-                No document matches your search.
-              </p>
-            )}
+                        </RowTitle>
+                      </TableCell>
+                      <TableCell className="text-xs font-medium text-muted-foreground">
+                        {accessLabels[d.accessMode]}
+                      </TableCell>
+                      {tagged ? (
+                        <TableCell className="hidden truncate text-xs text-muted-foreground md:table-cell">
+                          {d.tags.join(", ") || "—"}
+                        </TableCell>
+                      ) : null}
+                    </OpenableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {!rows.length ? (
+                <NoMatches
+                  title="No documents match"
+                  hint={
+                    query
+                      ? "Try another search, or clear it."
+                      : `None are ${tabs.find((tab) => tab.value === access)?.label.toLowerCase()}.`
+                  }
+                  onClear={query ? () => setQuery("") : undefined}
+                />
+              ) : null}
+            </div>
             {documents.length > pageSizes[0] ? (
               <Paginator {...paging} noun="documents" />
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {plural(documents.length, "document")}
-              </p>
-            )}
-          </>
+            ) : null}
+          </div>
         ) : (
           <EmptyState icon={pageIcons["/knowledge"]} title="No knowledge yet">
             Your workspace has no knowledge documents.
