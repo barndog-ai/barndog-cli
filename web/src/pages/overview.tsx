@@ -338,7 +338,7 @@ export function OverviewPage() {
           <div className="mt-4 flex flex-wrap gap-2">
             <Button onClick={() => addRequest.set("skill")}>
               <IconPlus data-icon="inline-start" />
-              Add Skills
+              Add Skill
             </Button>
             <Button variant="outline" onClick={() => navigate("/adopt")}>
               Adopt from your coding tools

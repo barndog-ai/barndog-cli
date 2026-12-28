@@ -78,7 +78,7 @@ export function AddMcp({ onDone }: { onDone: () => void }) {
         ...(replace ? { replace } : {}),
       },
       {
-        pending: "Adding MCP servers…",
+        pending: "Adding MCP server…",
         done: ({ added }) => `Added ${countOrName(added, kinds.mcp)}`,
         notes: ({ notes }) => notes,
       },
@@ -90,7 +90,7 @@ export function AddMcp({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={add} className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>Add MCP servers</DialogTitle>
+        <DialogTitle>Add MCP server</DialogTitle>
         <DialogDescription>
           Paste a server's JSON, as coding tools keep it under{" "}
           <code className="font-mono text-xs">mcpServers</code>. Literal secrets
@@ -169,7 +169,7 @@ export function AddMcp({ onDone }: { onDone: () => void }) {
           disabled={busy}
           onClick={() => {
             onDone();
-            navigate("/adopt");
+            navigate("/adopt?kind=mcp");
           }}
         >
           Take over servers your tools already have
@@ -183,7 +183,7 @@ export function AddMcp({ onDone }: { onDone: () => void }) {
           Cancel
         </Button>
         <BusyButton type="submit" busy={busy}>
-          Add servers
+          Add server
         </BusyButton>
       </DialogFooter>
     </form>

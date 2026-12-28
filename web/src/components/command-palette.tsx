@@ -102,7 +102,7 @@ export function CommandPalette() {
                 onSelect={() => go(() => addRequest.set(kind))}
               >
                 <IconPlus />
-                Add {kinds[kind].many}
+                Add {kinds[kind].one}
               </CommandItem>
             ))}
             <CommandItem

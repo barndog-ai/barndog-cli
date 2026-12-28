@@ -176,7 +176,7 @@ function SourceStep({
     <form onSubmit={(event) => void look(event)} className="grid gap-5">
       <DialogHeader>
         <DialogTitle ref={title} tabIndex={-1} className="outline-none">
-          Add {words.many}
+          Add {words.one}
         </DialogTitle>
         <DialogDescription>
           {kind === "skill"
