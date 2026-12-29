@@ -9,7 +9,13 @@ import { adapters } from "../../harnesses/registry.js";
 import { authStatus } from "../auth/session.js";
 import { LoginRequiredError } from "../auth/transport.js";
 import { synchronize } from "../environment/sync.js";
-import { keptValuesMessage } from "../environment/events.js";
+import {
+  keptValuesMessage,
+  unavailableChoices,
+  unavailableMessage,
+  isUnavailable,
+  type UnavailableEvent,
+} from "../environment/events.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import { barndogPaths } from "../../config/paths.js";
 import type { Check, DoctorReport } from "./check.js";
@@ -25,6 +31,25 @@ const failure = (error: unknown) => ({
   fix: friendlyHint(error),
   command: error instanceof CliError ? error.command : undefined,
 });
+
+const unavailableNames = {
+  deleted: "Deleted",
+  "lost-access": "No longer shared",
+  "not-installed": "Not installed",
+  "lost-set": "Set unavailable",
+} satisfies Record<UnavailableEvent["type"], string>;
+
+function unavailableCheck(event: UnavailableEvent): Check {
+  const choices = unavailableChoices(event);
+
+  return {
+    name: unavailableNames[event.type],
+    status: "warn",
+    detail: unavailableMessage(event, { preview: true }),
+    // Without a choice to make, the next sync settles it.
+    ...(choices.length ? { choices } : { fix: "barndog sync" }),
+  };
+}
 
 async function gitChecks(workspace: GitWorkspace, runtime: RuntimeContext) {
   const checks: Check[] = [];
@@ -191,6 +216,10 @@ async function allChecks(
     for (const event of events) {
       if (event.type === "notice") {
         checks.push({ name: "Notice", status: "warn", detail: event.message });
+      }
+
+      if (isUnavailable(event)) {
+        checks.push(unavailableCheck(event));
       }
 
       if (event.type === "kept-values") {

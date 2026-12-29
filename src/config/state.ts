@@ -64,6 +64,8 @@ const stateSchema = z.looseObject({
   ),
   /** Absent until a sync by a CLI that records MCP servers. */
   mcpServers: z.array(mcpServerSchema).optional(),
+  /** Each recorded MCP server's definition, by asset ID; checked where it is used. */
+  mcpDefinitions: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type Link = z.infer<typeof linkSchema>;

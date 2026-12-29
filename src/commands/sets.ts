@@ -22,6 +22,7 @@ import {
   table,
 } from "../ui/format.js";
 import { requireArguments } from "./arguments.js";
+import { writeKept } from "../ui/keep.js";
 
 const setDescriptions = {
   install: "Subscribe to a scope's shared assets",
@@ -279,6 +280,15 @@ export function registerSets(program: Command, context: CommandContext) {
           );
     });
   }
+
+  sets
+    .command("keep <scope>")
+    .description(
+      "Make your own copies of what a set installed before it stopped being shared with you, and unsubscribe",
+    )
+    .action(async (scope: string) => {
+      writeKept(context, await context.keepSet(scope));
+    });
 
   const switchCommand = (name: string, { hidden }: { hidden: boolean }) =>
     sets

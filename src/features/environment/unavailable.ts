@@ -11,6 +11,7 @@ import type {
   SelectionState,
 } from "../../config/selection.js";
 import type { State } from "../../config/state.js";
+import type { NamedAsset, UnavailableEvent } from "./events.js";
 import { resolveAssets } from "../asset-selection/index.js";
 import type {
   AssetCatalog,
@@ -19,7 +20,7 @@ import type {
   SelectionDiagnostic,
 } from "../asset-selection/types.js";
 
-/** Why a kept asset isn't updated, as an `invalid` event shows it. */
+/** Why a kept asset isn't updated. */
 const LOST_ACCESS = "no longer shared with you";
 
 type Installed = { kind: AssetKind; name: string; versionId: string };
@@ -54,8 +55,11 @@ export function installedAssets(state: State): Map<string, Installed> {
   return assets;
 }
 
-const without = (ids: readonly string[], removed: ReadonlySet<string>) =>
-  ids.filter((id) => !removed.has(id));
+const without = (ids: readonly string[], removed: Iterable<string>) => {
+  const gone = new Set(removed);
+
+  return ids.filter((id) => !gone.has(id));
+};
 
 export type AvailableSelection = {
   /** With an entry for each kept asset, so it still counts as selected. */
@@ -64,7 +68,7 @@ export type AvailableSelection = {
   selection: SelectionState;
   /** Asset ID → why its installed copy isn't updated. */
   kept: Map<string, string>;
-  notices: string[];
+  events: UnavailableEvent[];
 };
 
 export function settleUnavailable(input: {
@@ -80,28 +84,31 @@ export function settleUnavailable(input: {
   const { catalog, selection, state, hidesAssets } = input;
 
   const { diagnostics } = resolveAssets(catalog, selection);
-  if (!diagnostics.length) {
-    return { catalog, selection, kept: new Map(), notices: [] };
-  }
-
   const installed = installedAssets(state);
   const listed = new Set(catalog.assets.map((asset) => asset.id));
   const deletedIds = new Set(catalog.deletedAssetIds);
   const wasDeleted = (id: string) => !hidesAssets || deletedIds.has(id);
 
   const missing = missingIds(diagnostics);
-  const deleted = new Set(missing.filter(wasDeleted));
   const scopes = missingScopes(diagnostics);
+
+  // A set drops its deleted assets by itself, so only state shows they were here.
+  const deleted = new Set([
+    ...missing.filter(wasDeleted),
+    ...[...installed.keys()].filter((id) => deletedIds.has(id)),
+  ]);
+
+  const lost = missing.filter((id) => !wasDeleted(id));
 
   // State doesn't record which set installed an asset, so when a set is gone,
   // everything the catalog no longer lists may have come from it.
   const fromLostSets = scopes.length
-    ? [...installed.keys()].filter((id) => !listed.has(id) && !wasDeleted(id))
+    ? [...installed.keys()].filter(
+        (id) => !listed.has(id) && !wasDeleted(id) && !lost.includes(id),
+      )
     : [];
 
-  const kept = [
-    ...new Set([...missing.filter((id) => !wasDeleted(id)), ...fromLostSets]),
-  ].flatMap((id): AssetReference[] => {
+  const kept = [...lost, ...fromLostSets].flatMap((id): AssetReference[] => {
     const asset = installed.get(id);
 
     return asset
@@ -118,8 +125,11 @@ export function settleUnavailable(input: {
       : [];
   });
 
-  const keptIds = new Set(kept.map((asset) => asset.id));
-  const lost = missing.filter((id) => !wasDeleted(id) && !keptIds.has(id));
+  const named = (id: string): NamedAsset | undefined => {
+    const asset = installed.get(id);
+
+    return asset && { id, kind: asset.kind, name: asset.name };
+  };
 
   return {
     catalog: {
@@ -138,22 +148,30 @@ export function settleUnavailable(input: {
       disabledAssetIds: without(selection.disabledAssetIds, deleted),
     },
     kept: new Map(kept.map((asset) => [asset.id, LOST_ACCESS])),
-    notices: [
-      ...[...deleted].map((id) => {
-        const name = installed.get(id)?.name;
+    events: [
+      ...[...deleted].map((id): UnavailableEvent => {
+        const asset = named(id);
 
-        return name
-          ? `${name} was deleted from your workspace, so it was removed from this machine.`
-          : "An asset you selected was deleted from your workspace, so it's no longer selected.";
+        return asset
+          ? { type: "deleted", asset }
+          : { type: "not-installed", id, deleted: true };
       }),
-      ...lost.map(
-        (id) =>
-          `An asset you selected (${id}) isn't shared with you any more, so it wasn't installed.`,
-      ),
-      ...scopes.map(
-        ({ type, id }) =>
-          `A set you subscribe to isn't available to you any more, so it gets no updates. To unsubscribe, run barndog sets remove ${type}/${id}`,
-      ),
+      ...lost.flatMap((id): UnavailableEvent[] => {
+        const asset = named(id);
+        if (asset) {
+          return [{ type: "lost-access", asset }];
+        }
+
+        // Turned off here on purpose, so its absence is no news.
+        return selection.disabledAssetIds.includes(id)
+          ? []
+          : [{ type: "not-installed", id, deleted: false }];
+      }),
+      ...scopes.map((scope): UnavailableEvent => ({
+        type: "lost-set",
+        scope: { type: scope.type, id: scope.id },
+        assets: fromLostSets.flatMap((id) => named(id) ?? []),
+      })),
     ],
   };
 }

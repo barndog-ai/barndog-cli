@@ -74,6 +74,7 @@ const mixed: SyncEvent[] = [
   },
   {
     type: "invalid",
+    id: "11111111-1111-4111-8111-111111111111",
     kind: "skill",
     name: "broken",
     reason: "Invalid manifest",

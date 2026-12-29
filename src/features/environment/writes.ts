@@ -358,6 +358,7 @@ export function stateText(plan: {
   native: readonly NativeEntry[];
   trees: readonly InstalledTree[];
   mcpServers: readonly McpServerRecord[];
+  mcpDefinitions: Readonly<Record<string, unknown>>;
 }): string {
   return (
     JSON.stringify(
@@ -379,6 +380,7 @@ export function stateText(plan: {
           }),
         ),
         mcpServers: plan.mcpServers,
+        mcpDefinitions: plan.mcpDefinitions,
       },
       null,
       2,

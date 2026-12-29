@@ -40,6 +40,8 @@ export function barndogPaths(home: string) {
     },
     /** The last Cloud catalog revision a background sync delivered. */
     cloudCheck: join(root, "cloud-check.json"),
+    /** What background syncs found unavailable, until a command shows it. */
+    notices: join(root, "notices.json"),
     /** The CLI versions last published on npm, and when they were checked. */
     updateCheck: join(root, "update-check.json"),
     /** Saved sessions, per server. */

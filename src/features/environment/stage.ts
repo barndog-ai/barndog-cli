@@ -220,6 +220,7 @@ export async function stageAssets(input: {
       // Nothing validates a repo before merge, so a bad change must not uninstall what works.
       events.push({
         type: "invalid",
+        id: ref.id,
         kind: ref.kind,
         name: ref.name,
         reason,

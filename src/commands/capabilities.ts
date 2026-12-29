@@ -1,3 +1,5 @@
+import type { Check } from "../features/doctor/check.js";
+import { choiceLines } from "../ui/unavailable.js";
 import { openBrowser } from "../ui/auth.js";
 import {
   bad,
@@ -56,6 +58,25 @@ function doctorSummary(failed: number, warned: number) {
   }
 
   return `${ok("✔")} Everything looks good.`;
+}
+
+/** How to settle a check: its fix, its choices or its command. */
+function fixLines(check: Check, indent: string): string[] {
+  const lines = choiceLines(check.choices ?? [], indent);
+  if (check.fix) {
+    // A fix in words reads as plain text when a command follows it.
+    lines.push(
+      check.command
+        ? `${indent}${dim("Fix:")} ${check.fix}`
+        : `${indent}${hint(check.fix, "Fix")}`,
+    );
+  }
+
+  if (check.command) {
+    lines.push(`${indent}${dim("Command:")} ${bold(check.command)}`);
+  }
+
+  return lines;
 }
 
 /** `whoami`, `open`, `repo status` and `doctor`. */
@@ -195,17 +216,8 @@ function registerGeneral(program: Command, context: CommandContext) {
           context.write("");
         }
 
-        if (check.fix) {
-          // A fix in words reads as plain text when a command follows it.
-          context.write(
-            check.command
-              ? `${under}${dim("Fix:")} ${check.fix}`
-              : `${under}${hint(check.fix, "Fix")}`,
-          );
-        }
-
-        if (check.command) {
-          context.write(`${under}${dim("Command:")} ${bold(check.command)}`);
+        for (const line of fixLines(check, under)) {
+          context.write(line);
         }
       }
 

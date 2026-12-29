@@ -1,4 +1,11 @@
-import { access, readFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type TestContext } from "vitest";
 import * as contract from "@barndog-ai/api-contract";
@@ -7,6 +14,12 @@ import { readSettings } from "../config/settings.js";
 import { readState } from "../config/state.js";
 import { settleUnavailable } from "../features/environment/unavailable.js";
 import { inventory } from "../features/inventory/index.js";
+import { takeNotices } from "../features/environment/notices.js";
+import {
+  updateKeptValues,
+  withServerValues,
+} from "../features/environment/kept-values.js";
+import { renderNotices } from "../ui/unavailable.js";
 import { cloud, HOOK_ID, ID, MCP_ID, type Cloud } from "./cloud.js";
 import { testRuntime } from "./runtime.js";
 import { sample } from "./sample.js";
@@ -218,5 +231,284 @@ test("what a repository or folder no longer has was deleted", () => {
   });
 
   expect(settled.kept.size).toBe(0);
-  expect(settled.notices).toHaveLength(1);
+  expect(settled.events).toEqual([
+    { type: "not-installed", id: ID, deleted: true },
+  ]);
+});
+
+/** The checks `barndog doctor` reports about unavailable assets and sets. */
+async function doctorChecks(server: Cloud) {
+  const checks = JSON.parse(await server.run(["doctor", "--json"])) as {
+    name: string;
+    choices?: { command: string }[];
+  }[];
+
+  return checks
+    .filter(({ name }) =>
+      ["No longer shared", "Not installed", "Set unavailable"].includes(name),
+    )
+    .map(({ name, choices }) => ({
+      name,
+      commands: choices?.map(({ command }) => command),
+    }));
+}
+
+/** Where a tool finds an installed Skill, following BarnDog's link. */
+const skillFile = (server: Cloud) =>
+  join(server.home, ".claude/skills/release-notes/SKILL.md");
+
+test("keeping a Skill makes it the developer's own and settles the warning", async (t) => {
+  const server = await machine(t, { individual: [ID, HOOK_ID] });
+  offer(server, [ID, HOOK_ID]);
+  await server.run(["sync"]);
+  const before = await readFile(skillFile(server), "utf8");
+  offer(server, [HOOK_ID], { deletedAssetIds: [] });
+
+  expect(await doctorChecks(server)).toEqual([
+    {
+      name: "No longer shared",
+      commands: [
+        "barndog skills keep release-notes",
+        "barndog skills remove release-notes",
+      ],
+    },
+  ]);
+
+  // Sync has nothing to do here, so status doesn't ask for one.
+  const status = await server.run(["status"]);
+  expect(status).toContain("no longer shared");
+  expect(status).not.toContain("pending");
+
+  const output = await server.run(["skills", "keep", "release-notes"]);
+
+  expect(output).toContain("release-notes is yours now.");
+  expect(await readFile(skillFile(server), "utf8")).toBe(before);
+  expect(await doctorChecks(server)).toEqual([]);
+  expect(await selected(server)).toEqual([HOOK_ID]);
+  const copy = join(
+    server.home,
+    ".barndog/workspace/org/skills/release-notes/SKILL.md",
+  );
+
+  expect(await readFile(copy, "utf8")).toBe(before);
+
+  // The shared one coming back doesn't replace the copy.
+  offer(server, [ID, HOOK_ID], { deletedAssetIds: [] });
+  await server.run(["sync"]);
+  expect(await installedIds(server)).not.toContain(ID);
+  expect(await readFile(skillFile(server), "utf8")).toBe(before);
+});
+
+test("keeping an MCP server and a Hook carries their settings along", async (t) => {
+  const server = await machine(t, { individual: [HOOK_ID, MCP_ID] });
+  offer(server, [HOOK_ID, MCP_ID]);
+  await server.run(["sync"]);
+  const { native, mcpServers = [] } = await readState(server.home);
+  const entry = native.find(({ kind }) => kind === "mcp");
+  const name = mcpServers[0]?.name ?? "";
+  const runtime = testRuntime(server.home);
+  await updateKeptValues(
+    (secrets) =>
+      withServerValues(secrets, MCP_ID, { TOKEN: { value: "kept" } }),
+    runtime,
+  );
+
+  offer(server, [], { deletedAssetIds: [] });
+  await server.run(["mcp", "keep", name]);
+  await server.run(["hooks", "keep", HOOK_ID]);
+
+  const after = await readState(server.home);
+  const copy = after.native.find(({ kind }) => kind === "mcp");
+  expect(copy).toMatchObject({ key: entry?.key, value: entry?.value });
+  expect(copy?.id).not.toBe(MCP_ID);
+  expect(after.installed.map(({ kind }) => kind)).toEqual(["hook"]);
+  expect(await installedIds(server)).not.toContain(HOOK_ID);
+  const secrets = await readFile(
+    join(server.home, ".barndog/secrets.json"),
+    "utf8",
+  );
+
+  expect(secrets).toContain(copy?.id);
+  expect(secrets).not.toContain(MCP_ID);
+  expect(await doctorChecks(server)).toEqual([]);
+});
+
+test("an MCP server from before definitions were recorded can't be kept", async (t) => {
+  const server = await machine(t, { individual: [MCP_ID] });
+  offer(server, [MCP_ID]);
+  await server.run(["sync"]);
+  const path = join(server.home, ".barndog/state.json");
+  const older = JSON.parse(await readFile(path, "utf8")) as Record<
+    string,
+    unknown
+  >;
+
+  delete older.mcpDefinitions;
+  await writeFile(path, JSON.stringify(older));
+  offer(server, [], { deletedAssetIds: [] });
+
+  await expect(server.run(["mcp", "keep", MCP_ID])).rejects.toThrow(
+    "last synced by an older BarnDog",
+  );
+
+  expect(await installedIds(server)).toEqual([MCP_ID]);
+});
+
+test("keeping a set keeps what it installed and unsubscribes", async (t) => {
+  const server = await machine(t, { team: true });
+  offer(server, [ID, HOOK_ID], { set: [ID, HOOK_ID] });
+  await server.run(["sync"]);
+  offer(server, [], { deletedAssetIds: [] });
+  const scope = `team/${TEAM_ID}`;
+
+  expect(await doctorChecks(server)).toEqual([
+    {
+      name: "Set unavailable",
+      commands: [`barndog sets keep ${scope}`, `barndog sets remove ${scope}`],
+    },
+  ]);
+
+  await server.run(["sets", "keep", scope]);
+
+  expect(await doctorChecks(server)).toEqual([]);
+  expect(await installedIds(server)).toHaveLength(2);
+  expect(await installedIds(server)).not.toContain(ID);
+  const settings = await readSettings(server.home);
+  expect(
+    settings?.environment?.subscriptions.map((entry) => entry.scope.type),
+  ).toEqual(["org"]);
+
+  await expect(server.run(["sets", "keep", scope])).rejects.toThrow(
+    "isn't a set that stopped being shared",
+  );
+});
+
+test("only what stopped being shared can be kept, and a taken name stops it", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+
+  await expect(server.run(["skills", "keep", "release-notes"])).rejects.toThrow(
+    "has stopped being shared with you",
+  );
+
+  offer(server, [], { deletedAssetIds: [] });
+  const taken = join(
+    server.home,
+    ".barndog/workspace/org/skills/release-notes",
+  );
+
+  await mkdir(taken, { recursive: true });
+  await writeFile(join(taken, "SKILL.md"), "mine");
+  await expect(server.run(["skills", "keep", "release-notes"])).rejects.toThrow(
+    "already exists",
+  );
+
+  expect(await readFile(join(taken, "SKILL.md"), "utf8")).toBe("mine");
+  expect(await installedIds(server)).toEqual([ID]);
+  expect(await selected(server)).toEqual([ID]);
+});
+
+test("a keep that can't finish leaves everything as it was", async (t) => {
+  const server = await machine(t, { individual: [ID, MCP_ID] });
+  offer(server, [ID, MCP_ID]);
+  await server.run(["sync"]);
+  const before = await readState(server.home);
+  const { mcpServers = [] } = before;
+  let reads = 0;
+  // Keeping reads the catalog first, and the sync that follows can't.
+  server.respond("GET", "/v1/environment/catalog", () =>
+    reads++
+      ? Response.json({ message: "UNAVAILABLE" }, { status: 503 })
+      : { assets: [], distributions: [], deletedAssetIds: [] },
+  );
+
+  await expect(
+    server.run(["mcp", "keep", mcpServers[0]?.name ?? ""]),
+  ).rejects.toThrow();
+
+  expect(reads).toBe(2);
+  expect(await readState(server.home)).toEqual(before);
+  expect(await selected(server)).toEqual([ID, MCP_ID]);
+  expect(
+    await readdir(join(server.home, ".barndog/workspace/org/mcp")),
+  ).toEqual([".gitkeep"]);
+});
+
+test("an asset that was never installed leaves the list by its ID", async (t) => {
+  const server = await machine(t, { individual: [ID, HOOK_ID] });
+  offer(server, [HOOK_ID], { deletedAssetIds: [] });
+  await server.run(["sync"]);
+
+  const [check] = await doctorChecks(server);
+  expect(check?.name).toBe("Not installed");
+  const [command = ""] = check?.commands ?? [];
+  await server.run(command.split(" ").slice(1));
+
+  expect(await doctorChecks(server)).toEqual([]);
+});
+
+/** What the next command in a terminal would show. */
+const announced = async (server: Cloud) =>
+  renderNotices(await takeNotices(testRuntime(server.home))).join("\n");
+
+/** A session-start sync, past the five-minute limit between two of them. */
+async function backgroundSync(server: Cloud) {
+  await rm(join(server.home, ".barndog/cloud-check.json"), { force: true });
+
+  return server.run(["sync", "--auto"]);
+}
+
+test("a background sync saves what it found for the next command, once", async (t) => {
+  const server = await machine(t, { individual: [HOOK_ID], team: true });
+  offer(server, [ID, HOOK_ID], { set: [ID] });
+  await server.run(["sync"]);
+  offer(server, [], { set: [], deletedAssetIds: [ID] });
+
+  expect(await backgroundSync(server)).toBe("");
+  await backgroundSync(server);
+
+  const message = await announced(server);
+  expect(message).toContain("release-notes was deleted from your workspace");
+  expect(message.match(/was deleted/g)).toHaveLength(1);
+  expect(message.match(/no longer shared with you/g)).toHaveLength(1);
+  expect(await announced(server)).toBe("");
+
+  // Still true, but already known.
+  await backgroundSync(server);
+  expect(await announced(server)).toBe("");
+
+  // Settled and then lost again, it is news again.
+  offer(server, [HOOK_ID], { set: [], deletedAssetIds: [ID] });
+  await backgroundSync(server);
+  offer(server, [], { set: [], deletedAssetIds: [ID] });
+  await backgroundSync(server);
+  expect(await announced(server)).toContain("no longer shared with you");
+});
+
+test("what a manual sync prints isn't announced again", async (t) => {
+  const server = await machine(t, { individual: [ID, HOOK_ID], team: true });
+  offer(server, [ID, HOOK_ID], { set: [] });
+  await server.run(["sync"]);
+  offer(server, [], { deletedAssetIds: [HOOK_ID] });
+
+  expect(await server.run(["sync", "--dry-run"])).toContain(
+    "The next sync removes it",
+  );
+
+  const output = await server.run(["sync"]);
+
+  expect(output).toContain("deleted from your workspace and removed");
+  expect(output).toContain("A set you subscribe to isn't available");
+  await backgroundSync(server);
+  expect(await announced(server)).toBe("");
+});
+
+test("a damaged notices file only loses its notices", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+  await writeFile(join(server.home, ".barndog/notices.json"), "{");
+
+  expect(await announced(server)).toBe("");
 });

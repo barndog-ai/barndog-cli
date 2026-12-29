@@ -20,7 +20,7 @@ import {
   type ReservedName,
 } from "./foreign-names.js";
 import { stageAssets } from "./stage.js";
-import { mcpRecords } from "./mcp-records.js";
+import { mcpDefinitions, mcpRecords } from "./mcp-records.js";
 import { assertSupportedConfigHomes, startupEntries } from "./own-entries.js";
 import { resolveAssets } from "../asset-selection/index.js";
 import { pruneCache } from "../workspace/packages.js";
@@ -202,7 +202,6 @@ export async function synchronize(
       ...new Set([
         ...followNotices,
         ...moves.notices,
-        ...available.notices,
         ...(source?.notices() ?? []),
         ...((await source?.warnings?.()) ?? []),
         ...((await overlay?.warnings?.()) ?? []),
@@ -211,6 +210,8 @@ export async function synchronize(
       type: "notice",
       message,
     }));
+
+    events.push(...available.events);
 
     const ask = resolvers(options);
     const savedNames = settings.localNames ?? {};
@@ -286,7 +287,13 @@ export async function synchronize(
       source,
     });
 
-    events.push(...staged.events);
+    // What stays without access has its own event, with the reason and the choices.
+    events.push(
+      ...staged.events.filter(
+        (event) => event.type !== "invalid" || !available.kept.has(event.id),
+      ),
+    );
+
     native.push(...startupEntries(settings, runtime, { knowledge: !!source }));
 
     const nativeName = entryNames([
@@ -320,7 +327,17 @@ export async function synchronize(
         kind: "file",
         path: stateFile,
         before: rawState,
-        after: stateText({ links: desired, native, trees, mcpServers }),
+        after: stateText({
+          links: desired,
+          native,
+          trees,
+          mcpServers,
+          mcpDefinitions: mcpDefinitions(
+            mcpServers,
+            staged.definitions,
+            before.mcpDefinitions,
+          ),
+        }),
       },
     ];
 

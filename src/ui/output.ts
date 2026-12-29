@@ -1,3 +1,4 @@
+import { unavailableLines } from "./unavailable.js";
 import { pathsFor } from "../platform.js";
 import type { RuntimeContext } from "../runtime.js";
 import { HTTP_STATUS } from "../shared/constants.js";
@@ -9,9 +10,11 @@ import { isInside } from "../shared/files.js";
 import { SetupRequiredError } from "../config/settings.js";
 import {
   foreignFixes,
+  isUnavailable,
   keptValuesMessage,
   staysMessage,
   type SyncEvent,
+  type UnavailableEvent,
 } from "../features/environment/events.js";
 import type { HookSkip } from "../features/native/requirements.js";
 import { variableProblemLines } from "./variable-problems.js";
@@ -121,6 +124,15 @@ function cantRun(events: readonly SyncEvent[]) {
 /** BarnDog's own entries in each tool's configuration, not assets the user manages. */
 const internalKinds = new Set(["knowledge", "sync"]);
 
+/** The assets that stay installed although they are no longer shared. */
+function keptAssets(event: UnavailableEvent) {
+  if (event.type === "lost-access") {
+    return [event.asset];
+  }
+
+  return event.type === "lost-set" ? event.assets : [];
+}
+
 function rows(events: SyncEvent[]): Row[] {
   const byKey = new Map<string, Row>();
   const add = ({
@@ -164,7 +176,16 @@ function rows(events: SyncEvent[]): Row[] {
       continue;
     }
 
-    if (event.type === "invalid") {
+    if (isUnavailable(event)) {
+      for (const { kind, name } of keptAssets(event)) {
+        add({
+          action: "skipped",
+          kind,
+          name,
+          note: "no longer shared with you",
+        });
+      }
+    } else if (event.type === "invalid") {
       add({
         action: "skipped",
         kind: event.kind,
@@ -328,7 +349,7 @@ export function renderSyncOutput(
   output.push(...cantRunLines(broken.size));
 
   for (const event of events) {
-    output.push(...problemLines(event, runtime));
+    output.push(...problemLines(event, runtime, options));
   }
 
   output.push(...variableProblemLines(events));
@@ -347,15 +368,26 @@ export const keptValueFiles = (
 /** Events that mean the installation isn't fully working yet. */
 const problemTypes = new Set<SyncEvent["type"]>([
   "notice",
+  "not-installed",
+  "lost-access",
+  "lost-set",
   "foreign",
   "unset-variable",
   "unassigned-value",
 ]);
 
 /** What a sync event asks the developer to look at, after the summary; nothing for the rest. */
-function problemLines(event: SyncEvent, runtime: RuntimeContext): string[] {
+function problemLines(
+  event: SyncEvent,
+  runtime: RuntimeContext,
+  options: { preview?: boolean },
+): string[] {
   if (event.type === "notice") {
     return ["", `${warn("!")} ${event.message}`];
+  }
+
+  if (isUnavailable(event)) {
+    return unavailableLines(event, options);
   }
 
   if (event.type === "kept-values") {

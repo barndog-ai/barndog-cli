@@ -12,6 +12,8 @@ import { renderError, renderJsonError } from "./ui/output.js";
 import { json } from "./ui/format.js";
 import { CliError, NothingToDoError, promptCancelled } from "./errors.js";
 import { updateCheck } from "./features/update-check/index.js";
+import { takeNotices } from "./features/environment/notices.js";
+import { renderNotices } from "./ui/unavailable.js";
 import { renderUpdateNotice } from "./ui/update.js";
 import { cliVersion } from "./version.js";
 import { configureValidationMessages } from "./shared/validation-messages.js";
@@ -72,6 +74,14 @@ try {
 // After the command, on stderr, so it never changes what a script reads; and
 // it can never fail the command.
 if (!asJson && process.stderr.isTTY) {
+  try {
+    for (const line of renderNotices(await takeNotices(runtime))) {
+      console.error(line);
+    }
+  } catch {
+    // They stay saved for the next command.
+  }
+
   try {
     const check = await updateCheck(cliVersion, runtime);
     if (check?.update) {

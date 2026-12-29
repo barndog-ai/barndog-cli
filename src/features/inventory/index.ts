@@ -37,6 +37,7 @@ import type { Harness } from "../../harnesses/types.js";
 import type { AssetKind } from "../../config/selection.js";
 import { isAssetKind } from "../asset-kinds/index.js";
 import { isHarness } from "../../harnesses/registry.js";
+import { settleUnavailable } from "../environment/unavailable.js";
 import { hookBlocked } from "./hook-readiness.js";
 
 export type InventoryState =
@@ -50,6 +51,8 @@ export type InventoryState =
   | "outdated"
   | "clash"
   | "modified"
+  /** Installed, and staying, but no longer shared with the developer. */
+  | "not-shared"
   | "removing";
 
 export type InventoryItem = {
@@ -136,12 +139,20 @@ function inventoryState(asset: {
 }
 
 /** The state of an installed asset no longer selected. */
-function leftoverState(modified: boolean, offline: boolean): InventoryState {
-  if (modified) {
+function leftoverState(asset: {
+  modified: boolean;
+  offline: boolean;
+  notShared: boolean;
+}): InventoryState {
+  if (asset.modified) {
     return "modified";
   }
 
-  return offline ? "installed" : "removing";
+  if (asset.notShared) {
+    return "not-shared";
+  }
+
+  return asset.offline ? "installed" : "removing";
 }
 
 /**
@@ -217,6 +228,7 @@ export async function inventory(
   const nativeOf = (id: string) => native.filter((n) => n.id === id);
   const items: InventoryItem[] = [];
   const seen = new Set<string>();
+  let notShared: ReadonlySet<string> = new Set();
   // The same comparisons that stop sync, so status can't call these up to date.
   const modified = new Set<string>();
   for (const tree of installed) {
@@ -272,6 +284,15 @@ export async function inventory(
 
       const selection = selectionState(settings);
       const effective = resolveAssets(catalog, selection);
+      notShared = new Set(
+        settleUnavailable({
+          catalog,
+          selection,
+          state,
+          hidesAssets: Boolean(conn),
+        }).kept.keys(),
+      );
+
       const outcome = await resolveClashes(
         effective.assets.flatMap(({ asset, enabled }) => {
           const { kind } = asset;
@@ -416,7 +437,11 @@ export async function inventory(
       installedName: name,
       origin: "—",
       via: [],
-      state: leftoverState(modified.has(id), Boolean(offline)),
+      state: leftoverState({
+        modified: modified.has(id),
+        offline: Boolean(offline),
+        notShared: notShared.has(id),
+      }),
       harnesses: [
         ...new Set([
           ...links.map((l) => l.harness),

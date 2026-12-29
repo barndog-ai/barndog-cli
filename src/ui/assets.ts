@@ -39,7 +39,7 @@ function badgeState(state: InventoryState) {
     return "pending";
   }
 
-  if (state === "cant-run") {
+  if (state === "cant-run" || state === "not-shared") {
     return "skipped";
   }
 
@@ -70,6 +70,7 @@ const stateLabel: Record<InventoryState, string> = {
   outdated: "update available",
   clash: "clash",
   modified: "edited by hand",
+  "not-shared": "no longer shared",
   removing: "pending removal",
 };
 
@@ -145,6 +146,15 @@ export function inventoryHints(items: readonly InventoryItem[]): string[] {
     output.push(
       hint("barndog doctor", "Fix") +
         dim(`  to restore ${plural(count("modified"), "hand-edited asset")}`),
+    );
+  }
+
+  if (count("not-shared")) {
+    output.push(
+      hint("barndog doctor", "Tip") +
+        dim(
+          `  to keep or remove ${plural(count("not-shared"), "asset")} no longer shared with you`,
+        ),
     );
   }
 
