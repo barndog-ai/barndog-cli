@@ -283,9 +283,11 @@ export function renderSyncOutput(
 
   const broken = cantRun(events);
 
+  const skipped = count("skipped") > 0;
+
   // Something was left out, read from an old copy or can't run yet, so "up to date" would be untrue.
   const incomplete =
-    count("skipped") > 0 ||
+    skipped ||
     broken.size > 0 ||
     events.some((event) => problemTypes.has(event.type));
 
@@ -305,8 +307,9 @@ export function renderSyncOutput(
     ...rowLines(shown),
   ];
 
+  // The mark is about the sync itself: other warnings have their own lines below.
   output.push(
-    `${incomplete ? warn("!") : ok("✔")} ${options.preview ? "Preview" : "Sync complete"}${summary ? ` · ${summary}` : ""}`,
+    `${skipped ? warn("!") : ok("✔")} ${options.preview ? "Preview" : "Sync complete"}${summary ? ` · ${summary}` : ""}`,
   );
 
   if (options.preview) {
