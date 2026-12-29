@@ -10,6 +10,7 @@ import { captureRuntime, createProgram } from "./program.js";
 import type { RuntimeContext } from "./runtime.js";
 import { renderError, renderJsonError } from "./ui/output.js";
 import { json } from "./ui/format.js";
+import { print, printError } from "./ui/print.js";
 import { CliError, NothingToDoError, promptCancelled } from "./errors.js";
 import { updateCheck } from "./features/update-check/index.js";
 import { renderUpdateNotice } from "./ui/update.js";
@@ -21,6 +22,18 @@ const words = process.argv.slice(2);
 const end = words.indexOf("--");
 const asJson = (end < 0 ? words : words.slice(0, end)).includes("--json");
 
+/** JSON is for a program to read, so only text is fitted to the terminal. */
+function reportError(error: unknown) {
+  if (asJson) {
+    console.error(renderJsonError(error));
+  } else {
+    printError(renderError(error));
+  }
+}
+
+const reportMessage = (message: string) =>
+  print(asJson ? json({ message }) : message, { exact: asJson });
+
 configureValidationMessages();
 
 let runtime: RuntimeContext;
@@ -28,7 +41,7 @@ try {
   runtime = captureRuntime();
 } catch (error) {
   // No command has started yet, so nothing below can run either.
-  console.error(asJson ? renderJsonError(error) : renderError(error));
+  reportError(error);
   process.exit(1);
 }
 
@@ -59,12 +72,12 @@ try {
     }
   } else if (promptCancelled(error)) {
     const message = "Cancelled. Nothing was changed.";
-    console.log(asJson ? json({ message }) : message);
+    reportMessage(message);
     process.exitCode = 130;
   } else if (error instanceof NothingToDoError) {
-    console.log(asJson ? json({ message: error.message }) : error.message);
+    reportMessage(error.message);
   } else {
-    console.error(asJson ? renderJsonError(error) : renderError(error));
+    reportError(error);
     process.exitCode = 1;
   }
 }
@@ -75,7 +88,7 @@ if (!asJson && process.stderr.isTTY) {
   try {
     const check = await updateCheck(cliVersion, runtime);
     if (check?.update) {
-      console.error(renderUpdateNotice(check.update).join("\n"));
+      printError(renderUpdateNotice(check.update).join("\n"));
     }
 
     if (check?.due) {

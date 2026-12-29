@@ -143,6 +143,7 @@ import {
 } from "./commands/availability.js";
 import { runSetup } from "./ui/onboarding.js";
 import { interactiveTerminal } from "./ui/pick.js";
+import { print, printError, type Write } from "./ui/print.js";
 import { foreignPrompt, promptClash } from "./ui/clash.js";
 import { adoptAfterSync } from "./ui/adopt.js";
 import { setAsideAfterSync } from "./ui/restore.js";
@@ -427,7 +428,6 @@ export function captureRuntime(
 
 /** Construct a fresh parser for every invocation or test; command behavior is independently injectable. */
 export function createProgram(options: ProgramOptions = {}): Command {
-  const write = options.write ?? console.log;
   /** What a sync's clash prompt chose to adopt once that sync is done, as `adopt --only` names it. */
   const toAdopt: string[] = [];
 
@@ -440,6 +440,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
     json: false,
     interactive: options.interactive ?? interactiveTerminal(),
   };
+
+  const write: Write =
+    options.write ??
+    ((message, { exact } = {}) =>
+      print(message, { exact: exact || mode.json }));
 
   const context: CommandContext = {
     applySuggestion:
@@ -680,7 +685,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .exitOverride()
     .configureOutput({
       writeOut: (text) => context.write(text.trimEnd()),
-      writeErr: (text) => (options.writeError ?? console.error)(text.trimEnd()),
+      writeErr: (text) => (options.writeError ?? printError)(text.trimEnd()),
     })
     .configureHelp({
       styleTitle: (text) => styleText("bold", text),

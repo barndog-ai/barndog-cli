@@ -35,6 +35,7 @@ import { selectionState } from "../config/environment.js";
 import { LoginRequiredError } from "../features/auth/transport.js";
 import { runLogin } from "./auth.js";
 import { interactiveTerminal } from "./pick.js";
+import { print } from "./print.js";
 import type {
   ChooseEnvironment,
   EnvironmentChoices,
@@ -279,7 +280,7 @@ export async function runSetup(options: {
 }): Promise<void> {
   const { runtime } = options;
   const { home } = runtime;
-  const write = options.write ?? console.log;
+  const write = options.write ?? print;
   // Checked first, so a wrong command line fails before any question.
   if (
     [options.local, options.server, options.repo].filter(Boolean).length > 1

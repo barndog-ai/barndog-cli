@@ -73,7 +73,7 @@ export function registerKnowledge(program: Command, context: CommandContext) {
         return context.write(json(result));
       }
 
-      write(result.version.content.markdown);
+      write(result.version.content.markdown, { exact: true });
     });
 
   for (const action of ["enable", "disable"] as const) {

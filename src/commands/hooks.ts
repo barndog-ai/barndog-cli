@@ -86,11 +86,11 @@ export function registerHooks(program: Command, context: CommandContext) {
         }
 
         if (test.stdout) {
-          write(test.stdout.trimEnd());
+          write(test.stdout.trimEnd(), { exact: true });
         }
 
         if (test.stderr) {
-          write(test.stderr.trimEnd());
+          write(test.stderr.trimEnd(), { exact: true });
         }
 
         write(hookTestSummary(test.timedOut, test.exitCode));
@@ -185,12 +185,15 @@ export function registerHooks(program: Command, context: CommandContext) {
           return context.write(json(result));
         }
 
-        // Printed bare, so it can be piped to the clipboard or an agent.
+        if (result.prompt) {
+          // Printed bare, so it can be piped to the clipboard or an agent.
+          return context.write(result.prompt, { exact: true });
+        }
+
         context.write(
-          result.prompt ??
-            dim(
-              `${result.name} already has settings for every coding tool this machine uses.`,
-            ),
+          dim(
+            `${result.name} already has settings for every coding tool this machine uses.`,
+          ),
         );
       },
     );

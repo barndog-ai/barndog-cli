@@ -19,6 +19,7 @@ import type { RuntimeContext } from "../runtime.js";
 import { originLabel } from "../features/server/origin.js";
 import { bold, dim, fields, pad, table, visibleWidth, warn } from "./format.js";
 import { displayPath } from "./output.js";
+import { print } from "./print.js";
 import { promptTheme } from "./theme.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 
@@ -87,8 +88,8 @@ export async function promptClash(
   const incoming = same ? "the new one" : from.incoming;
   const own = (label: string) => (same ? label : `${label}'s`);
 
-  console.log("");
-  console.log(
+  print("");
+  print(
     `${warn("!")} Two ${assetKinds[kind].many} want the name ${bold(name)}`,
   );
 
@@ -99,10 +100,10 @@ export async function promptClash(
     ],
     2,
   )) {
-    console.log(line);
+    print(line);
   }
 
-  console.log("");
+  print("");
   const answers: Answer<
     "incoming" | "installed" | Extract<ClashChoice, string>
   >[] = [];
@@ -153,7 +154,7 @@ export async function promptClash(
     choice = answer;
   }
 
-  console.log(answered(kind, saved));
+  print(answered(kind, saved));
 
   return choice;
 }
@@ -255,8 +256,8 @@ function showCopies(clash: ForeignClash, runtime: RuntimeContext) {
   const origin = originLabel(clash.asset.origin);
   const { a, one } = assetKinds[kind];
 
-  console.log("");
-  console.log(
+  print("");
+  print(
     `${warn("!")} You already have ${a} named ${bold(name)}, and ${origin === "local" ? "your local BarnDog folder has" : `${origin} shares`} one too`,
   );
 
@@ -272,10 +273,10 @@ function showCopies(clash: ForeignClash, runtime: RuntimeContext) {
       dim(`${one} installed by BarnDog`),
     ]),
   ])) {
-    console.log(line);
+    print(line);
   }
 
-  console.log("");
+  print("");
 }
 
 type ForeignAnswer = "rename" | Extract<ForeignChoice, string>;
@@ -345,7 +346,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
 
     const adoption = await adoptable(clash, prompt);
     if ("reason" in adoption) {
-      console.log(
+      print(
         `  ${dim(`BarnDog can't use yours in every tool: ${adoption.reason}`)}\n`,
       );
     }
@@ -379,7 +380,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
           }
         : answer;
 
-    console.log(answered(kind, saved));
+    print(answered(kind, saved));
 
     return choice;
   };
