@@ -5,9 +5,9 @@ import type { PackageKind } from "../../config/selection.js";
 import type { HookHarness } from "../../harnesses/types.js";
 import { hookHarnesses } from "../../harnesses/registry.js";
 import { selectAsset } from "../server/catalog.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 import {
-  repoForOrigin,
+  repoForOwner,
   selectRepoAsset,
   showRepoAsset,
 } from "../workspace/assets.js";
@@ -24,8 +24,8 @@ export type PackageDetails = {
   id: string;
   kind: PackageKind;
   name: string;
-  /** The origin selector, such as `team/<slug>` or `local`. */
-  origin: string;
+  /** The owner selector, such as `team/<slug>` or `local`. */
+  owner: string;
   /** A release number in a Cloud Workspace; a content hash in a local or Git one. */
   version: number | string;
   description: string;
@@ -43,20 +43,20 @@ type Described = Omit<PackageDetails, "installed">;
 export async function showPackage(
   kind: PackageKind,
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<PackageDetails> {
   const { home } = runtime;
 
   const settings = await readSettings(home);
-  const repo = settings && repoForOrigin(settings, runtime, origin);
+  const repo = settings && repoForOwner(settings, runtime, owner);
   const described = repo
     ? await repoDetails(
-        selectRepoAsset(await repo.model(), kind, name, origin),
+        selectRepoAsset(await repo.model(), kind, name, owner),
         kind,
         runtime,
       )
-    : await cloudDetails(kind, name, origin, runtime);
+    : await cloudDetails(kind, name, owner, runtime);
 
   const item = (await inventory(runtime)).items.find(
     (entry) => entry.id === described.id,
@@ -84,7 +84,7 @@ async function repoDetails(
     id: view.id,
     kind,
     name: view.name,
-    origin: view.origin,
+    owner: view.owner,
     version: view.version,
     description: view.description,
     ...(events ? { events } : {}),
@@ -100,10 +100,10 @@ async function repoDetails(
 async function cloudDetails(
   kind: PackageKind,
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<Described> {
-  const { asset } = await selectAsset(kind, name, origin, runtime);
+  const { asset } = await selectAsset(kind, name, owner, runtime);
   if (kind === "skill") {
     const skill = skillSchema.parse(asset);
 
@@ -111,7 +111,7 @@ async function cloudDetails(
       id: skill.id,
       kind,
       name: skill.name,
-      origin: originLabel(skill.origin),
+      owner: ownerLabel(skill.owner),
       version: skill.version.number,
       description: skill.version.description,
     };
@@ -123,7 +123,7 @@ async function cloudDetails(
     id: hook.id,
     kind,
     name: hook.name,
-    origin: originLabel(hook.origin),
+    owner: ownerLabel(hook.owner),
     version: hook.version.number,
     description: hook.version.description,
     events: eventsByTool(

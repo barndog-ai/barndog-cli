@@ -7,7 +7,7 @@ import {
   type ListedSubscription,
   type SetsList,
 } from "../features/environment/operations.js";
-import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
+import { LOCAL_OWNER } from "../features/workspace/overlay.js";
 import { runSelection } from "../ui/selection.js";
 import { pickOne } from "../ui/pick.js";
 import {
@@ -17,7 +17,7 @@ import {
   hint,
   json,
   ok,
-  originLabel,
+  ownerLabel,
   section,
   table,
 } from "../ui/format.js";
@@ -64,7 +64,7 @@ const setPickers: Record<
 
 /** Options of the `sets` subcommands, as Commander parses them. */
 type SetOptions = {
-  origin?: string;
+  owner?: string;
   mode?: "recommended" | "optional" | "all";
   overrides?: "preserve" | "clear";
   decisions?: string;
@@ -79,7 +79,7 @@ export function registerSets(program: Command, context: CommandContext) {
 
   const load = () => context.listSets();
   const label = (scope: { type: string; slug?: string; id: string }) =>
-    originLabel(scope);
+    ownerLabel(scope);
 
   const isEmpty = (subscription: ListedSubscription) =>
     subscription.enabled && subscription.assetCount === 0;
@@ -139,7 +139,7 @@ export function registerSets(program: Command, context: CommandContext) {
     if (empty.length) {
       context.write(
         dim(
-          empty.every(({ scope }) => scope && label(scope) === LOCAL_ORIGIN)
+          empty.every(({ scope }) => scope && label(scope) === LOCAL_OWNER)
             ? "  empty: nothing to install now. Assets you add to local install automatically."
             : "  empty: nothing in the set to install right now.",
         ),
@@ -157,9 +157,9 @@ export function registerSets(program: Command, context: CommandContext) {
       )
       .filter(
         (scope) =>
-          (!options.origin ||
-            scope.type === options.origin ||
-            label(scope) === options.origin.replace(":", "/")) &&
+          (!options.owner ||
+            scope.type === options.owner ||
+            label(scope) === options.owner.replace(":", "/")) &&
           terms.every((term) =>
             `${label(scope)} ${scope.name ?? ""}`.toLowerCase().includes(term),
           ),
@@ -167,7 +167,7 @@ export function registerSets(program: Command, context: CommandContext) {
       .sort((a, b) => label(a).localeCompare(label(b)));
 
     // A local folder is one set of its own; others come from Git or a server.
-    if (result.available.every((scope) => label(scope) === LOCAL_ORIGIN)) {
+    if (result.available.every((scope) => label(scope) === LOCAL_OWNER)) {
       context.write("");
       context.write(
         "Your local folder is the only set a local workspace has, so there's nothing else to subscribe to.",
@@ -244,7 +244,7 @@ export function registerSets(program: Command, context: CommandContext) {
       .command(`${action} [scope]`)
       .description(setDescriptions[action])
       .option(
-        "--origin <origin>",
+        "--owner <owner>",
         "Scope, such as org, team/engineering or repo/web-app",
       );
 
@@ -266,17 +266,17 @@ export function registerSets(program: Command, context: CommandContext) {
     }
 
     command.action(async (scope: string | undefined, options: SetOptions) => {
-      let origin = scope ?? options.origin;
-      if (!origin) {
+      let owner = scope ?? options.owner;
+      if (!owner) {
         requireArguments(context, `barndog sets ${action} <scope>`);
         const { message, offers, empty } = setPickers[action];
-        origin = await chooseScope(message, (_, s) => offers(s), empty);
+        owner = await chooseScope(message, (_, s) => offers(s), empty);
       }
 
       return action === "install"
-        ? runSetInstall(context, { ...options, origin })
+        ? runSetInstall(context, { ...options, owner })
         : runSelection(context, (resolution) =>
-            context.changeSet(action, { ...options, origin, resolution }),
+            context.changeSet(action, { ...options, owner, resolution }),
           );
     });
   }
@@ -309,18 +309,18 @@ export function registerSets(program: Command, context: CommandContext) {
       )
       .option("--decisions <file>", "JSON per-asset override choices")
       .action(async (scope: string | undefined, options: SetOptions) => {
-        let origin =
+        let owner =
           scope && name === "switch-team" && !scope.includes("/")
             ? `team/${scope}`
             : scope;
 
-        if (!origin) {
+        if (!owner) {
           requireArguments(
             context,
             "barndog sets switch <team/slug|repo/slug>",
           );
 
-          origin = await chooseScope(
+          owner = await chooseScope(
             "Switch to",
             (candidate, subscription) =>
               !subscription &&
@@ -330,7 +330,7 @@ export function registerSets(program: Command, context: CommandContext) {
         }
 
         await runSelection(context, (resolution) =>
-          context.switchSet({ ...options, origin, resolution }),
+          context.switchSet({ ...options, owner, resolution }),
         );
       });
 

@@ -50,7 +50,7 @@ export async function searchCatalog(
         id: asset.id,
         kind,
         name: asset.name,
-        origin: {
+        owner: {
           type: "dev",
           id: model.organizationId,
           slug: "local",
@@ -82,7 +82,7 @@ async function sharedCatalog(
         id: asset.id,
         kind,
         name: asset.name,
-        origin: asset.origin,
+        owner: asset.owner,
         version: {
           number: 0,
           description: asset.description,

@@ -7,7 +7,7 @@ import {
   promotionInputSchema,
   forkInputSchema,
 } from "@barndog-ai/api-contract";
-import { selectOrigin } from "../server/origin.js";
+import { selectOwner } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 import { selectAsset } from "../server/catalog.js";
 import { type RetryKey, parsed } from "../server/client.js";
@@ -101,7 +101,7 @@ export type PromoteInput = {
   kind: AssetKind;
   name: string;
   /** The scope the asset is in now. */
-  origin: string;
+  owner: string;
   /** The scope to create the new asset in. */
   target: string;
   newName: string;
@@ -124,17 +124,17 @@ export async function copyToScope(
   const selected = await selectAsset(
     input.kind,
     input.name,
-    input.origin,
+    input.owner,
     runtime,
   );
 
-  const scope = await selectOrigin(input.target, selected.connection, runtime);
+  const scope = await selectOwner(input.target, selected.connection, runtime);
 
   const client = apiClient(selected.connection.server, runtime);
   const params = { path: { kind: input.kind, id: selected.reference.id } };
   const body = {
     name: input.newName,
-    origin: { type: scope.type, id: scope.id },
+    owner: { type: scope.type, id: scope.id },
     idempotencyKey: input.key ?? randomUUID(),
   };
 

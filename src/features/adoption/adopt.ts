@@ -34,7 +34,7 @@ import {
 } from "../mcps/import.js";
 import { writePackage } from "../workspace/directory.js";
 import { localRepoSource } from "../workspace/repo-source.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 import { copyFingerprint, installed } from "./copies.js";
 import { backUpSettings, takeOut } from "./originals.js";
 import { restore } from "./restore.js";
@@ -321,7 +321,7 @@ function preferAdopted(record: Adoption, home: string) {
       id: other.id,
       kind,
       name: other.name,
-      origin: originLabel(other.origin),
+      owner: ownerLabel(other.owner),
     };
 
     replaced.push(asset);

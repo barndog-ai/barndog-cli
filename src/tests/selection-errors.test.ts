@@ -63,23 +63,23 @@ test("a set preview lists the scope's assets", async (t) => {
 test("switching only works between teams or repositories", async (t) => {
   const { runtime } = await orgCatalog(t);
 
-  expect(await refusal(switchSet({ origin: "org" }, runtime))).toHaveProperty(
+  expect(await refusal(switchSet({ owner: "org" }, runtime))).toHaveProperty(
     "message",
     "Switch between teams or repositories, such as team/engineering or repo/web-app.",
   );
 });
 
-for (const origin of ["missing", "team", `dev/${randomUUID()}`]) {
-  test(`installing or removing the unknown scope ${origin} is refused`, async (t) => {
+for (const owner of ["missing", "team", `dev/${randomUUID()}`]) {
+  test(`installing or removing the unknown scope ${owner} is refused`, async (t) => {
     const { runtime } = await orgCatalog(t);
 
     for (const attempt of [
-      () => installSet({ origin }, runtime),
-      () => changeSet("remove", { origin }, runtime),
+      () => installSet({ owner }, runtime),
+      () => changeSet("remove", { owner }, runtime),
     ]) {
       expect(await refusal(attempt())).toHaveProperty(
         "message",
-        expect.stringMatching(`^No scope named ${origin}`),
+        expect.stringMatching(`^No scope named ${owner}`),
       );
     }
   });
@@ -89,12 +89,12 @@ test("an unavailable subscription can be removed by UUID, but not installed", as
   const { server, runtime } = await orgCatalog(t);
   const absent = `team/${randomUUID()}`;
 
-  expect(await refusal(installSet({ origin: absent }, runtime))).toHaveProperty(
+  expect(await refusal(installSet({ owner: absent }, runtime))).toHaveProperty(
     "message",
     expect.stringMatching(/^No scope named/),
   );
 
-  await changeSet("remove", { origin: absent }, runtime);
+  await changeSet("remove", { owner: absent }, runtime);
   expect((await selection(server.home))?.subscriptions ?? []).toEqual([]);
 });
 
@@ -102,7 +102,7 @@ test("enabling a scope you never subscribed to points at installing it", async (
   const { runtime } = await orgCatalog(t);
 
   expect(
-    await refusal(changeSet("enable", { origin: "org" }, runtime)),
+    await refusal(changeSet("enable", { owner: "org" }, runtime)),
   ).toMatchObject({
     message: "org isn't in your sets yet.",
     hint: "barndog sets install org",
@@ -126,17 +126,17 @@ test("enabling an asset that isn't installed points at installing it", async (t)
     await refusal(
       changeAsset(
         "enable",
-        { kind: asset.kind, name: asset.name, origin: "org" },
+        { kind: asset.kind, name: asset.name, owner: "org" },
         runtime,
       ),
     ),
   ).toHaveProperty(
     "hint",
-    `barndog ${command} install ${asset.name} --origin org`,
+    `barndog ${command} install ${asset.name} --owner org`,
   );
 
   // Once a set supplies it, enabling it is allowed and changes nothing.
-  await installSet({ origin: "org", mode: "all" }, runtime);
+  await installSet({ owner: "org", mode: "all" }, runtime);
   await changeAsset("enable", { kind: asset.kind, name: asset.name }, runtime);
   expect((await selection(server.home))?.disabledAssetIds).toEqual([]);
 });
@@ -147,7 +147,7 @@ test("choosing a scope's assets refuses duplicates and assets from elsewhere, se
 
   expect(
     await refusal(
-      installSetAssets({ origin: "org", assetIds: [ID, ID] }, runtime),
+      installSetAssets({ owner: "org", assetIds: [ID, ID] }, runtime),
     ),
   ).toHaveProperty(
     "message",
@@ -156,7 +156,7 @@ test("choosing a scope's assets refuses duplicates and assets from elsewhere, se
 
   expect(
     await refusal(
-      installSetAssets({ origin: "org", assetIds: [stranger] }, runtime),
+      installSetAssets({ owner: "org", assetIds: [stranger] }, runtime),
     ),
   ).toMatchObject({
     message: `${stranger} isn't one of org's assets.`,
@@ -169,7 +169,7 @@ test("choosing no assets changes nothing", async (t) => {
   const before = await selection(server.home);
 
   expect(
-    await installSetAssets({ origin: "org", assetIds: [] }, runtime),
+    await installSetAssets({ owner: "org", assetIds: [] }, runtime),
   ).toEqual({ status: "applied", events: [] });
 
   expect(
@@ -182,12 +182,12 @@ test("choosing no assets changes nothing", async (t) => {
 test("installing a set subscribes to it, and choosing its assets selects them individually", async (t) => {
   const { server, runtime } = await orgCatalog(t);
 
-  await installSet({ origin: "org" }, runtime);
+  await installSet({ owner: "org" }, runtime);
   expect((await selection(server.home))?.subscriptions).toEqual([
     expect.objectContaining({ scope: { type: "org", id: ID } }),
   ]);
 
-  await installSetAssets({ origin: "org", assetIds: [ID] }, runtime);
+  await installSetAssets({ owner: "org", assetIds: [ID] }, runtime);
   expect((await selection(server.home))?.individualAssetIds).toEqual([ID]);
 });
 
@@ -198,7 +198,7 @@ async function twoScopes(t: TestContext) {
   const second = {
     ...first,
     id: randomUUID(),
-    origin: { type: "team" as const, id: randomUUID(), slug: "web" },
+    owner: { type: "team" as const, id: randomUUID(), slug: "web" },
   };
 
   server.respond("GET", "/v1/environment/catalog", {
@@ -209,7 +209,7 @@ async function twoScopes(t: TestContext) {
   return { server, runtime, first, second };
 }
 
-test("a name used in several scopes must be narrowed with --origin", async (t) => {
+test("a name used in several scopes must be narrowed with --owner", async (t) => {
   const { runtime, first } = await twoScopes(t);
 
   expect(
@@ -218,22 +218,22 @@ test("a name used in several scopes must be narrowed with --origin", async (t) =
     ),
   ).toHaveProperty(
     "message",
-    `${first.name} exists in several scopes: org/${first.origin.slug}, team/web. Choose one with --origin.`.replace(
-      `org/${first.origin.slug}`,
+    `${first.name} exists in several scopes: org/${first.owner.slug}, team/web. Choose one with --owner.`.replace(
+      `org/${first.owner.slug}`,
       "org",
     ),
   );
 });
 
-test("an unknown name is refused with or without an origin", async (t) => {
+test("an unknown name is refused with or without an owner", async (t) => {
   const { runtime } = await twoScopes(t);
 
-  for (const origin of [undefined, "org"]) {
+  for (const owner of [undefined, "org"]) {
     expect(
       await refusal(
         changeAsset(
           "install",
-          { kind: "skill", name: "missing", origin },
+          { kind: "skill", name: "missing", owner },
           runtime,
         ),
       ),
@@ -244,12 +244,12 @@ test("an unknown name is refused with or without an origin", async (t) => {
   }
 });
 
-test("installing with --origin selects that scope's asset", async (t) => {
+test("installing with --owner selects that scope's asset", async (t) => {
   const { server, runtime, first } = await twoScopes(t);
 
   await changeAsset(
     "install",
-    { kind: "skill", name: first.name, origin: "org" },
+    { kind: "skill", name: first.name, owner: "org" },
     runtime,
   );
 
@@ -322,13 +322,13 @@ test("a rename to a name another installed asset uses is refused", async (t) => 
   const { server, runtime, first, second } = await twoScopes(t);
   await changeAsset(
     "install",
-    { kind: "skill", name: first.name, origin: "team/web" },
+    { kind: "skill", name: first.name, owner: "team/web" },
     runtime,
   );
 
   await changeAsset(
     "install",
-    { kind: "skill", name: first.name, origin: "org" },
+    { kind: "skill", name: first.name, owner: "org" },
     runtime,
   ).catch(() => undefined);
 
@@ -367,7 +367,7 @@ async function overridden(t: TestContext) {
 test("reinstalling a set over your own exclusions asks for a decision first", async (t) => {
   const { runtime } = await overridden(t);
 
-  expect(await installSet({ origin: "org" }, runtime)).toMatchObject({
+  expect(await installSet({ owner: "org" }, runtime)).toMatchObject({
     status: "decision-required",
     conflicts: [
       expect.objectContaining({ asset: expect.objectContaining({ id: ID }) }),
@@ -380,7 +380,7 @@ test("a decisions file clears the overrides it names", async (t) => {
   await writeFile(path, JSON.stringify([{ assetId: ID, choice: "clear" }]));
 
   expect(
-    await installSet({ origin: "org", decisions: path }, runtime),
+    await installSet({ owner: "org", decisions: path }, runtime),
   ).toMatchObject({ status: "applied" });
 
   const after = await selection(server.home);
@@ -403,7 +403,7 @@ for (const [damage, text, message] of [
     expect(
       await refusal(
         installSet(
-          { origin: "org", decisions: "decisions.json" },
+          { owner: "org", decisions: "decisions.json" },
           {
             ...runtime,
             cwd: server.home,

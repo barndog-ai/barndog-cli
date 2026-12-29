@@ -14,7 +14,7 @@ import type { RuntimeContext } from "../../runtime.js";
 import { ifExists, readIfExists } from "../../shared/files.js";
 import type { SelectionResult } from "../asset-selection/types.js";
 import { mcpServerNames } from "../native/configuration.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 import { nativeAssetKey } from "../native/asset-key.js";
 import type { ForeignPlace, SyncEvent } from "./events.js";
 import {
@@ -31,7 +31,7 @@ import {
 export type ForeignClash = {
   kind: NamedKind;
   name: string;
-  asset: Pick<NamedAsset, "id" | "name" | "origin">;
+  asset: Pick<NamedAsset, "id" | "name" | "owner">;
   /** The tools this sync installs into. */
   harnesses: readonly Harness[];
   places: ForeignPlace[];
@@ -305,7 +305,7 @@ export async function settleForeignNames(input: {
     const clash: ForeignClash = {
       kind,
       name,
-      asset: { id: asset.id, name: asset.name, origin: asset.origin },
+      asset: { id: asset.id, name: asset.name, owner: asset.owner },
       harnesses,
       places,
       keptIn: worksIn(asset.id, places, harnesses, state),
@@ -340,7 +340,7 @@ export async function settleForeignNames(input: {
         type: "foreign",
         kind,
         name,
-        origin: originLabel(asset.origin),
+        owner: ownerLabel(asset.owner),
         places,
         keptIn: clash.keptIn,
         keys: clash.keys,

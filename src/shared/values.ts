@@ -28,3 +28,21 @@ export function errorCode(error: unknown): string | undefined {
     ? error.code
     : undefined;
 }
+
+/**
+ * `value` with the key `from` renamed to `to`, for reading a saved file from
+ * before the rename; anything without `from`, or already with `to`, is unchanged.
+ */
+export function withRenamedKey(
+  value: unknown,
+  from: string,
+  to: string,
+): unknown {
+  if (!isRecord(value) || !(from in value) || to in value) {
+    return value;
+  }
+
+  const { [from]: renamed, ...rest } = value;
+
+  return { ...rest, [to]: renamed };
+}

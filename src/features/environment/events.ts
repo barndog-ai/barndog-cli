@@ -38,7 +38,7 @@ export type ForeignEvent = {
   type: "foreign";
   kind: NamedKind;
   name: string;
-  origin: string;
+  owner: string;
   places: ForeignPlace[];
   keptIn: Harness[];
   keys: string[];
@@ -138,8 +138,8 @@ export type SyncEvent =
       type: "clash";
       kind: NamedKind;
       name: string;
-      installed: { name: string; origin: string };
-      skipped: { name: string; origin: string; rename: string };
+      installed: { name: string; owner: string };
+      skipped: { name: string; owner: string; rename: string };
     }
   | ForeignEvent
   | { type: "installed" | "updated" | "removed" | "unchanged"; link: Link };
@@ -192,7 +192,7 @@ export function foreignFixes(event: ForeignEvent): ForeignFixes {
 
   return {
     rename: event.rename
-      ? `barndog ${command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
+      ? `barndog ${command} rename ${event.name} --owner ${event.owner} --as ${event.rename}`
       : undefined,
     adopt: `barndog adopt --only ${event.keys.join(" ")}`,
   };

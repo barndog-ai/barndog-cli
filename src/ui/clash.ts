@@ -16,7 +16,7 @@ import type {
 import { friendlyMessage } from "../errors.js";
 import { adapters, type Harness } from "../harnesses/registry.js";
 import type { RuntimeContext } from "../runtime.js";
-import { originLabel } from "../features/server/origin.js";
+import { ownerLabel } from "../features/server/owner.js";
 import {
   bold,
   dim,
@@ -88,11 +88,11 @@ export async function promptClash(
 ): Promise<ClashChoice> {
   const { kind, name } = clash;
   const from = {
-    installed: originLabel(clash.installed.origin),
-    incoming: originLabel(clash.incoming.origin),
+    installed: ownerLabel(clash.installed.owner),
+    incoming: ownerLabel(clash.incoming.owner),
   };
 
-  // Two assets of one origin can only be told apart by which came first.
+  // Two assets of one owner can only be told apart by which came first.
   const same = from.installed === from.incoming;
   const installed = same ? "the installed one" : inSentence(from.installed);
   const incoming = same ? "the new one" : inSentence(from.incoming);
@@ -268,12 +268,12 @@ async function chooseVersion(
 /** Says which tools have which copy. */
 function showCopies(clash: ForeignClash, runtime: RuntimeContext) {
   const { kind, name, places, keptIn } = clash;
-  const origin = originLabel(clash.asset.origin);
+  const owner = ownerLabel(clash.asset.owner);
   const { a, one } = assetKinds[kind];
 
   print("");
   print(
-    `${warn("!")} You already have ${a} named ${bold(name)}, and ${origin === "local" ? "your local BarnDog folder has" : `${origin} shares`} one too`,
+    `${warn("!")} You already have ${a} named ${bold(name)}, and ${owner === "local" ? "your local BarnDog folder has" : `${owner} shares`} one too`,
   );
 
   for (const line of table([
@@ -283,7 +283,7 @@ function showCopies(clash: ForeignClash, runtime: RuntimeContext) {
       dim(displayPath(location, runtime)),
     ]),
     ...keptIn.map((harness, index) => [
-      index ? "" : startSentence(`${origin}'s`),
+      index ? "" : startSentence(`${owner}'s`),
       adapters[harness].name,
       dim(`${one} installed by BarnDog`),
     ]),
@@ -302,12 +302,12 @@ function foreignAnswers(
   { mine, saved }: { mine: boolean; saved: boolean },
 ): Answer<ForeignAnswer>[] {
   const { kind, name, asset } = clash;
-  const theirs = `${originLabel(asset.origin)}'s`;
+  const theirs = `${ownerLabel(asset.owner)}'s`;
   const Theirs = startSentence(theirs);
   const works = toolNames(clash.keptIn);
   const restore = bold(`barndog restore ${name}`);
   const enable = bold(
-    `barndog ${assetKinds[kind].command} enable ${asset.name} --origin ${originLabel(asset.origin)}`,
+    `barndog ${assetKinds[kind].command} enable ${asset.name} --owner ${ownerLabel(asset.owner)}`,
   );
 
   const answers: Answer<ForeignAnswer>[] = [
@@ -355,7 +355,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
 
   return async (clash: ForeignClash) => {
     const { kind, name, asset } = clash;
-    const origin = originLabel(asset.origin);
+    const owner = ownerLabel(asset.owner);
 
     showCopies(clash, runtime);
 
@@ -379,7 +379,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
 
     if (answer === "set-aside-existing") {
       prompt.setAside({
-        asset: { id: asset.id, kind, name: asset.name, origin },
+        asset: { id: asset.id, kind, name: asset.name, owner },
         name,
         harnesses: clash.places.map((place) => place.harness),
       });
@@ -391,7 +391,7 @@ export function foreignPrompt(prompt: ForeignPrompt): ForeignResolver {
       answer === "rename"
         ? {
             rename: "incoming",
-            as: await askName(`${origin}'s`, clash.rename, clash.nameProblem),
+            as: await askName(`${owner}'s`, clash.rename, clash.nameProblem),
           }
         : answer;
 

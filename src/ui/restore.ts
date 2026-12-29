@@ -41,7 +41,7 @@ export async function setAsideAfterSync(
     try {
       const result = await setAside(target);
       write(
-        `${ok("✔")} ${bold(name)} now comes from ${asset.origin} in every tool BarnDog manages.`,
+        `${ok("✔")} ${bold(name)} now comes from ${asset.owner} in every tool BarnDog manages.`,
       );
 
       if (result.setAside.length) {
@@ -104,8 +104,8 @@ export function renderRestore(result: RestoreResult): string[] {
   return [
     `${ok("✔")} Your ${bold(name)} is back in ${toolList(harnessesOf(result.restored))}.`,
     ...result.disabled.map(
-      ({ kind, name: asset, origin }) =>
-        `  ${bold(asset)} from ${origin} is disabled. ${dim("To bring it back:")} ${bold(`barndog ${assetKinds[kind].command} enable ${asset} --origin ${origin}`)}`,
+      ({ kind, name: asset, owner }) =>
+        `  ${bold(asset)} from ${owner} is disabled. ${dim("To bring it back:")} ${bold(`barndog ${assetKinds[kind].command} enable ${asset} --owner ${owner}`)}`,
     ),
   ];
 }

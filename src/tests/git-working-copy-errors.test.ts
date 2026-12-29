@@ -80,7 +80,7 @@ async function fixture(t: {
   const copy = join(home, "copy");
   await pullGitAsset(
     workspace,
-    { name: "review", origin: "org", kind: "skill", target: copy },
+    { name: "review", owner: "org", kind: "skill", target: copy },
     runtime,
   );
 
@@ -192,7 +192,7 @@ test("asking for a version that does not exist names the asset and version", asy
   const error = await refusal(
     gitVersionFiles(
       f.workspace,
-      { kind: "skill", name: "review", origin: "org", version: 99 },
+      { kind: "skill", name: "review", owner: "org", version: 99 },
       f.runtime,
     ),
   );
@@ -237,7 +237,7 @@ test("a file missing from BarnDog's clone says to delete the clone and sync", as
   const error = await refusal(
     gitVersionFiles(
       f.workspace,
-      { kind: "skill", name: "review", origin: "org", version: 1 },
+      { kind: "skill", name: "review", owner: "org", version: 1 },
       f.runtime,
     ),
   );
@@ -259,7 +259,7 @@ test("pulling an asset that is not in the workspace names the kind, asset and sc
   const error = await refusal(
     pullGitAsset(
       f.workspace,
-      { kind: "skill", name: "absent", origin: "org" },
+      { kind: "skill", name: "absent", owner: "org" },
       f.runtime,
     ),
   );
@@ -334,7 +334,7 @@ test("creating a Git asset with an invalid name is refused before anything is wr
   const error = await refusal(
     createGitAsset(
       f.workspace,
-      { kind: "skill", name: "Bad Name", origin: "org" },
+      { kind: "skill", name: "Bad Name", owner: "org" },
       f.runtime,
     ),
   );
@@ -754,7 +754,7 @@ async function onlyRecord(home: string) {
   return join(folder, records[0]!);
 }
 
-test("push --origin keeps a record it can't use instead of replacing it with an empty one", async (t) => {
+test("push --owner keeps a record it can't use instead of replacing it with an empty one", async (t) => {
   const f = await fixture(t);
   const path = await onlyRecord(f.home);
   // A record from a Cloud workspace: findGit refuses it with a fix.
@@ -767,7 +767,7 @@ test("push --origin keeps a record it can't use instead of replacing it with an 
       developerId: randomUUID(),
     },
     name: "review",
-    origin: { type: "org", id: randomUUID() },
+    owner: { type: "org", id: randomUUID() },
     baseVersionId: null,
     baseNumber: null,
     base: [],
@@ -777,7 +777,7 @@ test("push --origin keeps a record it can't use instead of replacing it with an 
   await writeFile(path, cloudRecord);
 
   await expect(
-    pushGitWorkingCopy(f.workspace, { origin: "org" }, f.runtime),
+    pushGitWorkingCopy(f.workspace, { owner: "org" }, f.runtime),
   ).rejects.toThrow(/belongs to a BarnDog Cloud Workspace/);
 
   expect(await readFile(path, "utf8")).toBe(cloudRecord);
@@ -807,7 +807,7 @@ test("a damaged working-copy record says how to start the folder over", async (t
   expect(failure.command).toMatch(/\.json/);
 });
 
-test("push --origin in a new folder registers it only once the checks pass", async (t) => {
+test("push --owner in a new folder registers it only once the checks pass", async (t) => {
   const f = await fixture(t);
   const folder = join(f.home, "fresh");
   await mkdir(folder);
@@ -820,7 +820,7 @@ test("push --origin in a new folder registers it only once the checks pass", asy
   await expect(
     pushGitWorkingCopy(
       f.workspace,
-      { origin: "org", name: "other" },
+      { owner: "org", name: "other" },
       { ...f.runtime, cwd: folder },
     ),
   ).rejects.toThrow(/not other/);

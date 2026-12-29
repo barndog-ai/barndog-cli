@@ -198,14 +198,14 @@ function rows(events: SyncEvent[]): Row[] {
         action: "skipped",
         kind: event.kind,
         name: event.name,
-        note: `${event.origin}: name taken by one of yours`,
+        note: `${event.owner}: name taken by one of yours`,
       });
     } else if (event.type === "clash") {
       add({
         action: "skipped",
         kind: event.kind,
         name: event.skipped.name,
-        note: `${event.skipped.origin}: name taken by ${inSentence(event.installed.origin)}`,
+        note: `${event.skipped.owner}: name taken by ${inSentence(event.installed.owner)}`,
       });
     } else if (event.type === "native") {
       add({
@@ -408,7 +408,7 @@ function problemLines(
 
     return [
       "",
-      `${warn("!")} ${kind.one} ${bold(event.name)} from ${event.origin} was skipped: you already have one with that name in ${event.places.map((place) => displayPath(place.location, runtime)).join(", ")}. ${staysMessage(event)}`.trimEnd(),
+      `${warn("!")} ${kind.one} ${bold(event.name)} from ${event.owner} was skipped: you already have one with that name in ${event.places.map((place) => displayPath(place.location, runtime)).join(", ")}. ${staysMessage(event)}`.trimEnd(),
       ...(fixes.rename
         ? [
             `  ${hint(fixes.rename, "Fix")}`,
@@ -423,8 +423,8 @@ function problemLines(
   if (event.type === "clash") {
     return [
       "",
-      `${warn("!")} ${assetKinds[event.kind].one} ${bold(event.skipped.name)} from ${event.skipped.origin} was skipped: ${inSentence(event.installed.origin)} already installs one with that name.`,
-      `  ${hint(`barndog ${assetKinds[event.kind].command} rename ${event.skipped.name} --origin ${event.skipped.origin} --as ${event.skipped.rename}`, "Fix")}`,
+      `${warn("!")} ${assetKinds[event.kind].one} ${bold(event.skipped.name)} from ${event.skipped.owner} was skipped: ${inSentence(event.installed.owner)} already installs one with that name.`,
+      `  ${hint(`barndog ${assetKinds[event.kind].command} rename ${event.skipped.name} --owner ${event.skipped.owner} --as ${event.skipped.rename}`, "Fix")}`,
     ];
   }
 

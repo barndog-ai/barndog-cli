@@ -14,8 +14,8 @@ import {
   hint,
   json,
   ok,
-  ORIGIN_HELP,
-  originLabel,
+  OWNER_HELP,
+  ownerLabel,
 } from "../ui/format.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 import { requireArguments } from "./arguments.js";
@@ -67,9 +67,9 @@ export function registerSharing(
           ? `Copy ${labels.a} into a scope you own, such as your personal space`
           : `Propose ${labels.a} for a team, repository or the organization`,
       )
-      .option("--origin <origin>", ORIGIN_HELP)
+      .option("--owner <owner>", OWNER_HELP)
       .option(
-        "--target <origin>",
+        "--target <owner>",
         "Destination scope, such as me, team/engineering or org",
       )
       .option("--name <newName>", "Name of the new asset")
@@ -78,17 +78,17 @@ export function registerSharing(
         async (
           name: string | undefined,
           options: {
-            origin?: string;
+            owner?: string;
             target?: string;
             name?: string;
             key?: string;
           },
         ) => {
-          let origin = options.origin;
+          let owner = options.owner;
           if (!name) {
             requireArguments(
               context,
-              `barndog ${group} ${action} <name> --origin <origin> --target <origin> --name <new-name>`,
+              `barndog ${group} ${action} <name> --owner <owner> --target <owner> --name <new-name>`,
             );
 
             const row = await pickOne(
@@ -97,19 +97,19 @@ export function registerSharing(
                 value: row,
                 name: row.name,
                 columns: [
-                  dim(originLabel(row.origin)),
+                  dim(ownerLabel(row.owner)),
                   dim(clean(row.version.description)),
                 ],
               })),
             );
 
             name = row.name;
-            origin = originLabel(row.origin);
+            owner = ownerLabel(row.owner);
           }
 
-          origin = await ask(context, origin, {
+          owner = await ask(context, owner, {
             message: "Current scope",
-            flag: "--origin",
+            flag: "--owner",
           });
 
           const target = await ask(context, options.target, {
@@ -127,7 +127,7 @@ export function registerSharing(
           const input = {
             kind,
             name,
-            origin,
+            owner,
             target,
             newName,
             key: options.key,
@@ -176,7 +176,7 @@ export function registerSharing(
             result.changeId
               ? hint(`barndog ${group} changes show ${result.changeId}`)
               : hint(
-                  `barndog ${group} install ${newName} --origin ${target === "me" ? "me" : target}`,
+                  `barndog ${group} install ${newName} --owner ${target === "me" ? "me" : target}`,
                 ),
           );
         },

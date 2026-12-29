@@ -241,7 +241,7 @@ test("after signing in, a local-folder machine is pointed at local move", async 
   });
 
   expect(next).toBe(
-    `Next: barndog local move <name> --to <origin> --server ${origin}`,
+    `Next: barndog local move <name> --to <owner> --server ${origin}`,
   );
 });
 

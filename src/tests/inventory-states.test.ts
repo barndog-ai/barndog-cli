@@ -111,7 +111,7 @@ for (const [situation, steps, expected] of selectedCases) {
     expect(items.find((item) => item.id === ID)).toMatchObject({
       name: "release-notes",
       state: expected,
-      via: ["individual"],
+      addedBy: ["you"],
     });
   });
 }

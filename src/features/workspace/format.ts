@@ -201,7 +201,7 @@ export type RepoScope = {
  * installed; it is still listed so the problem shows up.
  */
 export type RepoAsset = AssetReference & {
-  origin: RepoScope;
+  owner: RepoScope;
   path: string;
   description: string;
   entries: PackageEntry[];
@@ -417,7 +417,7 @@ export async function loadWorkspace(
         kind,
         id: repoAssetId(config.workspaceId, kind, scope, name),
         name,
-        origin: scope,
+        owner: scope,
         publishedVersion: entry.hash,
         path: entry.path,
       };
@@ -542,7 +542,7 @@ export async function loadWorkspace(
   const distributions = scopes.map((scope) => ({
     scope: { type: scope.type, id: scope.id },
     assets: assets
-      .filter((asset) => asset.origin.id === scope.id)
+      .filter((asset) => asset.owner.id === scope.id)
       .map((asset) => ({
         assetId: asset.id,
         mode:

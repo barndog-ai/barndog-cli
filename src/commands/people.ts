@@ -4,7 +4,7 @@ import {
   dim,
   hint,
   json,
-  originLabel,
+  ownerLabel,
   table,
 } from "../ui/format.js";
 import { type Command } from "commander";
@@ -70,9 +70,9 @@ export function registerPeople(program: Command, context: CommandContext) {
         result.assets.map((asset) => [
           dim(asset.kind),
           bold(clean(asset.name)),
-          originLabel(asset.origin),
+          ownerLabel(asset.owner),
         ]),
-        { header: ["Kind", "Name", "Origin"] },
+        { header: ["Kind", "Name", "Owner"] },
       )) {
         context.write(line);
       }

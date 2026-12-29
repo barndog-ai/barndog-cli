@@ -18,7 +18,7 @@ import {
   okSchema,
   type GitConnection,
 } from "@barndog-ai/api-contract";
-import { selectOrigin } from "../server/origin.js";
+import { selectOwner } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 import { selectAsset } from "../server/catalog.js";
 import { type RetryKey, parsed } from "../server/client.js";
@@ -39,7 +39,7 @@ export type MirrorResolved = z.infer<typeof okSchema>;
 export type GithubRepositoryOptions = {
   kind: PackageKind;
   name: string;
-  origin: string;
+  owner: string;
   /** BarnDog's installation binding UUID, not GitHub's installation number. */
   installation: string;
   /** `<owner>/<name>` on GitHub. */
@@ -107,6 +107,13 @@ function repositoryTarget(options: GithubRepositoryOptions) {
   };
 }
 
+/** The repository to import: its `owner` is a new asset's owner, so the account has its own field. */
+function importTarget(options: GithubRepositoryOptions) {
+  const { owner: repositoryOwner, ...target } = repositoryTarget(options);
+
+  return { ...target, repositoryOwner };
+}
+
 export async function githubList(
   runtime: RuntimeContext,
 ): Promise<GitConnection[]> {
@@ -128,7 +135,7 @@ export async function githubConnect(
   const selected = await selectAsset(
     target.kind,
     options.name,
-    options.origin,
+    options.owner,
     runtime,
   );
 
@@ -151,12 +158,11 @@ export async function githubImport(
   runtime: RuntimeContext,
 ): Promise<GitConnection> {
   const conn = await connection(runtime);
-  const target = repositoryTarget(options);
-  const scope = await selectOrigin(options.origin, conn, runtime);
+  const scope = await selectOwner(options.owner, conn, runtime);
   const body = gitImportSchema.parse({
-    ...target,
+    ...importTarget(options),
     name: options.name,
-    origin: { type: scope.type, id: scope.id },
+    owner: { type: scope.type, id: scope.id },
   });
 
   return parsed(
@@ -173,12 +179,11 @@ export async function githubImportCopy(
   runtime: RuntimeContext,
 ): Promise<GitCopyImportResult> {
   const conn = await connection(runtime);
-  const target = repositoryTarget(options);
-  const scope = await selectOrigin(options.origin, conn, runtime);
+  const scope = await selectOwner(options.owner, conn, runtime);
   const body = gitCopyImportSchema.parse({
-    ...target,
+    ...importTarget(options),
     name: options.name,
-    origin: { type: scope.type, id: scope.id },
+    owner: { type: scope.type, id: scope.id },
     idempotencyKey: options.key,
   });
 
@@ -200,7 +205,7 @@ export async function githubCreateRepository(
   const selected = await selectAsset(
     target.kind,
     options.name,
-    options.origin,
+    options.owner,
     runtime,
   );
 

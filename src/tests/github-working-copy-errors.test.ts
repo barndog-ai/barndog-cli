@@ -46,7 +46,7 @@ async function fixture(t: TestContext) {
     "skills",
     "pull",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--directory",
     cwd,

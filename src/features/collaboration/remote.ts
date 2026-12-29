@@ -9,11 +9,11 @@ import { apiClient } from "../auth/transport.js";
 import { type PackageKind } from "../../config/selection.js";
 import { type Connection } from "../../config/settings.js";
 import { only } from "../../shared/lookup.js";
-import { matchesOrigin } from "../server/origin.js";
+import { matchesOwner } from "../server/owner.js";
 import type { PackageChange } from "./results.js";
 
 /**
- * The one published Skill or Hook named `name` in the origin `selector`; throws
+ * The one published Skill or Hook named `name` in the owner `selector`; throws
  * the usual not-found error when none or several match.
  */
 export async function selectPackage(
@@ -27,7 +27,7 @@ export async function selectPackage(
 ) {
   const values = await packageCatalogs[kind](conn, runtime);
   const matches = values.filter(
-    (s) => s.name === name && matchesOrigin(s.origin, selector, conn),
+    (s) => s.name === name && matchesOwner(s.owner, selector, conn),
   );
 
   const match = only(matches);

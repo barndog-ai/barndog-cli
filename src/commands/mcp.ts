@@ -1,4 +1,4 @@
-import { json, ok, ORIGIN_HELP } from "../ui/format.js";
+import { json, ok, OWNER_HELP } from "../ui/format.js";
 import { confirmSharingUrlQuery } from "../ui/mcp.js";
 import { Option, type Command } from "commander";
 import { type CommandContext } from "./context.js";
@@ -24,7 +24,7 @@ export function registerMcp(program: Command, context: CommandContext) {
       .description(
         `${action === "create" ? "Create" : "Publish a new revision of"} an MCP configuration directly`,
       )
-      .requiredOption("--origin <origin>", ORIGIN_HELP)
+      .requiredOption("--owner <owner>", OWNER_HELP)
       .requiredOption(
         "--file <file>",
         "JSON connection definition with secret references",
@@ -46,7 +46,7 @@ export function registerMcp(program: Command, context: CommandContext) {
       async (
         name: string,
         options: {
-          origin: string;
+          owner: string;
           file: string;
           key?: string;
           expectedVersion: string;
@@ -58,7 +58,7 @@ export function registerMcp(program: Command, context: CommandContext) {
           interactive: context.mode.interactive,
           allowed: allowUrlQuery,
           write: context.write,
-          fix: `barndog mcp ${action} ${name} --origin ${options.origin} --file ${options.file}${action === "update" ? ` --expected-version ${options.expectedVersion}` : ""} --allow-url-query`,
+          fix: `barndog mcp ${action} ${name} --owner ${options.owner} --file ${options.file}${action === "update" ? ` --expected-version ${options.expectedVersion}` : ""} --allow-url-query`,
         });
 
         const input = { ...rest, name, confirmUrlQuery };
@@ -79,9 +79,9 @@ export function registerMcp(program: Command, context: CommandContext) {
 
   mcp
     .command("show [name]")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .description("Inspect a connection definition")
-    .action(async (name: string | undefined, options: { origin?: string }) => {
+    .action(async (name: string | undefined, options: { owner?: string }) => {
       const located = await locate(
         "mcp",
         name,
@@ -89,7 +89,7 @@ export function registerMcp(program: Command, context: CommandContext) {
         "barndog mcp show <name>",
       );
 
-      const result = await context.showMcp(located.name, located.origin);
+      const result = await context.showMcp(located.name, located.owner);
       if (context.mode.json) {
         return context.write(json(result));
       }
@@ -99,9 +99,9 @@ export function registerMcp(program: Command, context: CommandContext) {
 
   mcp
     .command("versions <name>")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .description("Inspect immutable configuration history")
-    .action(async (name: string, options: { origin?: string }) => {
+    .action(async (name: string, options: { owner?: string }) => {
       const located = await locate(
         "mcp",
         name,
@@ -109,12 +109,12 @@ export function registerMcp(program: Command, context: CommandContext) {
         `barndog mcp versions ${name}`,
       );
 
-      print(await context.mcpVersions(located.name, located.origin));
+      print(await context.mcpVersions(located.name, located.owner));
     });
 
   mcp
     .command("auth <name>")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .addOption(
       new Option("--harness <harness>", "Native login owner")
         .choices(harnesses)
@@ -122,7 +122,7 @@ export function registerMcp(program: Command, context: CommandContext) {
     )
     .description("Enter native authentication without sharing credentials")
     .action(
-      async (name: string, options: { origin?: string; harness: Harness }) => {
+      async (name: string, options: { owner?: string; harness: Harness }) => {
         const located = await locate(
           "mcp",
           name,
@@ -133,7 +133,7 @@ export function registerMcp(program: Command, context: CommandContext) {
         printMessage(
           await context.authenticateMcp(
             located.name,
-            located.origin,
+            located.owner,
             options.harness,
           ),
         );

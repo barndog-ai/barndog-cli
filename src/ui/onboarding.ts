@@ -70,7 +70,7 @@ import {
   dim,
   fields,
   heading,
-  originLabel,
+  ownerLabel,
   table,
   warn,
 } from "./format.js";
@@ -533,7 +533,7 @@ export async function runSetup(options: {
 
                   return [
                     scope
-                      ? originLabel(scope)
+                      ? ownerLabel(scope)
                       : `${subscription.scope.type}/${subscription.scope.id}`,
                     scope?.name ?? "",
                     subscription.mode,
@@ -560,10 +560,10 @@ export async function runSetup(options: {
                     );
 
                     return asset
-                      ? [asset.name, asset.kind, originLabel(asset.origin)]
+                      ? [asset.name, asset.kind, ownerLabel(asset.owner)]
                       : [id, "", ""];
                   }),
-                  { header: ["Name", "Kind", "Origin"] },
+                  { header: ["Name", "Kind", "Owner"] },
                 ).join("\n")
               : dim("  None."),
           );

@@ -130,7 +130,7 @@ test("connected onboarding loads actual membership without using repository sugg
             id: asset,
             kind: "skill",
             name: "review",
-            origin: { type: "team", id: team, slug: "engineering" },
+            owner: { type: "team", id: team, slug: "engineering" },
             publishedVersion: randomUUID(),
           },
         ],

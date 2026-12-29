@@ -73,7 +73,7 @@ async function fixture(t: TestContext) {
     kind,
     id: idOf(name),
     name,
-    origin: { type: "team" as const, id: team, slug: "web" },
+    owner: { type: "team" as const, id: team, slug: "web" },
     publishedVersion: "1",
   });
 
@@ -149,14 +149,14 @@ test("a move recorded without its version removes a local copy identical to the 
   );
 
   await recordMoved(f.local.path, [
-    { kind: "skill", name: "same", path: "org/skills/same", originId: team },
+    { kind: "skill", name: "same", path: "org/skills/same", ownerId: team },
     {
       kind: "skill",
       name: "edited",
       path: "org/skills/edited",
-      originId: team,
+      ownerId: team,
     },
-    { kind: "mcp", name: "docs", path: "org/mcp/docs.yaml", originId: team },
+    { kind: "mcp", name: "docs", path: "org/mcp/docs.yaml", ownerId: team },
   ]);
 
   const result = await f.settle();
@@ -207,7 +207,7 @@ test("a moved MCP server's kept values follow it to the shared copy", async (t) 
 
   f.assets.push(f.reference("mcp", "docs"));
   await recordMoved(f.local.path, [
-    { kind: "mcp", name: "docs", path: "org/mcp/docs.yaml", originId: team },
+    { kind: "mcp", name: "docs", path: "org/mcp/docs.yaml", ownerId: team },
   ]);
 
   await f.settle();
@@ -226,7 +226,7 @@ test("a move still waiting for its shared copy stays recorded and says so", asyn
       kind: "skill",
       name: "waiting",
       path: "org/skills/waiting",
-      originId: team,
+      ownerId: team,
       version: "v",
       target: "team/web",
       url: "https://example.test/pull/1",
@@ -235,7 +235,7 @@ test("a move still waiting for its shared copy stays recorded and says so", asyn
       kind: "skill",
       name: "gone",
       path: "org/skills/gone",
-      originId: team,
+      ownerId: team,
       version: "v",
     },
   ]);
@@ -311,7 +311,7 @@ test("finishing a move stops following the asset's repository, and ignores paths
 
   f.assets.push(f.reference("skill", "same"));
   await recordMoved(f.local.path, [
-    { kind: "skill", name: "same", path: "org/skills/same", originId: team },
+    { kind: "skill", name: "same", path: "org/skills/same", ownerId: team },
   ]);
 
   await f.settle();
@@ -323,7 +323,7 @@ test("finishing a move stops following the asset's repository, and ignores paths
 
   // A record whose path the folder doesn't list touches nothing.
   await recordMoved(f.local.path, [
-    { kind: "skill", name: "same", path: "org/skills/../..", originId: team },
+    { kind: "skill", name: "same", path: "org/skills/../..", ownerId: team },
   ]);
 
   await f.settle();

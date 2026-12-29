@@ -1,5 +1,5 @@
 import { openBrowser } from "../ui/auth.js";
-import { ORIGIN_HELP } from "../ui/format.js";
+import { OWNER_HELP } from "../ui/format.js";
 import { Option, type Command } from "commander";
 import { type CommandContext } from "./context.js";
 import { packageKindList } from "../config/selection.js";
@@ -64,7 +64,7 @@ export function registerGithub(program: Command, context: CommandContext) {
           .choices(packageKindList)
           .default("skill"),
       )
-      .requiredOption("--origin <origin>", ORIGIN_HELP)
+      .requiredOption("--owner <owner>", OWNER_HELP)
       .requiredOption(
         "--installation <id>",
         "BarnDog installation binding UUID",
@@ -132,7 +132,7 @@ export function registerGithub(program: Command, context: CommandContext) {
         .choices(packageKindList)
         .default("skill"),
     )
-    .requiredOption("--origin <origin>", ORIGIN_HELP)
+    .requiredOption("--owner <owner>", OWNER_HELP)
     .requiredOption("--installation <id>", "BarnDog installation binding UUID")
     .requiredOption("--repository <owner/name>", "New repository to create")
     .requiredOption("--key <key>", "Stable key; retain for exact retries")

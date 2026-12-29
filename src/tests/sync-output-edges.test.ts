@@ -419,10 +419,10 @@ describe("clashes and invalid assets", () => {
             type: "clash",
             kind: "skill",
             name: "review",
-            installed: { name: "review", origin: "org" },
+            installed: { name: "review", owner: "org" },
             skipped: {
               name: "review",
-              origin: "team/web",
+              owner: "team/web",
               rename: "team-web-review",
             },
           },
@@ -437,7 +437,7 @@ describe("clashes and invalid assets", () => {
       "Nothing else changed.",
       "",
       "! Skill review from team/web was skipped: org already installs one with that name.",
-      "  Fix: barndog skills rename review --origin team/web --as team-web-review",
+      "  Fix: barndog skills rename review --owner team/web --as team-web-review",
       "",
     ]);
   });

@@ -235,7 +235,7 @@ test("adoption lists unset variables once, and how to sign in in each tool", () 
   expect(text).toContain("    github  ORG, REPO");
   expect(text).toContain("Fix: barndog mcp env set github");
   expect(text).toContain(
-    "    barndog mcp auth linear --origin local --harness claude\n    barndog mcp auth linear --origin local --harness codex",
+    "    barndog mcp auth linear --owner local --harness claude\n    barndog mcp auth linear --owner local --harness codex",
   );
 });
 

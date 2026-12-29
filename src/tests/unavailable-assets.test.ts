@@ -215,7 +215,7 @@ test("what a repository or folder no longer has was deleted", () => {
           kind: "hook",
           id: HOOK_ID,
           name: "check",
-          origin: { type: "org", id: ID },
+          owner: { type: "org", id: ID },
           publishedVersion: "1",
         },
       ],
@@ -667,7 +667,7 @@ test("a Hook goes by its own name, not its folder's", async (t) => {
   expect(output).toContain("my-check is yours now.");
   const kept = await inventory(testRuntime(server.home));
   expect(kept.items).toMatchObject([
-    { name: "my-check", origin: "local", state: "installed" },
+    { name: "my-check", owner: "local", state: "installed" },
   ]);
 });
 

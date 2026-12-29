@@ -203,8 +203,8 @@ const migration: MigrationReport = {
   dryRun: false,
   migrated: true,
   rows: [
-    { name: "one", kind: "skill", origin: "org", action: "publish" },
-    { name: "two", kind: "mcp", origin: "org", action: "exists" },
+    { name: "one", kind: "skill", owner: "org", action: "publish" },
+    { name: "two", kind: "mcp", owner: "org", action: "exists" },
   ],
 };
 
@@ -217,14 +217,14 @@ const dryRunMigration: MigrationReport = {
     {
       name: "three",
       kind: "hook",
-      origin: "team/web",
+      owner: "team/web",
       action: "missing-scope",
       detail: "Create scope",
     },
     {
       name: "four",
       kind: "skill",
-      origin: "org",
+      owner: "org",
       action: "invalid",
       detail: "Invalid manifest",
     },
@@ -264,7 +264,7 @@ test("migrate lists each asset and says the machine now uses the server", async 
 
   expect(output).toEqual([
     "\nBarnDog migrate\n",
-    "  Action   Kind   Name  Origin",
+    "  Action   Kind   Name  Owner",
     "  publish  skill  one   org",
     "  exists   mcp    two   org",
     "",
@@ -283,7 +283,7 @@ test("migrate --dry-run shows problems and changes nothing", async () => {
 
   expect(output).toEqual([
     "\nBarnDog migrate --dry-run\n",
-    "  Action         Kind   Name   Origin",
+    "  Action         Kind   Name   Owner",
     "  publish        skill  one    org",
     "  exists         mcp    two    org",
     "  missing-scope  hook   three  team/web  Create scope",

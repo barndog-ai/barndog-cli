@@ -40,13 +40,13 @@ import { assetKinds } from "../features/asset-kinds/index.js";
 import { packageKindList, type PackageKind } from "../config/selection.js";
 import { pickOne } from "../ui/pick.js";
 import { renderPackageDetails } from "../ui/package-details.js";
-import { resolveOrigin } from "./origin.js";
+import { resolveOwner } from "./owner.js";
 import {
   clean,
   dim,
   json,
-  ORIGIN_HELP,
-  originLabel,
+  OWNER_HELP,
+  ownerLabel,
   warn,
 } from "../ui/format.js";
 import { defined } from "../shared/lookup.js";
@@ -177,8 +177,8 @@ export function registerWorkingCopy(program: Command, context: CommandContext) {
     .command("push")
     .description("Propose this working copy's edits as a Suggested Change")
     .option(
-      "--origin <origin>",
-      "Origin for a folder that isn't a working copy yet",
+      "--owner <owner>",
+      "Owner for a folder that isn't a working copy yet",
     )
     .option(
       "--publish",
@@ -235,8 +235,8 @@ export function registerCollaboration(
     `Command group ${group} isn't registered`,
   );
 
-  const describe = async (name: string, origin: string) => {
-    const details = await context.showPackage(kind, name, origin);
+  const describe = async (name: string, owner: string) => {
+    const details = await context.showPackage(kind, name, owner);
     if (context.mode.json) {
       return context.write(json(details));
     }
@@ -246,19 +246,19 @@ export function registerCollaboration(
     }
   };
 
-  /** Fills a missing name and origin from a searchable catalog list. */
+  /** Fills a missing name and owner from a searchable catalog list. */
   const choose = async (
     name: string | undefined,
-    origin: string | undefined,
+    owner: string | undefined,
     usage: string,
   ) => {
     if (name) {
       return {
         name,
-        origin: await resolveOrigin(context, {
+        owner: await resolveOwner(context, {
           kind,
           name,
-          origin,
+          owner,
           usage: usage.replace("<name>", name),
         }),
       };
@@ -275,19 +275,19 @@ export function registerCollaboration(
         value: row,
         name: row.name,
         columns: [
-          dim(originLabel(row.origin)),
+          dim(ownerLabel(row.owner)),
           dim(clean(row.version.description)),
         ],
       })),
       { empty: `No ${noun}s are published yet.` },
     );
 
-    return { name: row.name, origin: originLabel(row.origin) };
+    return { name: row.name, owner: ownerLabel(row.owner) };
   };
 
   kindCommand
     .command("pull [name]")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .option("--directory <path>", "Folder for the editable copy")
     .description(
       `Download a ${noun} into an editable folder to change and propose edits`,
@@ -295,13 +295,13 @@ export function registerCollaboration(
     .action(
       async (
         name: string | undefined,
-        options: { origin?: string; directory?: string },
+        options: { owner?: string; directory?: string },
       ) => {
         const target = {
           ...options,
           ...(await choose(
             name,
-            options.origin,
+            options.owner,
             `barndog ${group} pull <name>`,
           )),
         };
@@ -322,14 +322,14 @@ export function registerCollaboration(
     ],
     [
       "show",
-      `Describe ${noun === "Skill" ? "a Skill" : "a Hook"}: origin, version, where it's installed`,
+      `Describe ${noun === "Skill" ? "a Skill" : "a Hook"}: owner, version, where it's installed`,
     ],
     ["diff", "Compare two published versions"],
   ] as const) {
     const command = kindCommand
       .command(`${name} [name]`)
       .description(description)
-      .option("--origin <origin>", ORIGIN_HELP);
+      .option("--owner <owner>", OWNER_HELP);
 
     if (name === "show") {
       command
@@ -351,7 +351,7 @@ export function registerCollaboration(
       async (
         asset: string | undefined,
         options: {
-          origin?: string;
+          owner?: string;
           files?: boolean;
           version?: number;
           from: number;
@@ -362,7 +362,7 @@ export function registerCollaboration(
           ...options,
           ...(await choose(
             asset,
-            options.origin,
+            options.owner,
             `barndog ${group} ${name} <name>`,
           )),
         });
@@ -374,7 +374,7 @@ export function registerCollaboration(
           !options.files &&
           options.version === undefined
         ) {
-          await describe(target.name, target.origin);
+          await describe(target.name, target.owner);
         } else if (name === "show") {
           await run(
             context.versionFiles(target),
@@ -393,7 +393,7 @@ export function registerCollaboration(
     .command("push [name]")
     .description("Propose this working copy's edits as a Suggested Change")
     .option(
-      "--origin <origin>",
+      "--owner <owner>",
       "Scope for a new package, such as team/engineering",
     )
     .option("--publish", "Publish with direct authority")
@@ -410,12 +410,12 @@ export function registerCollaboration(
 
   kindCommand
     .command("create <name>")
-    .requiredOption("--origin <origin>", ORIGIN_HELP)
+    .requiredOption("--owner <owner>", OWNER_HELP)
     .option("--directory <path>", "New editable folder")
     .description(
       `Start a new ${noun} in an editable folder (not installed until published)`,
     )
-    .action((name: string, options: { origin: string; directory?: string }) =>
+    .action((name: string, options: { owner: string; directory?: string }) =>
       run(
         context.createPackage(withKind({ ...options, name })),
         renderCreatedPackage,

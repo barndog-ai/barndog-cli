@@ -25,7 +25,7 @@ import type { RuntimeContext } from "../../runtime.js";
 import { POSIX_MODE } from "../../shared/constants.js";
 import { ifExists, writeAtomic } from "../../shared/files.js";
 import { defined } from "../../shared/lookup.js";
-import { splitOrigin } from "../../shared/patterns.js";
+import { splitOwner } from "../../shared/patterns.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import type { NamedAsset, SyncEvent } from "../environment/events.js";
 import {
@@ -446,12 +446,12 @@ export function keepAsset(
 
 /** Keeps everything a set installed before it stopped being shared, and unsubscribes. */
 export function keepSet(
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<KeepResult> {
   return locked(runtime, async () => {
     const machine = await readMachine(runtime);
-    const { type, value } = splitOrigin(origin);
+    const { type, value } = splitOwner(owner);
     const { events } = await offers(machine, runtime);
     const lost = events.flatMap((event) =>
       event.type === "lost-set" &&
@@ -464,7 +464,7 @@ export function keepSet(
     const [set] = lost;
     if (!set) {
       throw new CliError(
-        `${origin} isn't a set that stopped being shared with you. barndog doctor lists those, with the command to run.`,
+        `${owner} isn't a set that stopped being shared with you. barndog doctor lists those, with the command to run.`,
         "barndog doctor",
       );
     }

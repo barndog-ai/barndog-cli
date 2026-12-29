@@ -204,9 +204,9 @@ type FeatureFunctions = {
   ) => Promise<SelectionOutcome>;
   renameAsset: (target: AssetRename) => Promise<Applied>;
   keepAsset: (target: KeepTarget) => Promise<KeepResult>;
-  keepSet: (origin: string) => Promise<KeepResult>;
+  keepSet: (owner: string) => Promise<KeepResult>;
   listSets: () => Promise<SetsList>;
-  previewSet: (origin: string) => Promise<SetPreview>;
+  previewSet: (owner: string) => Promise<SetPreview>;
   installSet: (options: SetSelection) => Promise<SelectionOutcome>;
   installSetAssets: (options: SetAssets) => Promise<Applied>;
   changeSet: (
@@ -262,34 +262,34 @@ type FeatureFunctions = {
   showPackage: (
     kind: PackageKind,
     name: string,
-    origin: string,
+    owner: string,
   ) => Promise<PackageDetails>;
-  showMcp: (name: string, origin: string) => Promise<ShownMcp>;
+  showMcp: (name: string, owner: string) => Promise<ShownMcp>;
   createMcp: (input: McpWriteInput) => Promise<McpServer>;
   updateMcp: (input: McpUpdateInput) => Promise<McpServer>;
   mcpVersions: (
     name: string,
-    origin: string,
+    owner: string,
   ) => Promise<PackageVersion[] | McpVersion[]>;
   authenticateMcp: (
     name: string,
-    origin: string,
+    owner: string,
     harness: Harness,
   ) => Promise<McpAuthentication>;
 
   testHook: (
     name: string,
-    origin: string,
+    owner: string,
     options: HookTestOptions,
   ) => Promise<HookTestResult>;
   hookCompatibility: (
     name: string,
-    origin: string,
+    owner: string,
   ) => Promise<HookCompatibility>;
   allHookCompatibility: () => Promise<HookCompatibilityRow[]>;
   adaptHook: (
     name: string,
-    origin: string,
+    owner: string,
     targets?: readonly HookHarness[],
   ) => Promise<Adaptation>;
 

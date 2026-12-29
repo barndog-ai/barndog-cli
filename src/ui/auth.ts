@@ -70,7 +70,7 @@ async function nextStep(
   }
 
   if (settings?.localWorkspace) {
-    return `barndog local move <name> --to <origin> --server ${server}`;
+    return `barndog local move <name> --to <owner> --server ${server}`;
   }
 
   return "barndog init";

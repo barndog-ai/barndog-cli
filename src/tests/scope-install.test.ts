@@ -7,7 +7,7 @@ function fixture() {
   const asset = {
     id: "asset",
     name: "review",
-    origin: { type: "repo", slug: "dashboard" },
+    owner: { type: "repo", slug: "dashboard" },
   };
 
   const applied = () => ({ status: "applied" as const, events: [] });
@@ -19,8 +19,8 @@ function fixture() {
 
       return applied();
     },
-    previewSet: async (origin: string) => {
-      calls.push({ action: "preview", options: { origin } });
+    previewSet: async (owner: string) => {
+      calls.push({ action: "preview", options: { owner } });
 
       return { assets: [asset], selectedAssetIds: [] } as never;
     },
@@ -39,7 +39,7 @@ test("scope install requires a mode outside a terminal and explicit modes never 
   await expect(
     runSetInstall(
       f.context,
-      { origin: "repo/dashboard" },
+      { owner: "repo/dashboard" },
       { interactive: false },
     ),
   ).rejects.toThrow(/--mode/);
@@ -47,7 +47,7 @@ test("scope install requires a mode outside a terminal and explicit modes never 
   expect(f.calls).toStrictEqual([]);
   await runSetInstall(
     f.context,
-    { origin: "repo/dashboard", mode: "all" },
+    { owner: "repo/dashboard", mode: "all" },
     {
       interactive: false,
       mode: async () => {
@@ -59,7 +59,7 @@ test("scope install requires a mode outside a terminal and explicit modes never 
   expect(f.calls).toStrictEqual([
     {
       action: "install",
-      options: { origin: "repo/dashboard", mode: "all", resolution: undefined },
+      options: { owner: "repo/dashboard", mode: "all", resolution: undefined },
     },
   ]);
 });
@@ -68,7 +68,7 @@ test("scope install prompts for a mode and custom selection applies once", async
   const f = fixture();
   await runSetInstall(
     f.context,
-    { origin: "repo/dashboard" },
+    { owner: "repo/dashboard" },
     {
       interactive: true,
       mode: async () => "custom",
@@ -86,14 +86,14 @@ test("scope install prompts for a mode and custom selection applies once", async
   ]);
 
   expect(f.calls[1]!.options).toStrictEqual({
-    origin: "repo/dashboard",
+    owner: "repo/dashboard",
     assetIds: [f.asset.id],
   });
 
   f.calls.length = 0;
   await runSetInstall(
     f.context,
-    { origin: "repo/dashboard" },
+    { owner: "repo/dashboard" },
     { interactive: true, mode: async () => "recommended" },
   );
 
@@ -101,7 +101,7 @@ test("scope install prompts for a mode and custom selection applies once", async
     {
       action: "install",
       options: {
-        origin: "repo/dashboard",
+        owner: "repo/dashboard",
         mode: "recommended",
         resolution: undefined,
       },
@@ -113,7 +113,7 @@ test("empty or cancelled custom selection never writes", async () => {
   const f = fixture();
   await runSetInstall(
     f.context,
-    { origin: "repo/dashboard" },
+    { owner: "repo/dashboard" },
     { interactive: true, mode: async () => "custom", assets: async () => [] },
   );
 
@@ -122,7 +122,7 @@ test("empty or cancelled custom selection never writes", async () => {
   await expect(
     runSetInstall(
       f.context,
-      { origin: "repo/dashboard" },
+      { owner: "repo/dashboard" },
       {
         interactive: true,
         mode: async () => "custom",

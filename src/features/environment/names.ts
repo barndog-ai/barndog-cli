@@ -3,13 +3,13 @@ import { assetKinds } from "../asset-kinds/index.js";
 import type { AssetKind } from "../../config/selection.js";
 import { adapters } from "../../harnesses/registry.js";
 import type { Harness } from "../../harnesses/types.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 
 /** Eight ID characters distinguish hooks with the same display name. */
 const HOOK_ID_SUFFIX_LENGTH = 8;
 
-/** Unknown origins sort after all explicitly ranked origins. */
-const UNKNOWN_ORIGIN_RANK = 9;
+/** Unknown owners sort after all explicitly ranked owners. */
+const UNKNOWN_OWNER_RANK = 9;
 
 /** Allow repeated scope and ID disambiguation before declaring a collision. */
 const NAME_RESOLUTION_PASSES_PER_ASSET = 4;
@@ -25,7 +25,7 @@ export type NamedAsset = {
   id: string;
   kind: NamedKind;
   name: string;
-  origin: {
+  owner: {
     type: string;
     slug?: string;
     id?: string;
@@ -79,7 +79,7 @@ const rank: Record<string, number> = {
   org: 4,
 };
 
-type Prefixable = Pick<NamedAsset, "name" | "origin"> & { kind: AssetKind };
+type Prefixable = Pick<NamedAsset, "name" | "owner"> & { kind: AssetKind };
 
 // An MCP server keeps its own spelling, such as my_server; only the prefix is a slug.
 const withPrefix = (prefix: string, { kind, name }: Prefixable) =>
@@ -87,16 +87,16 @@ const withPrefix = (prefix: string, { kind, name }: Prefixable) =>
 
 /** Where an asset comes from, then its name: org-review, local-review, team-web-review. */
 export const prefixedName = (asset: Prefixable) =>
-  withPrefix(originLabel(asset.origin), asset);
+  withPrefix(ownerLabel(asset.owner), asset);
 
 /**
- * `<origin-type>-<origin-slug>-<name>`, e.g. org-acme-review. Hook folders keep
+ * `<owner-type>-<owner-slug>-<name>`, e.g. org-acme-review. Hook folders keep
  * this form, because moving one makes coding tools ask to trust the Hook again.
  * Automatic renames had it too, and `config.yaml` may still hold some.
  */
 const scopedName = (asset: Prefixable) =>
   withPrefix(
-    `${asset.origin.type}-${asset.origin.slug ?? asset.origin.id ?? ""}`,
+    `${asset.owner.type}-${asset.owner.slug ?? asset.owner.id ?? ""}`,
     asset,
   );
 
@@ -130,7 +130,7 @@ export const withoutCopyNumber = (folder: string) =>
 export type HookPlacement = {
   id: string;
   name: string;
-  origin: NamedAsset["origin"];
+  owner: NamedAsset["owner"];
   /** A folder that must not move, such as an invalid Hook left in place. */
   kept?: string;
   /** Where this Hook is installed today. */
@@ -138,7 +138,7 @@ export type HookPlacement = {
 };
 
 /**
- * Origin prefixes are ambiguous: team a's b-c and team a-b's c read the same. Each
+ * Owner prefixes are ambiguous: team a's b-c and team a-b's c read the same. Each
  * Hook gets its own folder: kept and already-installed folders stay put, a name only
  * one Hook wants stays plain, and the rest take an ID suffix.
  */
@@ -258,8 +258,8 @@ function findClash(
     const [installed, incoming] = [...group].sort(
       (a, b) =>
         Number(b.installed) - Number(a.installed) ||
-        (rank[a.origin.type] ?? UNKNOWN_ORIGIN_RANK) -
-          (rank[b.origin.type] ?? UNKNOWN_ORIGIN_RANK) ||
+        (rank[a.owner.type] ?? UNKNOWN_OWNER_RANK) -
+          (rank[b.owner.type] ?? UNKNOWN_OWNER_RANK) ||
         a.id.localeCompare(b.id),
     );
 

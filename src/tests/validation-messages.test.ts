@@ -112,11 +112,11 @@ test("friendlyMessage reads several validation issues as sentences", () => {
     .object({
       name: z.string().min(1),
       args: z.array(z.string()),
-      origin: z.string().refine(() => false, "origin needs a type"),
+      owner: z.string().refine(() => false, "owner needs a type"),
     })
-    .safeParse({ name: "", args: "x", origin: "org" });
+    .safeParse({ name: "", args: "x", owner: "org" });
 
   expect(friendlyMessage(result.error)).toBe(
-    "name: This field is required. args: Use a list. origin: origin needs a type.",
+    "name: This field is required. args: Use a list. owner: owner needs a type.",
   );
 });

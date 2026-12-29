@@ -17,6 +17,7 @@ import {
 import { packageKindList } from "../../config/selection.js";
 import { GIT_OBJECT_ID } from "../../shared/patterns.js";
 import { isInside, readIfExists, writeAtomic } from "../../shared/files.js";
+import { withRenamedKey } from "../../shared/values.js";
 import { withPidLock } from "../../shared/lock.js";
 import { barndogPaths } from "../../config/paths.js";
 
@@ -40,62 +41,68 @@ const uploadSchema = changeUploadSchema
 
 export type PackageUpload = z.infer<typeof uploadSchema>;
 
-const workspaceSchema = z.object({
-  kind: z.enum(packageKindList),
-  root: z.string().refine(isAbsolute),
-  connection: z.object({
-    server: z.string(),
-    organizationId: z.uuid(),
-    developerId: z.uuid(),
-  }),
-  assetId: z.uuid().optional(),
-  name: z.string(),
-  origin: z.object({
-    type: z.enum(["org", "team", "repo", "dev"]),
-    id: z.uuid(),
-  }),
-  baseVersionId: z.uuid().nullable(),
-  baseNumber: z.number().int().positive().nullable(),
-  base: filesSchema,
-  proposal: z
-    .object({
+/** CLIs before 0.3.0 saved a working copy's owner, and a pending upload's, as `origin`. */
+const savedOwner = (value: unknown) => withRenamedKey(value, "origin", "owner");
+
+const workspaceSchema = z.preprocess(
+  savedOwner,
+  z.object({
+    kind: z.enum(packageKindList),
+    root: z.string().refine(isAbsolute),
+    connection: z.object({
+      server: z.string(),
+      organizationId: z.uuid(),
+      developerId: z.uuid(),
+    }),
+    assetId: z.uuid().optional(),
+    name: z.string(),
+    owner: z.object({
+      type: z.enum(["org", "team", "repo", "dev"]),
       id: z.uuid(),
-      revision: z.number().int().positive(),
-      files: filesSchema,
-    })
-    .optional(),
-  conflicts: z.array(z.string()),
-  pending: z
-    .object({
-      metadata: uploadSchema,
-      files: filesSchema,
-      changeId: z.uuid().optional(),
-    })
-    .optional(),
-  external: z
-    .object({
-      id: z.uuid(),
-      pull: z
-        .object({
-          number: z.number().int().positive(),
-          head: z.string(),
-          files: filesSchema,
-        })
-        .optional(),
-      pending: z
-        .object({
-          number: z.number().int().positive().optional(),
-          expectedCommit: z.string(),
-          files: filesSchema,
-          title: z.string(),
-          idempotencyKey: z.string(),
-        })
-        .optional(),
-    })
-    .optional(),
-  pendingWrite: filesSchema.optional(),
-  pendingSnapshot: z.string().optional(),
-});
+    }),
+    baseVersionId: z.uuid().nullable(),
+    baseNumber: z.number().int().positive().nullable(),
+    base: filesSchema,
+    proposal: z
+      .object({
+        id: z.uuid(),
+        revision: z.number().int().positive(),
+        files: filesSchema,
+      })
+      .optional(),
+    conflicts: z.array(z.string()),
+    pending: z
+      .object({
+        metadata: z.preprocess(savedOwner, uploadSchema),
+        files: filesSchema,
+        changeId: z.uuid().optional(),
+      })
+      .optional(),
+    external: z
+      .object({
+        id: z.uuid(),
+        pull: z
+          .object({
+            number: z.number().int().positive(),
+            head: z.string(),
+            files: filesSchema,
+          })
+          .optional(),
+        pending: z
+          .object({
+            number: z.number().int().positive().optional(),
+            expectedCommit: z.string(),
+            files: filesSchema,
+            title: z.string(),
+            idempotencyKey: z.string(),
+          })
+          .optional(),
+      })
+      .optional(),
+    pendingWrite: filesSchema.optional(),
+    pendingSnapshot: z.string().optional(),
+  }),
+);
 
 /**
  * A Cloud working copy's record in `~/.barndog/workspaces/`: its server

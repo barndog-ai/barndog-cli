@@ -19,7 +19,7 @@ test("hooks test runs the chosen command with the native input", async (t) => {
       "hooks",
       "test",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "claude",
@@ -44,7 +44,7 @@ test("hooks test runs the chosen command with the native input", async (t) => {
       "hooks",
       "test",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "claude",
@@ -59,7 +59,7 @@ test("hooks test runs the chosen command with the native input", async (t) => {
       "hooks",
       "test",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "cursor",
@@ -78,7 +78,7 @@ test("a downloaded copy changed on this machine is refused with a command that c
       "hooks",
       "test",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "claude",
@@ -192,7 +192,7 @@ test("mcp auth points Cursor users at its settings", async (t) => {
       "mcp",
       "auth",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "cursor",
@@ -226,20 +226,20 @@ test("mcp auth points Cursor users at its settings", async (t) => {
       "mcp",
       "auth",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "cursor",
     ]),
   ).rejects.toThrow(/isn't installed/);
 
-  await server.run(["mcp", "install", "release-notes", "--origin", "org"]);
+  await server.run(["mcp", "install", "release-notes", "--owner", "org"]);
   expect(
     await server.run([
       "mcp",
       "auth",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--harness",
       "cursor",
@@ -261,7 +261,7 @@ test("a new Skill and Hook are scaffolded, pushed and published", async (t) => {
       group,
       "create",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--directory",
       directory,
@@ -290,7 +290,7 @@ test("pull merges newly published content and reports a conflict to resolve", as
     "skills",
     "pull",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--directory",
     directory,
@@ -369,7 +369,7 @@ test("a GitHub-authoritative working copy pushes and pulls through its pull requ
     "skills",
     "pull",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--directory",
     directory,
@@ -444,16 +444,16 @@ test("commands that need a name or a setup say so instead of prompting", async (
     ["skills", "fork"],
     ["hooks", "test", "--harness", "claude", "--input", "x"],
     ["skills", "versions"],
-    ["skills", "install", "missing", "--origin", "org"],
-    ["skills", "show", "missing", "--origin", "org"],
-    ["mcp", "show", "missing", "--origin", "org"],
+    ["skills", "install", "missing", "--owner", "org"],
+    ["skills", "show", "missing", "--owner", "org"],
+    ["mcp", "show", "missing", "--owner", "org"],
     ["people", "show", "nobody"],
     ["skills", "changes", "comment", ID, "--revision", "1"],
     [
       "github",
       "connect",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--installation",
       ID,
@@ -486,7 +486,7 @@ test("a Hook working copy uploads its asset as hookId", async (t) => {
     "hooks",
     "pull",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--directory",
     directory,
@@ -519,17 +519,17 @@ test("root push takes a new folder's kind from its manifest file", async (t) => 
   t.onTestFinished(() => process.chdir(cwd));
 
   await expect(
-    server.run(["skills", "push", "--origin", "org"]),
+    server.run(["skills", "push", "--owner", "org"]),
   ).rejects.toThrow(/holds a Hook, not a Skill/);
 
-  await server.run(["push", "--origin", "org"]);
+  await server.run(["push", "--owner", "org"]);
   expect(server.requests).toContain("POST /v1/hook-changes");
   expect(server.requests).not.toContain("POST /v1/skill-changes");
 
   const empty = join(server.home, "empty");
   await mkdir(empty);
   process.chdir(empty);
-  await expect(server.run(["push", "--origin", "org"])).rejects.toThrow(
+  await expect(server.run(["push", "--owner", "org"])).rejects.toThrow(
     /no SKILL.md or hook.yaml/,
   );
 });
@@ -555,7 +555,7 @@ test("commands use the supplied cwd and environment without changing the process
   const parent = join(server.home, "elsewhere");
   await mkdir(parent);
   const original = process.cwd();
-  await server.run(["skills", "pull", "release-notes", "--origin", "org"], {
+  await server.run(["skills", "pull", "release-notes", "--owner", "org"], {
     cwd: parent,
   });
 

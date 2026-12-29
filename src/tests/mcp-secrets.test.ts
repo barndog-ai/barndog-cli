@@ -517,7 +517,7 @@ test("mcp list and mcp show name the variables with no value here, and how to se
   );
 
   output.length = 0;
-  await run(["mcp", "show", "tickets", "--origin", "local"]);
+  await run(["mcp", "show", "tickets", "--owner", "local"]);
   const shown = stripVTControlCharacters(output.join("\n"));
   // A table of where each value comes from, and what "kept" means.
   expect(shown).toMatch(/^Variable +Value$/m);
@@ -536,7 +536,7 @@ test("mcp list and mcp show name the variables with no value here, and how to se
   expect(shown.match(/has no value here|have no value here/g)).toHaveLength(1);
 
   output.length = 0;
-  await run(["mcp", "show", "web", "--origin", "local"]);
+  await run(["mcp", "show", "web", "--owner", "local"]);
   const web = stripVTControlCharacters(output.join("\n"));
   expect(web).toMatch(
     /! WEB_X_KEY has no value here, so web can't use it\.\n\s+Fix: barndog mcp env set web WEB_X_KEY/,
@@ -546,7 +546,7 @@ test("mcp list and mcp show name the variables with no value here, and how to se
   expect(web).not.toMatch(/secrets\.json/);
 
   output.length = 0;
-  await run(["mcp", "show", "tickets", "--origin", "local"], true);
+  await run(["mcp", "show", "tickets", "--owner", "local"], true);
   expect(JSON.parse(output.join("\n"))).toMatchObject({
     keptVariables: [{ variable: "API_KEY" }],
     unsetVariables: ["REGION", "HOME"],

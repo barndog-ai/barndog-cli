@@ -19,7 +19,7 @@ type InstallMode = "recommended" | "all" | "custom";
 /** The set operations installing a set calls; `CommandContext` provides them. */
 type SetInstallContext = SelectionContext & {
   installSet: (options: SetSelection) => Promise<SelectionOutcome>;
-  previewSet: (origin: string) => Promise<SetPreview>;
+  previewSet: (owner: string) => Promise<SetPreview>;
   installSetAssets: (options: SetAssets) => Promise<Applied>;
 };
 
@@ -30,7 +30,7 @@ type SetInstallContext = SelectionContext & {
 export async function runSetInstall(
   context: SetInstallContext,
   options: {
-    origin: string;
+    owner: string;
     mode?: "recommended" | "optional" | "all";
   } & Overrides,
   prompts: {
@@ -55,7 +55,7 @@ export async function runSetInstall(
   )) {
     throw new CliError(
       "Choose which assets to include with --mode, or run this in a terminal to pick.",
-      `barndog sets install ${options.origin} --mode recommended`,
+      `barndog sets install ${options.owner} --mode recommended`,
     );
   }
 
@@ -64,7 +64,7 @@ export async function runSetInstall(
     (() =>
       select<InstallMode>({
         loop: false,
-        message: `What would you like to install from ${options.origin}?`,
+        message: `What would you like to install from ${options.owner}?`,
         choices: [
           { name: "All assets", value: "all" },
           { name: "Recommended only", value: "recommended" },
@@ -79,7 +79,7 @@ export async function runSetInstall(
     return install(mode);
   }
 
-  const preview = await context.previewSet(options.origin);
+  const preview = await context.previewSet(options.owner);
   if (!preview.assets.length) {
     context.write("No published assets in this source yet.");
 
@@ -91,7 +91,7 @@ export async function runSetInstall(
     ((assets, selectedIds) =>
       checkbox({
         loop: false,
-        message: `Choose assets from ${options.origin}`,
+        message: `Choose assets from ${options.owner}`,
         choices: assets.map((asset) => ({
           name: asset.name,
           value: asset.id,
@@ -109,6 +109,6 @@ export async function runSetInstall(
   }
 
   await runSelection(context, () =>
-    context.installSetAssets({ origin: options.origin, assetIds }),
+    context.installSetAssets({ owner: options.owner, assetIds }),
   );
 }

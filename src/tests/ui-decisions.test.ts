@@ -29,14 +29,14 @@ describe("name clash prompt", () => {
     id: "old",
     kind: "skill" as const,
     name: "review",
-    origin: { type: "org", slug: "acme" },
+    owner: { type: "org", slug: "acme" },
     installed: true,
   };
 
   const incoming = {
     ...installed,
     id: "new",
-    origin: { type: "team", slug: "web" },
+    owner: { type: "team", slug: "web" },
     installed: false,
   };
 
@@ -97,7 +97,7 @@ describe("name clash prompt", () => {
   test("says that dropping one no longer shared is final", async () => {
     const lost = {
       ...installed,
-      origin: { type: "dev", id: "old", notShared: true },
+      owner: { type: "dev", id: "old", notShared: true },
       renamable: false,
     };
 
@@ -111,9 +111,9 @@ describe("name clash prompt", () => {
     ]);
   });
 
-  test("tells two assets of one origin apart", async () => {
+  test("tells two assets of one owner apart", async () => {
     expect(
-      await offered({ incoming: { ...incoming, origin: installed.origin } }),
+      await offered({ incoming: { ...incoming, owner: installed.owner } }),
     ).toEqual([
       [
         "Keep both, rename the new one",
@@ -149,7 +149,7 @@ describe("name clash prompt", () => {
     expect(await question.validate?.("fresh")).toBe(true);
   });
 
-  test("shows both origins, returns the choice and says where to change it", async () => {
+  test("shows both owners, returns the choice and says where to change it", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(select).mockResolvedValue("installed");
     vi.mocked(input).mockResolvedValue("old-review");
@@ -184,7 +184,7 @@ const decision: SelectionOutcome = {
         id: "a",
         name: "Alpha",
         kind: "skill",
-        origin: { type: "org", id: "org" },
+        owner: { type: "org", id: "org" },
         publishedVersion: "v1",
       },
       excluded: true,
@@ -195,7 +195,7 @@ const decision: SelectionOutcome = {
         id: "b",
         name: "Beta",
         kind: "mcp",
-        origin: { type: "org", id: "org" },
+        owner: { type: "org", id: "org" },
         publishedVersion: "v1",
       },
       excluded: false,

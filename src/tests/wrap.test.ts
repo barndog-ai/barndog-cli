@@ -144,7 +144,7 @@ describe("what stays whole", () => {
   });
 
   test("an indented command on a line of its own", () => {
-    const line = `    ${bold("barndog mcp auth github --origin local --harness claude")}`;
+    const line = `    ${bold("barndog mcp auth github --owner local --harness claude")}`;
 
     expect(wrapText(line, 40)).toBe(line);
   });
@@ -155,7 +155,7 @@ describe("what stays whole", () => {
         [bold("release-notes"), "team/engineering", "Writes the notes"],
         ["review", "org", "Reads a diff"],
       ],
-      { header: ["Name", "Origin", "Description"], width: 40 },
+      { header: ["Name", "Owner", "Description"], width: 40 },
     );
 
     expect(Math.max(...rows.map(visibleWidth))).toBeGreaterThan(40);

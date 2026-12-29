@@ -25,8 +25,8 @@ const item: InventoryItem = {
   kind: "skill",
   name: "review",
   installedName: "review",
-  origin: "org",
-  via: ["individual"],
+  owner: "org",
+  addedBy: ["you"],
   state: "installed",
   paths: [],
   harnesses: [],
@@ -41,8 +41,8 @@ const inventory: Inventory = {
   items: [
     item,
     { ...item, id: "disabled", state: "disabled" },
-    { ...item, id: "config", via: ["config"] },
-    { ...item, id: "unavailable", origin: "—" },
+    { ...item, id: "config", addedBy: ["config"] },
+    { ...item, id: "unavailable", owner: "—" },
     { ...item, id: "hook", kind: "hook" },
   ],
 };
@@ -51,7 +51,7 @@ const catalog: CatalogAsset[] = ["one", "new", "other"].map((id) => ({
   id,
   kind: "skill",
   name: id,
-  origin: { type: id === "other" ? "team" : "org", id: "org", slug: "web" },
+  owner: { type: id === "other" ? "team" : "org", id: "org", slug: "web" },
   version: { number: 1, description: "Description" },
 }));
 
@@ -200,8 +200,8 @@ describe("interactive install", () => {
   ];
 
   test.each(cases)(
-    "origin %s offers %j without what is already selected",
-    async (origin, ids, hints) => {
+    "owner %s offers %j without what is already selected",
+    async (owner, ids, hints) => {
       pickEverything();
       const changeAssets = vi.fn().mockResolvedValue(applied);
       await createProgram({
@@ -211,7 +211,7 @@ describe("interactive install", () => {
         searchCatalog: async () => catalog,
         changeAssets,
       }).parseAsync(
-        ["skills", "install", ...(origin ? ["--origin", origin] : [])],
+        ["skills", "install", ...(owner ? ["--owner", owner] : [])],
         { from: "user" },
       );
 
@@ -231,7 +231,7 @@ describe("interactive install", () => {
     },
   );
 
-  test("an origin with no assets ends early and points to add", async () => {
+  test("an owner with no assets ends early and points to add", async () => {
     pickEverything();
     const changeAssets = vi.fn();
     const failure = await createProgram({
@@ -241,7 +241,7 @@ describe("interactive install", () => {
       searchCatalog: async () => catalog,
       changeAssets,
     })
-      .parseAsync(["skills", "install", "--origin", "missing"], {
+      .parseAsync(["skills", "install", "--owner", "missing"], {
         from: "user",
       })
       .catch((error: unknown) => error);
@@ -255,7 +255,7 @@ describe("interactive install", () => {
     expect(changeAssets).not.toHaveBeenCalled();
   });
 
-  test("an origin whose assets are all selected says so", async () => {
+  test("an owner whose assets are all selected says so", async () => {
     pickEverything();
     const changeAssets = vi.fn();
     const failure = await createProgram({
@@ -265,7 +265,7 @@ describe("interactive install", () => {
       searchCatalog: async () => [catalog[0]!],
       changeAssets,
     })
-      .parseAsync(["skills", "install", "--origin", "org"], { from: "user" })
+      .parseAsync(["skills", "install", "--owner", "org"], { from: "user" })
       .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(NothingToDoError);
@@ -314,7 +314,7 @@ describe("interactive rename", () => {
     return { renameAsset, lines: write.mock.calls.map(([line]) => line) };
   }
 
-  test("offers the installed assets and suggests a name prefixed with the origin", async () => {
+  test("offers the installed assets and suggests a name prefixed with the owner", async () => {
     vi.mocked(input).mockResolvedValue(" new-name ");
     await rename([], "new-name");
 
@@ -339,7 +339,7 @@ describe("interactive rename", () => {
     expect(renameAsset).toHaveBeenCalledWith({
       kind: "skill",
       name: "one",
-      origin: undefined,
+      owner: undefined,
       as: "new-name",
       reset: undefined,
     });
@@ -360,7 +360,7 @@ describe("interactive rename", () => {
     expect(renameAsset).toHaveBeenCalledWith({
       kind: "skill",
       name: "one",
-      origin: undefined,
+      owner: undefined,
       as: undefined,
       reset: true,
     });
@@ -447,7 +447,7 @@ describe("interactive fork and promote", () => {
     expect(fork).toHaveBeenCalledWith({
       kind: "skill",
       name: "one",
-      origin: "org",
+      owner: "org",
       target: "me",
       newName: "copied",
       key: undefined,
@@ -456,7 +456,7 @@ describe("interactive fork and promote", () => {
     expect(promote).not.toHaveBeenCalled();
     expect(lines).toEqual([
       "✔ Created copied in me.",
-      "Next: barndog skills install copied --origin me",
+      "Next: barndog skills install copied --owner me",
     ]);
   });
 
@@ -489,7 +489,7 @@ describe("interactive fork and promote", () => {
     expect(promote).toHaveBeenCalledWith({
       kind: "skill",
       name: "one",
-      origin: "org",
+      owner: "org",
       target: "team/web",
       newName: "copied",
       key: undefined,
@@ -508,7 +508,7 @@ describe("interactive fork and promote", () => {
 
     expect(lines).toEqual([
       "✔ Created copied in org.",
-      "Next: barndog skills install copied --origin org",
+      "Next: barndog skills install copied --owner org",
     ]);
   });
 });
@@ -529,7 +529,7 @@ describe("promotion of a local asset", () => {
         "skills",
         "promote",
         "review",
-        "--origin",
+        "--owner",
         "local",
         "--target",
         "org",
@@ -550,7 +550,7 @@ describe("promotion of a local asset", () => {
     expect(promote).toHaveBeenCalledWith({
       kind: "skill",
       name: "review",
-      origin: "local",
+      owner: "local",
       target: "org",
       newName: "copied",
       key: undefined,
@@ -574,14 +574,14 @@ describe("promotion of a local asset", () => {
   });
 });
 
-describe("an explicit origin narrows the picker", () => {
+describe("an explicit owner narrows the picker", () => {
   const scopedInventory: Inventory = {
     ...inventory,
     items: [
       item,
       { ...item, id: "org-disabled", state: "disabled" },
-      { ...item, id: "team-enabled", origin: "team/web" },
-      { ...item, id: "team-disabled", origin: "team/web", state: "disabled" },
+      { ...item, id: "team-enabled", owner: "team/web" },
+      { ...item, id: "team-disabled", owner: "team/web", state: "disabled" },
     ],
   };
 
@@ -600,7 +600,7 @@ describe("an explicit origin narrows the picker", () => {
     };
 
   test.each(["remove", "enable", "disable"] as const)(
-    "%s offers only assets from that origin",
+    "%s offers only assets from that owner",
     async (action) => {
       pickEverything();
       const changeAssets = vi.fn().mockResolvedValue(applied);
@@ -609,7 +609,7 @@ describe("an explicit origin narrows the picker", () => {
         write: vi.fn(),
         inventory: async () => scopedInventory,
         changeAssets,
-      }).parseAsync(["skills", action, "--origin", "team:web"], {
+      }).parseAsync(["skills", action, "--owner", "team:web"], {
         from: "user",
       });
 
@@ -623,7 +623,7 @@ describe("an explicit origin narrows the picker", () => {
     },
   );
 
-  test("rename offers only assets from that origin and keeps the origin", async () => {
+  test("rename offers only assets from that owner and keeps the owner", async () => {
     vi.mocked(pickOne).mockImplementation(
       async (_, choices) => choices[0]!.value,
     );
@@ -635,7 +635,7 @@ describe("an explicit origin narrows the picker", () => {
       write,
       inventory: async () => scopedInventory,
       renameAsset,
-    }).parseAsync(["skills", "rename", "--origin", "team:web", "--reset"], {
+    }).parseAsync(["skills", "rename", "--owner", "team:web", "--reset"], {
       from: "user",
     });
 
@@ -644,7 +644,7 @@ describe("an explicit origin narrows the picker", () => {
     expect(renameAsset).toHaveBeenCalledWith({
       kind: "skill",
       name: "team-enabled",
-      origin: "team:web",
+      owner: "team:web",
       as: undefined,
       reset: true,
     });

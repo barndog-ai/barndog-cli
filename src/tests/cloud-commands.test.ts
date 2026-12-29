@@ -7,39 +7,39 @@ import { cloud, COMMIT, HOOK_ID, ID, MCP_ID } from "./cloud.js";
 /** Read-only commands: the arguments, and the request each must make. */
 const reads: [string[], string][] = [
   [
-    ["skills", "versions", "release-notes", "--origin", "org"],
+    ["skills", "versions", "release-notes", "--owner", "org"],
     `GET /v1/skills/${ID}/versions`,
   ],
   [
-    ["skills", "show", "release-notes", "--origin", "org", "--files"],
+    ["skills", "show", "release-notes", "--owner", "org", "--files"],
     `GET /v1/skills/${ID}/content?version=1`,
   ],
   [
-    ["skills", "show", "release-notes", "--origin", "org"],
+    ["skills", "show", "release-notes", "--owner", "org"],
     `GET /v1/skills/${ID}`,
   ],
   [
-    ["hooks", "versions", "release-notes", "--origin", "org"],
+    ["hooks", "versions", "release-notes", "--owner", "org"],
     `GET /v1/hooks/${ID}/versions`,
   ],
   [
-    ["hooks", "show", "release-notes", "--origin", "org", "--files"],
+    ["hooks", "show", "release-notes", "--owner", "org", "--files"],
     `GET /v1/hooks/${ID}/content?version=1`,
   ],
   [
-    ["hooks", "show", "release-notes", "--origin", "org"],
+    ["hooks", "show", "release-notes", "--owner", "org"],
     `GET /v1/hooks/${HOOK_ID}`,
   ],
   [
-    ["hooks", "compatibility", "release-notes", "--origin", "org"],
+    ["hooks", "compatibility", "release-notes", "--owner", "org"],
     `GET /v1/hooks/${HOOK_ID}`,
   ],
   [
-    ["mcp", "show", "release-notes", "--origin", "org"],
+    ["mcp", "show", "release-notes", "--owner", "org"],
     `GET /v1/mcps/${MCP_ID}`,
   ],
   [
-    ["mcp", "versions", "release-notes", "--origin", "org"],
+    ["mcp", "versions", "release-notes", "--owner", "org"],
     `GET /v1/mcps/${MCP_ID}/versions`,
   ],
   [["skills", "changes", "list"], "GET /v1/skill-changes"],
@@ -67,7 +67,7 @@ const reads: [string[], string][] = [
       "skills",
       "diff",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--from",
       "1",
@@ -81,7 +81,7 @@ const reads: [string[], string][] = [
       "hooks",
       "diff",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--from",
       "1",
@@ -144,7 +144,7 @@ test.for(reads)(
         if (packageShow && !args.includes("--files")) {
           expect(result).toMatchObject({
             name: "release-notes",
-            origin: "org",
+            owner: "org",
             version: 1,
             installed: null,
           });
@@ -225,7 +225,7 @@ const writes: [string[], string][] = [
           group,
           "fork",
           "release-notes",
-          "--origin",
+          "--owner",
           "org",
           "--target",
           "org",
@@ -239,7 +239,7 @@ const writes: [string[], string][] = [
           group,
           "promote",
           "release-notes",
-          "--origin",
+          "--owner",
           "org",
           "--target",
           "org",
@@ -255,7 +255,7 @@ const writes: [string[], string][] = [
       "mcp",
       "fork",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--target",
       "org",
@@ -267,7 +267,7 @@ const writes: [string[], string][] = [
   [["github", "auth", "--no-browser"], "POST /v1/github/authorize"],
   [["github", "install", "--no-browser"], "POST /v1/github/install"],
   [
-    ["github", "connect", "release-notes", "--origin", "org", ...repository],
+    ["github", "connect", "release-notes", "--owner", "org", ...repository],
     "POST /v1/git-connections",
   ],
   [
@@ -277,7 +277,7 @@ const writes: [string[], string][] = [
       "release-notes",
       "--kind",
       "hook",
-      "--origin",
+      "--owner",
       "org",
       ...repository,
       "--mode",
@@ -286,7 +286,7 @@ const writes: [string[], string][] = [
     "POST /v1/git-connections",
   ],
   [
-    ["github", "import", "release-notes", "--origin", "org", ...repository],
+    ["github", "import", "release-notes", "--owner", "org", ...repository],
     "POST /v1/git-connections/import",
   ],
   [
@@ -294,7 +294,7 @@ const writes: [string[], string][] = [
       "github",
       "import",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       ...repository,
       "--authority",
@@ -309,7 +309,7 @@ const writes: [string[], string][] = [
       "github",
       "create-repository",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       ...repository,
       "--key",
@@ -411,7 +411,7 @@ function expectedBody(args: string[]): unknown {
 
   if (args[1] === "fork" || args[1] === "promote") {
     return {
-      origin: { type: "org", id: ID },
+      owner: { type: "org", id: ID },
       name: "notes-copy",
       idempotencyKey: expect.any(String),
     };
@@ -435,9 +435,12 @@ function expectedBody(args: string[]): unknown {
       mode: args.includes("mirror") ? "mirror" : "connect",
     },
     import: {
-      ...target,
+      kind: "skill",
+      installationId: ID,
+      repositoryOwner: "acme",
+      repository: "skills",
       name: "release-notes",
-      origin: { type: "org", id: ID },
+      owner: { type: "org", id: ID },
       ...(args.includes("barndog") ? { idempotencyKey: "k1" } : {}),
     },
     "create-repository": {
@@ -573,7 +576,7 @@ test("an MCP configuration is published and revised from a JSON file", async (t)
     "mcp",
     "create",
     "example",
-    "--origin",
+    "--owner",
     "org",
     "--file",
     file,
@@ -585,7 +588,7 @@ test("an MCP configuration is published and revised from a JSON file", async (t)
     "mcp",
     "update",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--file",
     file,
@@ -609,7 +612,7 @@ test("installing from Cloud delivers a Skill, a Hook and an MCP server to Claude
   const server = await cloud(t, { harnesses: ["claude"] });
 
   for (const group of ["skills", "hooks", "mcp"]) {
-    await server.run([group, "install", "release-notes", "--origin", "org"]);
+    await server.run([group, "install", "release-notes", "--owner", "org"]);
   }
 
   const skill = await readFile(
@@ -636,13 +639,13 @@ test("installing from Cloud delivers a Skill, a Hook and an MCP server to Claude
   const listed = await server.run(["skills", "list", "--installed", "--paths"]);
   expect(listed).toContain("release-notes");
 
-  await server.run(["skills", "disable", "release-notes", "--origin", "org"]);
-  await server.run(["skills", "enable", "release-notes", "--origin", "org"]);
+  await server.run(["skills", "disable", "release-notes", "--owner", "org"]);
+  await server.run(["skills", "enable", "release-notes", "--owner", "org"]);
   await server.run([
     "skills",
     "rename",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--as",
     "notes",
@@ -652,9 +655,9 @@ test("installing from Cloud delivers a Skill, a Hook and an MCP server to Claude
     await readFile(join(server.home, ".claude/skills/notes/SKILL.md"), "utf8"),
   ).toContain("name: notes");
 
-  await server.run(["skills", "rename", "notes", "--origin", "org", "--reset"]);
+  await server.run(["skills", "rename", "notes", "--owner", "org", "--reset"]);
   for (const group of ["skills", "hooks", "mcp"]) {
-    await server.run([group, "remove", "release-notes", "--origin", "org"]);
+    await server.run([group, "remove", "release-notes", "--owner", "org"]);
   }
 
   expect(
@@ -673,7 +676,7 @@ test("a Cloud working copy is pulled, edited, pushed and merged", async (t) => {
       group,
       "pull",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--directory",
       directory,

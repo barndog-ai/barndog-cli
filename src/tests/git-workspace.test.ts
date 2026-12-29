@@ -70,7 +70,7 @@ import { checkRepositoryUrl } from "../features/workspace/git.js";
 import { cloneGitWorkspace } from "../features/workspace/setup.js";
 import { openPullRequest } from "../features/workspace/publish.js";
 import { folderSnapshot } from "../features/workspace/snapshot.js";
-import { originLabel } from "../features/server/origin.js";
+import { ownerLabel } from "../features/server/owner.js";
 import { environmentChooser } from "../ui/environment-onboarding.js";
 import { knowledgeGet, knowledgeList } from "../features/knowledge/index.js";
 import { inventory } from "../features/inventory/index.js";
@@ -413,7 +413,7 @@ test("merged changes reach members, sets work, and removals apply", async (t) =>
     /New\./,
   );
 
-  await installSet({ origin: "team/web", mode: "all" }, testRuntime(member));
+  await installSet({ owner: "team/web", mode: "all" }, testRuntime(member));
   expect(await installed(member, "skills/lint/SKILL.md")).toMatch(/lint/);
   await rm(join(clone, "org/skills/code-review"), { recursive: true });
   await commit(clone, "Remove");
@@ -611,7 +611,7 @@ test("an invalid Skill renamed since it broke still holds its installed name", a
   // Its installed name isn't free just because a rename is waiting on a fix.
   await expect(
     renameAsset(
-      { kind: "skill", name: "lint", origin: "team/web", as: "code-review" },
+      { kind: "skill", name: "lint", owner: "team/web", as: "code-review" },
       testRuntime(member),
     ),
   ).rejects.toThrow(/code-review is already used by/);
@@ -731,7 +731,7 @@ test("a Cloud machine with a local folder keeps Cloud collaboration", async (t) 
   ).rejects.toSatisfy((error: Error) => !/no review step/.test(error.message));
 
   await expect(
-    pushWorkingCopy({ origin: "local" }, testRuntime(home, { cwd: home })),
+    pushWorkingCopy({ owner: "local" }, testRuntime(home, { cwd: home })),
   ).rejects.toThrow(/no review step/);
 });
 
@@ -920,7 +920,7 @@ test("a terminal clone connects the workspace and an empty repo returns null", a
     home,
   );
 
-  await installSet({ origin: "org", mode: "all" }, testRuntime(home));
+  await installSet({ owner: "org", mode: "all" }, testRuntime(home));
   expect(await installed(home, "skills/code-review/SKILL.md")).toMatch(/Do/);
   const empty = join(root, "empty.git");
   await run(root, "init", "--bare", "--initial-branch=main", empty);
@@ -1094,7 +1094,7 @@ test("working copies push review branches and merge upstream edits", async (t) =
   const options = {
     kind: "skill" as const,
     name: "code-review",
-    origin: "org",
+    owner: "org",
   };
 
   await pullPackage(options, testRuntime(member, { cwd: root }));
@@ -1186,7 +1186,7 @@ test("pull merges upstream, conflicts block push, and resolve clears them", asyn
   const member = join(root, "member");
   await setupGit(url, member);
   await pullPackage(
-    { kind: "skill", name: "code-review", origin: "org" },
+    { kind: "skill", name: "code-review", owner: "org" },
     testRuntime(member, { cwd: root }),
   );
 
@@ -1231,7 +1231,7 @@ test("push --publish goes straight to the default branch only when asked", async
   const member = join(root, "member");
   await setupGit(url, member);
   await pullPackage(
-    { kind: "skill", name: "code-review", origin: "org" },
+    { kind: "skill", name: "code-review", owner: "org" },
     testRuntime(member, { cwd: root }),
   );
 
@@ -1271,7 +1271,7 @@ test("create starts a new asset in a new team scope and history is readable", as
   const member = join(root, "member");
   await setupGit(url, member);
   await createPackage(
-    { name: "fresh", origin: "team/mobile", kind: "hook" },
+    { name: "fresh", owner: "team/mobile", kind: "hook" },
     testRuntime(member, { cwd: root }),
   );
 
@@ -1302,7 +1302,7 @@ test("create starts a new asset in a new team scope and history is readable", as
   const options = {
     kind: "skill" as const,
     name: "code-review",
-    origin: "org",
+    owner: "org",
   };
 
   const versions = (await packageVersions(options, testRuntime(member))) as {
@@ -1396,7 +1396,7 @@ test("local mode delivers every kind from a folder and needs no Git", async (t) 
 
   await expect(
     pullPackage(
-      { kind: "skill", name: "code-review", origin: "org" },
+      { kind: "skill", name: "code-review", owner: "org" },
       testRuntime(home, { cwd: root }),
     ),
   ).rejects.toThrow(/Edit them directly/);
@@ -1606,7 +1606,7 @@ test("migrate previews, then moves assets and choices to cloud by scope and name
             kind: "mcp",
             id: mcp.id,
             name: mcp.name,
-            origin: { type: "org", id: org, slug: "acme" },
+            owner: { type: "org", id: org, slug: "acme" },
             publishedVersion: mcp.version.id,
           };
         }),
@@ -1651,7 +1651,7 @@ test("migrate previews, then moves assets and choices to cloud by scope and name
         id,
         organizationId: org,
         name: body.name,
-        origin: { type: "org", id: org, slug: "acme" },
+        owner: { type: "org", id: org, slug: "acme" },
         createdBy: dev,
         createdAt: now,
         version: {
@@ -1836,8 +1836,8 @@ test("switching keeps local assets active next to the Git workspace", async (t) 
   ).toStrictEqual(["architecture", "notes"]);
 
   const items = (await inventory(testRuntime(home))).items;
-  expect(items.find((i) => i.name === "mine")?.origin).toBe("local");
-  expect(items.find((i) => i.name === "mine")?.via).toStrictEqual(["local"]);
+  expect(items.find((i) => i.name === "mine")?.owner).toBe("local");
+  expect(items.find((i) => i.name === "mine")?.addedBy).toStrictEqual(["you"]);
   // New files in the folder follow, and a push to the repo still arrives.
   await write(folder, "org/skills/later/SKILL.md", skill("later"));
   await write(clone, "org/skills/from-team/SKILL.md", skill("from-team"));
@@ -1850,7 +1850,7 @@ test("switching keeps local assets active next to the Git workspace", async (t) 
 
   await changeAsset(
     "disable",
-    { kind: "skill", name: "mine", origin: "local" },
+    { kind: "skill", name: "mine", owner: "local" },
     testRuntime(home),
   );
 
@@ -2127,7 +2127,7 @@ test("moving to cloud defaults to personal and keeps knowledge within permission
     developer: { id: dev, slug: "a", name: "A", role: "developer" },
   };
 
-  const origins: unknown[] = [];
+  const owners: unknown[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) {
@@ -2161,14 +2161,14 @@ test("moving to cloud defaults to personal and keeps knowledge within permission
 
     if (path === "/v1/mcps" && request.method === "POST") {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      origins.push(body.origin);
+      owners.push(body.owner);
       const id = randomUUID();
 
       return send({
         id,
         organizationId: org,
         name: body.name,
-        origin: { type: "dev", id: dev, slug: "a" },
+        owner: { type: "dev", id: dev, slug: "a" },
         createdBy: dev,
         createdAt: now,
         version: {
@@ -2225,7 +2225,7 @@ test("moving to cloud defaults to personal and keeps knowledge within permission
   );
 
   const result = await moveLocalAssets({ keepLocal: true }, testRuntime(home));
-  expect(origins).toStrictEqual([{ type: "dev", id: dev }]);
+  expect(owners).toStrictEqual([{ type: "dev", id: dev }]);
   expect(result.rows.map((r) => [r.name, r.status])).toStrictEqual([
     ["docs", "moved"],
     ["notes", "skipped"],
@@ -2333,14 +2333,14 @@ test("a local-only setup says local, not org, while keeping asset IDs", async (t
     (i) => i.name === "solo",
   );
 
-  expect(item?.origin).toBe("local");
-  expect(item?.via).toStrictEqual(["local"]);
+  expect(item?.owner).toBe("local");
+  expect(item?.addedBy).toStrictEqual(["you"]);
   const shared = await loadWorkspace(
     await folderSnapshot(folder, testRuntime(home)),
   );
 
   expect(shared.assets.find((a) => a.name === "solo")?.id).toBe(item?.id);
-  expect(originLabel(shared.scopes[0]!)).toBe("org");
+  expect(ownerLabel(shared.scopes[0]!)).toBe("org");
 });
 
 test("a plain folder can be copied or moved into the workspace", async (t) => {
@@ -2897,7 +2897,7 @@ test("a Hook is added only for the coding tools it was written for", async (t) =
     /Claude Code, PreToolUse, matcher "Bash": node \$\{BARNDOG_HOOK_ROOT\}\/audit\.js/,
   );
 
-  expect(output).toMatch(/barndog hooks adapt guard --origin local/);
+  expect(output).toMatch(/barndog hooks adapt guard --owner local/);
   expect(output).not.toMatch(/barndog local move/);
   // The command prints the same prompt, and one prompt names every tool asked for.
   const again = await adaptHook("guard", "local", undefined, testRuntime(home));
@@ -2987,7 +2987,7 @@ test("a shared Hook's adapt prompt says to pull it and propose the change for re
     /- Claude Code, PreToolUse, matcher "Bash": \$\{BARNDOG_HOOK_ROOT\}\/audit\.sh/,
   );
 
-  expect(prompt).toMatch(/barndog hooks pull audit --origin org/);
+  expect(prompt).toMatch(/barndog hooks pull audit --owner org/);
   expect(prompt).toMatch(
     /`barndog hooks push` to propose the change as a pull request/,
   );
@@ -3225,7 +3225,7 @@ test("a local-only machine can promote to a repo without switching", async (t) =
 
   await assertCommandAvailable(
     ["skills", "promote"],
-    { origin: "local" },
+    { owner: "local" },
     testRuntime(home),
   );
 
@@ -3250,7 +3250,7 @@ test("promote from local routes to the same move", async (t) => {
     {
       kind: "skill",
       name: "mine",
-      origin: "local",
+      owner: "local",
       target: "team/web",
       newName: "shared-mine",
     },
@@ -3349,7 +3349,7 @@ test("a moved asset is used from its new scope once it exists there, and removin
     (i) => i.name === "mine",
   );
 
-  expect(items.map((i) => [i.origin, i.state])).toStrictEqual([
+  expect(items.map((i) => [i.owner, i.state])).toStrictEqual([
     ["team/web", "installed"],
   ]);
 
@@ -3357,7 +3357,7 @@ test("a moved asset is used from its new scope once it exists there, and removin
 
   await changeAsset(
     "remove",
-    { kind: "skill", name: "mine", origin: "team/web" },
+    { kind: "skill", name: "mine", owner: "team/web" },
     testRuntime(home),
   );
 
@@ -3365,7 +3365,7 @@ test("a moved asset is used from its new scope once it exists there, and removin
   expect(
     (await inventory(testRuntime(home))).items.filter(
       (i) =>
-        i.name === "mine" && i.origin === "team/web" && i.state === "installed",
+        i.name === "mine" && i.owner === "team/web" && i.state === "installed",
     ).length,
   ).toBe(0);
 });

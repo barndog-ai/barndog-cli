@@ -1,34 +1,36 @@
+import { Option, type Command } from "commander";
+
 import type { CommandContext } from "./context.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 import { type AssetKind } from "../config/selection.js";
 import { CliError } from "../errors.js";
 import { pickOne } from "../ui/pick.js";
-import { clean, dim, originLabel } from "../ui/format.js";
+import { clean, dim, ownerLabel } from "../ui/format.js";
 import { stateBadge } from "../ui/assets.js";
 import { only } from "../shared/lookup.js";
 
 /**
- * Names are unique only within a scope, so `--origin` picks between scopes
+ * Names are unique only within a scope, so `--owner` picks between scopes
  * that share one. When only one scope has the name, as in a local folder
  * with its single scope, the name alone identifies the asset.
  */
-export async function resolveOrigin(
+export async function resolveOwner(
   context: Pick<CommandContext, "searchCatalog" | "mode">,
   {
     kind,
     name,
-    origin,
+    owner,
     usage,
   }: {
     kind: AssetKind;
     name: string;
-    origin: string | undefined;
-    /** The command to show when the origin can't be chosen here. */
+    owner: string | undefined;
+    /** The command to show when the owner can't be chosen here. */
     usage: string;
   },
 ): Promise<string> {
-  if (origin) {
-    return origin;
+  if (owner) {
+    return owner;
   }
 
   const rows = (await context.searchCatalog(kind)).filter(
@@ -42,7 +44,7 @@ export async function resolveOrigin(
     );
   }
 
-  const labels = [...new Set(rows.map((row) => originLabel(row.origin)))];
+  const labels = [...new Set(rows.map((row) => ownerLabel(row.owner)))];
   const single = only(labels);
   if (single) {
     return single;
@@ -50,8 +52,8 @@ export async function resolveOrigin(
 
   if (!context.mode.interactive) {
     throw new CliError(
-      `${name} exists in several scopes: ${labels.join(", ")}. Choose one with --origin.`,
-      `${usage} --origin ${labels[0]}`,
+      `${name} exists in several scopes: ${labels.join(", ")}. Choose one with --owner.`,
+      `${usage} --owner ${labels[0]}`,
     );
   }
 
@@ -63,7 +65,7 @@ export async function resolveOrigin(
       columns: [
         dim(
           clean(
-            rows.find((row) => originLabel(row.origin) === label)?.version
+            rows.find((row) => ownerLabel(row.owner) === label)?.version
               .description ?? "",
           ),
         ),
@@ -77,7 +79,7 @@ export async function pickInstalled(
   context: Pick<CommandContext, "inventory" | "mode">,
   kind: AssetKind,
   usage: string,
-): Promise<{ name: string; origin: string }> {
+): Promise<{ name: string; owner: string }> {
   if (!context.mode.interactive) {
     throw new CliError(
       `Name the ${assetKinds[kind].one} to use, or run this in a terminal to choose from a list.`,
@@ -86,7 +88,7 @@ export async function pickInstalled(
   }
 
   const items = (await context.inventory()).items.filter(
-    (item) => item.kind === kind && item.origin !== "—",
+    (item) => item.kind === kind && item.owner !== "—",
   );
 
   const item = await pickOne(
@@ -94,10 +96,29 @@ export async function pickInstalled(
     items.map((item) => ({
       value: item,
       name: item.installedName,
-      columns: [dim(item.origin), stateBadge(item.state)],
+      columns: [dim(item.owner), stateBadge(item.state)],
     })),
     { empty: `No ${assetKinds[kind].one}s are installed on this machine.` },
   );
 
-  return { name: item.name, origin: item.origin };
+  return { name: item.name, owner: item.owner };
+}
+
+/**
+ * `--owner` was `--origin` until 0.3.0. On every command that has it, the old
+ * name fails with the new one rather than as an unknown option.
+ */
+export function explainRenamedOwnerOption(command: Command) {
+  if (command.options.some((option) => option.long === "--owner")) {
+    command.addOption(
+      new Option("--origin <owner>").hideHelp().argParser((value: string) => {
+        throw new CliError(
+          "--origin is now --owner.",
+          `Run the command again with --owner ${value}`,
+        );
+      }),
+    );
+  }
+
+  command.commands.forEach(explainRenamedOwnerOption);
 }

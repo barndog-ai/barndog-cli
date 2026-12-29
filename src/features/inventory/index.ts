@@ -32,7 +32,7 @@ import {
   placeFinder,
   settleForeignNames,
 } from "../environment/foreign-names.js";
-import { originLabel, scopes } from "../server/origin.js";
+import { ownerLabel, scopes } from "../server/owner.js";
 import type { Harness } from "../../harnesses/types.js";
 import type { AssetKind } from "../../config/selection.js";
 import { isAssetKind } from "../asset-kinds/index.js";
@@ -63,8 +63,9 @@ export type InventoryItem = {
   kind: AssetKind;
   name: string;
   installedName: string;
-  origin: string;
-  via: string[];
+  owner: string;
+  /** What put it on this machine: sets, by owner selector (`org`, `team/web`), or `you`. */
+  addedBy: string[];
   state: InventoryState;
   harnesses: Harness[];
   paths: string[];
@@ -309,7 +310,7 @@ export async function inventory(
               id: asset.id,
               kind,
               name: asset.name,
-              origin: asset.origin,
+              owner: asset.owner,
               installed:
                 linksOf(asset.id).length > 0 || nativeOf(asset.id).length > 0,
             },
@@ -366,12 +367,17 @@ export async function inventory(
           kind: asset.kind,
           name: asset.name,
           installedName: installedName(asset, foreign.localNames),
-          origin: originLabel(asset.origin),
-          via: entry.contributions.map((c) =>
-            c.type === "individual"
-              ? "individual"
-              : originLabel(asset.origin.localOnly ? asset.origin : c.scope),
-          ),
+          owner: ownerLabel(asset.owner),
+          // Everything in a local folder is there because its developer put it there.
+          addedBy: [
+            ...new Set(
+              entry.contributions.map((c) =>
+                c.type === "individual" || asset.owner.localOnly
+                  ? "you"
+                  : ownerLabel(c.scope),
+              ),
+            ),
+          ],
           state: inventoryState({
             enabled: entry.enabled,
             clashed: clashed.has(asset.id),
@@ -394,13 +400,13 @@ export async function inventory(
 
       const visible = await loadScopes();
       for (const item of items) {
-        item.via = item.via.map((label) => {
+        item.addedBy = item.addedBy.map((label) => {
           const [type, id] = label.split("/");
           const scope = visible.find(
             (s) => s.type === type && (type === "org" || s.id === id),
           );
 
-          return scope ? originLabel(scope) : label;
+          return scope ? ownerLabel(scope) : label;
         });
       }
     } catch (error) {
@@ -438,8 +444,8 @@ export async function inventory(
       kind,
       name,
       installedName: name,
-      origin: "—",
-      via: [],
+      owner: "—",
+      addedBy: [],
       state: leftoverState({
         modified: modified.has(id),
         offline: Boolean(offline),

@@ -71,7 +71,7 @@ export function registerWorkspace(program: Command, context: CommandContext) {
       "Make the shared copy the only one; the local copy is removed once it exists",
     )
     .option(
-      "--to <origin>",
+      "--to <owner>",
       "Destination, such as me, org or team/web. Defaults to me in cloud, org in Git",
     )
     .option("--as <name>", "New name, for moving one asset whose name is taken")

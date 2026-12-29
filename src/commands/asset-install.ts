@@ -5,14 +5,7 @@ import { type InventoryItem } from "../features/inventory/index.js";
 import { prefixedName } from "../features/environment/names.js";
 import { runSelection } from "../ui/selection.js";
 import { pickMany, pickOne, type PickChoice } from "../ui/pick.js";
-import {
-  bold,
-  clean,
-  dim,
-  ok,
-  ORIGIN_HELP,
-  originLabel,
-} from "../ui/format.js";
+import { bold, clean, dim, ok, OWNER_HELP, ownerLabel } from "../ui/format.js";
 import { stateBadge } from "../ui/assets.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 import { addArguments, requireArguments } from "./arguments.js";
@@ -26,16 +19,16 @@ function localCandidates(
   items: readonly InventoryItem[],
   kind: AssetKind,
   action: AssetAction | "rename",
-  origin?: string,
+  owner?: string,
 ) {
   return items.filter(
     (item) =>
       item.kind === kind &&
-      !item.via.includes("config") &&
-      (item.origin !== "—" ||
+      !item.addedBy.includes("config") &&
+      (item.owner !== "—" ||
         // Removing is the one change that needs nothing from the workspace.
         (item.state === "not-shared" && action === "remove")) &&
-      (!origin || item.origin === origin.replace(":", "/")) &&
+      (!owner || item.owner === owner.replace(":", "/")) &&
       (action !== "enable" || item.state === "disabled") &&
       (action !== "disable" || item.state !== "disabled"),
   );
@@ -44,7 +37,7 @@ function localCandidates(
 const localChoice = (item: InventoryItem): PickChoice<InventoryItem> => ({
   value: item,
   name: item.installedName,
-  columns: [dim(item.origin), stateBadge(item.state)],
+  columns: [dim(item.owner), stateBadge(item.state)],
 });
 
 /** `install`: adds assets of one kind to the selection and syncs. */
@@ -62,7 +55,7 @@ export function registerInstall(
     .description(
       `Install ${labels.many} on this machine; choose from a list when no name is given`,
     )
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .addOption(
       new Option(
         "--overrides <choice>",
@@ -74,7 +67,7 @@ export function registerInstall(
       async (
         name: string | undefined,
         options: {
-          origin?: string;
+          owner?: string;
           overrides?: "preserve" | "clear";
           decisions?: string;
         },
@@ -92,7 +85,7 @@ export function registerInstall(
 
         requireArguments(
           context,
-          `barndog ${group} install <name> --origin <origin>`,
+          `barndog ${group} install <name> --owner <owner>`,
         );
 
         const [rows, inventory] = await Promise.all([
@@ -106,27 +99,27 @@ export function registerInstall(
             .map((item) => item.id),
         );
 
-        const inOrigin = rows.filter(
+        const inOwner = rows.filter(
           (row) =>
-            !options.origin ||
-            originLabel(row.origin) === options.origin.replace(":", "/"),
+            !options.owner ||
+            ownerLabel(row.owner) === options.owner.replace(":", "/"),
         );
 
         const ids = await pickMany(
           `Choose ${labels.many} to install`,
-          inOrigin
+          inOwner
             .filter((row) => !selected.has(row.id))
             .sort((a, b) => a.name.localeCompare(b.name))
             .map((row) => ({
               value: row.id,
               name: row.name,
               columns: [
-                dim(originLabel(row.origin)),
+                dim(ownerLabel(row.owner)),
                 dim(clean(row.version.description)),
               ],
             })),
           {
-            empty: inOrigin.length
+            empty: inOwner.length
               ? `Every available ${labels.one} is already on this machine.`
               : `No ${labels.many} available to install. Add one with ${addCommand}.`,
           },
@@ -164,48 +157,46 @@ export function registerToggles(
           disable: `Turn ${labels.many} off without removing them from your selection`,
         }[action],
       )
-      .option("--origin <origin>", ORIGIN_HELP)
-      .action(
-        async (name: string | undefined, options: { origin?: string }) => {
-          if (name) {
-            return runSelection(context, (resolution) =>
-              context.changeAsset(action, {
-                ...options,
-                name,
-                kind,
-                resolution,
-              }),
-            );
-          }
-
-          requireArguments(context, `barndog ${group} ${action} <name>`);
-          const items = localCandidates(
-            (await context.inventory()).items,
-            kind,
-            action,
-            options.origin,
-          );
-
-          const chosen = await pickMany(
-            `Choose ${labels.many} to ${action}`,
-            items.map(localChoice),
-            {
-              empty:
-                action === "enable"
-                  ? `No ${labels.many} are disabled.`
-                  : `No ${labels.many} to ${action} on this machine.`,
-            },
-          );
-
-          await runSelection(context, (resolution) =>
-            context.changeAssets(action, {
+      .option("--owner <owner>", OWNER_HELP)
+      .action(async (name: string | undefined, options: { owner?: string }) => {
+        if (name) {
+          return runSelection(context, (resolution) =>
+            context.changeAsset(action, {
+              ...options,
+              name,
               kind,
-              ids: chosen.map((item) => item.id),
               resolution,
             }),
           );
-        },
-      );
+        }
+
+        requireArguments(context, `barndog ${group} ${action} <name>`);
+        const items = localCandidates(
+          (await context.inventory()).items,
+          kind,
+          action,
+          options.owner,
+        );
+
+        const chosen = await pickMany(
+          `Choose ${labels.many} to ${action}`,
+          items.map(localChoice),
+          {
+            empty:
+              action === "enable"
+                ? `No ${labels.many} are disabled.`
+                : `No ${labels.many} to ${action} on this machine.`,
+          },
+        );
+
+        await runSelection(context, (resolution) =>
+          context.changeAssets(action, {
+            kind,
+            ids: chosen.map((item) => item.id),
+            resolution,
+          }),
+        );
+      });
   }
 }
 
@@ -221,7 +212,7 @@ export function registerRename(
   command
     .command("rename [name]")
     .description(`Install ${labels.a} under a different local name`)
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .option(
       "--as <name>",
       "New local name: lowercase letters, numbers and hyphens",
@@ -230,7 +221,7 @@ export function registerRename(
     .action(
       async (
         name: string | undefined,
-        options: { origin?: string; as?: string; reset?: boolean },
+        options: { owner?: string; as?: string; reset?: boolean },
       ) => {
         let target = name;
         let suggestion: string | undefined;
@@ -246,17 +237,17 @@ export function registerRename(
               (await context.inventory()).items,
               kind,
               "rename",
-              options.origin,
+              options.owner,
             ).map(localChoice),
             { empty: `No ${labels.many} to rename on this machine.` },
           );
 
           target = item.id;
-          const [type = "", slug = ""] = item.origin.split("/");
+          const [type = "", slug = ""] = item.owner.split("/");
           suggestion = prefixedName({
             kind: item.kind,
             name: item.name,
-            origin: { type, slug },
+            owner: { type, slug },
           });
         }
 
@@ -272,7 +263,7 @@ export function registerRename(
           context.renameAsset({
             kind,
             name: target,
-            origin: options.origin,
+            owner: options.owner,
             as,
             reset: options.reset,
           }),
@@ -284,15 +275,14 @@ export function registerRename(
           (entry) =>
             entry.kind === kind &&
             [entry.id, entry.name, entry.installedName].includes(renamed) &&
-            (!options.origin ||
-              entry.origin === options.origin.replace(":", "/")),
+            (!options.owner || entry.owner === options.owner.replace(":", "/")),
         );
 
         if (item && !context.mode.json) {
           context.write(
             item.installedName === item.name
               ? `${ok("✔")} ${bold(item.name)} uses its published name.`
-              : `${ok("✔")} ${bold(item.name)} from ${item.origin} is installed as ${bold(item.installedName)}.`,
+              : `${ok("✔")} ${bold(item.name)} from ${item.owner} is installed as ${bold(item.installedName)}.`,
           );
         }
       },

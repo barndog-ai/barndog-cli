@@ -17,17 +17,17 @@ import {
   dim,
   fields,
   hint,
-  originLabel,
+  ownerLabel,
   renderValue,
   table,
   warn,
 } from "./format.js";
 import { promptTheme } from "./theme.js";
-import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
+import { LOCAL_OWNER } from "../features/workspace/overlay.js";
 
 const shownMcpSchema = z.looseObject({
   name: z.string(),
-  origin: z.union([
+  owner: z.union([
     z.string(),
     z.looseObject({
       type: z.string(),
@@ -64,7 +64,7 @@ export function renderSignIn(signIns: readonly SignIn[]): string[] {
       `${warn("!")} ${bold(clean(server))} signs in through each coding tool. Sign in once in each:`,
       ...tools.map(
         (tool) =>
-          `    ${bold(`barndog mcp auth ${clean(server)} --origin ${LOCAL_ORIGIN} --harness ${tool}`)}`,
+          `    ${bold(`barndog mcp auth ${clean(server)} --owner ${LOCAL_OWNER} --harness ${tool}`)}`,
       ),
     ];
   });
@@ -229,8 +229,8 @@ export function renderMcp(value: unknown): string[] {
     ...fields([
       ["Name", clean(mcp.name)],
       [
-        "Origin",
-        typeof mcp.origin === "string" ? mcp.origin : originLabel(mcp.origin),
+        "Owner",
+        typeof mcp.owner === "string" ? mcp.owner : ownerLabel(mcp.owner),
       ],
       [
         "Version",

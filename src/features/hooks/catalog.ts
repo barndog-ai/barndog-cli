@@ -41,7 +41,7 @@ export async function hookCatalog(
     id: hook.id,
     kind: "hook",
     name: hook.name,
-    origin: hook.origin,
+    owner: hook.owner,
     version: {
       number: hook.version.number,
       description: hook.version.description,

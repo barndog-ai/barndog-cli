@@ -68,7 +68,7 @@ for (const harness of ["claude", "codex"] as const) {
 
   test(`${harness} sign-in runs its login command for the MCP in the neutral directory and reports success`, async (t) => {
     const server = await oauthWorkspace(t, harness);
-    await server.run(["mcp", "install", "release-notes", "--origin", "org"]);
+    await server.run(["mcp", "install", "release-notes", "--owner", "org"]);
     loginProcess((child) => child.emit("exit", 0));
     const runtime = testRuntime(server.home);
 
@@ -96,12 +96,12 @@ for (const harness of ["claude", "codex"] as const) {
 
   test(`${harness} sign-in after a rename names the server as installed, not as published`, async (t) => {
     const server = await oauthWorkspace(t, harness);
-    await server.run(["mcp", "install", "release-notes", "--origin", "org"]);
+    await server.run(["mcp", "install", "release-notes", "--owner", "org"]);
     await server.run([
       "mcp",
       "rename",
       "release-notes",
-      "--origin",
+      "--owner",
       "org",
       "--as",
       "notes",
@@ -124,7 +124,7 @@ for (const harness of ["claude", "codex"] as const) {
 
   test(`${harness} login that exits with code 2 tells the user to rerun it`, async (t) => {
     const server = await oauthWorkspace(t, harness);
-    await server.run(["mcp", "install", "release-notes", "--origin", "org"]);
+    await server.run(["mcp", "install", "release-notes", "--owner", "org"]);
     loginProcess((child) => child.emit("exit", 2));
 
     const failure = await authenticateMcp(
@@ -143,7 +143,7 @@ for (const harness of ["claude", "codex"] as const) {
 
   test(`${harness} login killed by a signal is reported as exit code 1`, async (t) => {
     const server = await oauthWorkspace(t, harness);
-    await server.run(["mcp", "install", "release-notes", "--origin", "org"]);
+    await server.run(["mcp", "install", "release-notes", "--owner", "org"]);
     loginProcess((child) => child.emit("exit", null));
 
     const failure = await authenticateMcp(
@@ -162,7 +162,7 @@ for (const harness of ["claude", "codex"] as const) {
 
   test(`${harness} sign-in without the ${harness} program installed says it can't find it`, async (t) => {
     const server = await oauthWorkspace(t, harness);
-    await server.run(["mcp", "install", "release-notes", "--origin", "org"]);
+    await server.run(["mcp", "install", "release-notes", "--owner", "org"]);
     const missing = Object.assign(new Error(`spawn ${command[0]} ENOENT`), {
       code: "ENOENT",
       errno: -2,

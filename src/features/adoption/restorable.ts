@@ -26,7 +26,7 @@ export type Restorable = {
   harnesses: Harness[];
   /** When BarnDog took it over. */
   createdAt: string;
-  /** The origin of the workspace asset used instead; absent when it was adopted. */
+  /** The owner of the workspace asset used instead; absent when it was adopted. */
   replacedBy?: string;
 };
 
@@ -66,7 +66,7 @@ async function candidates(home: string): Promise<Candidate[]> {
         name,
         harnesses: items.map((item) => item.harness),
         createdAt: record.createdAt,
-        replacedBy: record.instead?.origin,
+        replacedBy: record.instead?.owner,
         record,
         items,
       });
@@ -126,7 +126,7 @@ async function disabledFor(
 
   return [...replaced, ...(record.instead ? [record.instead] : [])]
     .filter((asset) => disabled.includes(asset.id))
-    .map(({ id, kind, name, origin }) => ({ id, kind, name, origin }));
+    .map(({ id, kind, name, owner }) => ({ id, kind, name, owner }));
 }
 
 /** Puts one original back in its tools and leaves its name to it. */

@@ -24,9 +24,9 @@ import {
   encodeFiles,
   type PackageUpload,
 } from "../collaboration/workspace-store.js";
-import { originLabel, scopes } from "../server/origin.js";
+import { ownerLabel, scopes } from "../server/owner.js";
 import { environmentCatalog } from "../server/catalog.js";
-import type { ApiScope } from "../server/origin.js";
+import type { ApiScope } from "../server/owner.js";
 import { parsed } from "../server/client.js";
 import { synchronize } from "../environment/sync.js";
 import {
@@ -55,7 +55,7 @@ import { defined } from "../../shared/lookup.js";
 export type MigrationRow = {
   kind: string;
   name: string;
-  origin: string;
+  owner: string;
   action: "publish" | "exists" | "invalid" | "missing-scope" | "forbidden";
   detail?: string;
 };
@@ -67,8 +67,8 @@ const blocking: readonly MigrationRow["action"][] = [
   "forbidden",
 ];
 
-const forbidden = (origin: string) =>
-  `You can't publish to ${origin}; someone who can must run the migration`;
+const forbidden = (owner: string) =>
+  `You can't publish to ${owner}; someone who can must run the migration`;
 
 export type PublishableAsset = Pick<
   RepoAsset,
@@ -94,7 +94,7 @@ export async function publishPackage(
   const files = encodeFiles(asset.entries);
   const metadata: PackageUpload = {
     name: asset.name,
-    origin: { type: scope.type, id: scope.id },
+    owner: { type: scope.type, id: scope.id },
     baseVersionId: null,
     title: `Migrate ${asset.name} from Git`,
     // Stable per content, so re-running after a failure repeats rather than duplicates.
@@ -121,7 +121,7 @@ export const publishMcp = (
     apiClient(conn.server, runtime).POST("/v1/mcps", {
       body: {
         name: asset.name,
-        origin: { type: scope.type, id: scope.id },
+        owner: { type: scope.type, id: scope.id },
         definition: defined(
           asset.definition,
           `The MCP configuration ${asset.name} has no definition`,
@@ -162,14 +162,14 @@ function cloudIds(
 ): CloudId {
   return (id) => {
     const asset = assets.find((a) => a.id === id);
-    const pair = asset && scopes.find((s) => s.local.id === asset.origin.id);
+    const pair = asset && scopes.find((s) => s.local.id === asset.owner.id);
 
     return target.find(
       (t) =>
         t.kind === asset?.kind &&
         t.name === asset.name &&
-        t.origin.type === pair?.cloud.type &&
-        t.origin.id === pair.cloud.id,
+        t.owner.type === pair?.cloud.type &&
+        t.owner.id === pair.cloud.id,
     )?.id;
   };
 }
@@ -238,7 +238,7 @@ function planAsset(
   const base = {
     kind: asset.kind,
     name: asset.name,
-    origin: originLabel(asset.origin),
+    owner: ownerLabel(asset.owner),
   };
 
   if (asset.invalid) {
@@ -249,7 +249,7 @@ function planAsset(
     return {
       ...base,
       action: "missing-scope",
-      detail: `Create ${base.origin} in the workspace first`,
+      detail: `Create ${base.owner} in the workspace first`,
     };
   }
 
@@ -257,8 +257,8 @@ function planAsset(
     (a) =>
       a.kind === asset.kind &&
       a.name === asset.name &&
-      a.origin.type === cloud.type &&
-      a.origin.id === cloud.id,
+      a.owner.type === cloud.type &&
+      a.owner.id === cloud.id,
   );
 
   if (exists) {
@@ -266,7 +266,7 @@ function planAsset(
   }
 
   if (!cloud.canPublish) {
-    return { ...base, action: "forbidden", detail: forbidden(base.origin) };
+    return { ...base, action: "forbidden", detail: forbidden(base.owner) };
   }
 
   return { ...base, action: "publish" };
@@ -284,14 +284,14 @@ function planKnowledge(
   const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => ({
     kind: "knowledge",
     name: basename(broken.path, ".md"),
-    origin: "org",
+    owner: "org",
     action: "invalid",
     detail: `${broken.path}: ${broken.reason}`,
   }));
 
   const publish: RepoKnowledge[] = [];
   for (const doc of model.knowledge) {
-    const base = { kind: "knowledge", name: doc.content.name, origin: "org" };
+    const base = { kind: "knowledge", name: doc.content.name, owner: "org" };
     if (existing.some((d) => d.name === doc.content.name)) {
       rows.push({ ...base, action: "exists" });
     } else if (!canPublishToOrg) {
@@ -484,7 +484,7 @@ export async function migrate(
     const rows: MigrationRow[] = [];
     const pending: (() => Promise<unknown>)[] = [];
     for (const asset of model.assets) {
-      const pair = pairs.find((p) => p.local.id === asset.origin.id);
+      const pair = pairs.find((p) => p.local.id === asset.owner.id);
       const row = planAsset(asset, pair?.cloud, existing.assets);
       rows.push(row);
       if (pair && row.action === "publish") {
@@ -521,7 +521,7 @@ export async function migrate(
     const blocked = rows.filter((row) => blocking.includes(row.action));
     if (blocked.length) {
       throw new CliError(
-        `Nothing was published. Fix these first:\n${blocked.map((row) => `  ${row.origin}/${row.name}: ${row.detail}`).join("\n")}`,
+        `Nothing was published. Fix these first:\n${blocked.map((row) => `  ${row.owner}/${row.name}: ${row.detail}`).join("\n")}`,
         // Re-run as it was run: without --to, it still finds the same server.
         options.server
           ? `barndog migrate --to ${server} --dry-run`

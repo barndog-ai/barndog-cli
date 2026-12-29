@@ -29,8 +29,8 @@ import type {
 } from "../../config/selection.js";
 import type { SyncEvent } from "./events.js";
 import { environmentCatalog } from "../server/catalog.js";
-import type { ApiScope } from "../server/origin.js";
-import { matchesOrigin, scopes } from "../server/origin.js";
+import type { ApiScope } from "../server/owner.js";
+import { matchesOwner, scopes } from "../server/owner.js";
 import { locked } from "./transaction.js";
 import { installedNames, synchronize } from "./sync.js";
 import { installedAssets } from "./unavailable.js";
@@ -44,10 +44,10 @@ import {
 } from "../workspace/overlay.js";
 import { CliError, friendlyMessage } from "../../errors.js";
 import { inputFile } from "../../shared/files.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 import { assetKinds } from "../asset-kinds/index.js";
 import { only } from "../../shared/lookup.js";
-import { splitOrigin } from "../../shared/patterns.js";
+import { splitOwner } from "../../shared/patterns.js";
 
 /** How to treat exclusions and disabled assets that a change would undo. */
 export type Overrides = {
@@ -60,10 +60,10 @@ export type Overrides = {
 };
 
 /**
- * One asset by name (or ID), as commands address it. `origin` is needed only
- * when several origins publish that name.
+ * One asset by name (or ID), as commands address it. `owner` is needed only
+ * when several owners publish that name.
  */
-export type AssetTarget = { kind: AssetKind; name: string; origin?: string };
+export type AssetTarget = { kind: AssetKind; name: string; owner?: string };
 
 /** Picker selections, applied in one synchronization. */
 export type AssetIds = { kind: AssetKind; ids: string[] };
@@ -82,14 +82,14 @@ export type AssetRename = AssetTarget & {
 };
 
 /** A set to install or switch to, and which of its assets to take. */
-export type SetSelection = { origin: string; mode?: SelectionMode } & Overrides;
+export type SetSelection = { owner: string; mode?: SelectionMode } & Overrides;
 
 /** Assets picked from one set, each recorded as an individual selection. */
-export type SetAssets = { origin: string; assetIds: string[] };
+export type SetAssets = { owner: string; assetIds: string[] };
 
 export type SetChange = "remove" | "enable" | "disable";
 
-export type SetTarget = { origin: string } & Overrides;
+export type SetTarget = { owner: string } & Overrides;
 
 /**
  * A selection change that was saved and synced. `events` is what the sync did;
@@ -314,7 +314,7 @@ async function applyChange(
   workspace: Workspace,
   change: SelectionAction,
   overrides: Overrides,
-  origin: string | undefined,
+  owner: string | undefined,
 ): Promise<SelectionOutcome> {
   const resolution = await overrideResolution(overrides, workspace.runtime);
   const result = (() => {
@@ -328,8 +328,8 @@ async function applyChange(
     } catch (error) {
       if (error instanceof ScopeNotSelectedError) {
         throw new CliError(
-          `${origin} isn't in your sets yet.`,
-          `barndog sets install ${origin}`,
+          `${owner} isn't in your sets yet.`,
+          `barndog sets install ${owner}`,
           { cause: error },
         );
       }
@@ -357,7 +357,7 @@ async function unlistedAssetId(
     return target.name;
   }
 
-  if (target.origin) {
+  if (target.owner) {
     return undefined;
   }
 
@@ -397,9 +397,9 @@ async function assetId(
         localNames[a.id] === target.name),
   );
 
-  const { origin } = target;
-  const matches = origin
-    ? named.filter((a) => matchesOrigin(a.origin, origin, identity))
+  const { owner } = target;
+  const matches = owner
+    ? named.filter((a) => matchesOwner(a.owner, owner, identity))
     : named;
 
   const id =
@@ -411,14 +411,14 @@ async function assetId(
   const [first] = matches;
   if (!id && first && matches.length > 1) {
     throw new CliError(
-      `${target.name} exists in several scopes: ${matches.map((a) => originLabel(a.origin)).join(", ")}. Choose one with --origin.`,
-      `${command} ${target.name} --origin ${originLabel(first.origin)}${change === "rename" ? " --as <new-name>" : ""}`,
+      `${target.name} exists in several scopes: ${matches.map((a) => ownerLabel(a.owner)).join(", ")}. Choose one with --owner.`,
+      `${command} ${target.name} --owner ${ownerLabel(first.owner)}${change === "rename" ? " --as <new-name>" : ""}`,
     );
   }
 
   if (!id) {
     throw new CliError(
-      `No ${assetKinds[target.kind].one} named ${target.name}${target.origin ? ` in ${target.origin}` : ""} is available to you.`,
+      `No ${assetKinds[target.kind].one} named ${target.name}${target.owner ? ` in ${target.owner}` : ""} is available to you.`,
       `barndog ${assetKinds[target.kind].command} search ${target.name}`,
     );
   }
@@ -441,10 +441,10 @@ function requireSelected(
     resolveAssets(catalog, current).assets.some(({ asset }) => asset.id === id);
 
   if (!selected) {
-    const origin = target.origin ? ` --origin ${target.origin}` : "";
+    const owner = target.owner ? ` --owner ${target.owner}` : "";
     throw new CliError(
       `${target.name} isn't installed on this machine.`,
-      `barndog ${assetKinds[target.kind].command} install ${target.name}${origin}`,
+      `barndog ${assetKinds[target.kind].command} install ${target.name}${owner}`,
     );
   }
 }
@@ -468,7 +468,7 @@ export function changeAsset(
       workspace,
       assetChange(change, id),
       target,
-      target.origin,
+      target.owner,
     );
   });
 }
@@ -547,7 +547,7 @@ export async function renameAsset(
 
       if (taken) {
         throw new CliError(
-          `${name} is already used by ${originLabel(taken.origin)}.`,
+          `${name} is already used by ${ownerLabel(taken.owner)}.`,
         );
       }
 
@@ -583,7 +583,7 @@ async function findScope(
   { forRemoval = false } = {},
 ): Promise<Scope> {
   const matches = (await workspace.scopes()).filter(
-    (s) => s.type !== "dev" && matchesOrigin(s, selector, workspace.identity),
+    (s) => s.type !== "dev" && matchesOwner(s, selector, workspace.identity),
   );
 
   const [match] = matches;
@@ -591,7 +591,7 @@ async function findScope(
     return { type: match.type, id: match.id };
   }
 
-  const { type, value: id } = splitOrigin(selector);
+  const { type, value: id } = splitOwner(selector);
   if (
     !forRemoval ||
     (type !== "org" && type !== "team" && type !== "repo") ||
@@ -622,11 +622,11 @@ function scopeAssets(workspace: Workspace, scope: Scope) {
 }
 
 export function previewSet(
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<SetPreview> {
   return withLockedWorkspace(runtime, async (workspace) => ({
-    assets: scopeAssets(workspace, await findScope(workspace, origin)),
+    assets: scopeAssets(workspace, await findScope(workspace, owner)),
     selectedAssetIds: resolveAssets(
       workspace.catalog,
       workspace.current,
@@ -647,11 +647,11 @@ export function installSet(
       workspace,
       {
         type: "install-scope",
-        scope: await findScope(workspace, options.origin),
+        scope: await findScope(workspace, options.owner),
         mode: options.mode ?? "recommended",
       },
       options,
-      options.origin,
+      options.owner,
     ),
   );
 }
@@ -665,7 +665,7 @@ export function installSetAssets(
   runtime: RuntimeContext,
 ): Promise<Applied> {
   return withLockedWorkspace(runtime, async (workspace) => {
-    const scope = await findScope(workspace, options.origin);
+    const scope = await findScope(workspace, options.owner);
     const available = scopeAssets(workspace, scope);
     const ids = z.array(z.uuidv4()).parse(options.assetIds);
     const repeated = ids.filter((id, index) => ids.indexOf(id) !== index);
@@ -681,8 +681,8 @@ export function installSetAssets(
 
     if (outside.length) {
       throw new CliError(
-        `${outside.join(", ")} isn't one of ${options.origin}'s assets.`,
-        `barndog sets show ${options.origin}`,
+        `${outside.join(", ")} isn't one of ${options.owner}'s assets.`,
+        `barndog sets show ${options.owner}`,
       );
     }
 
@@ -726,7 +726,7 @@ export function changeSet(
   runtime: RuntimeContext,
 ): Promise<SelectionOutcome> {
   return withLockedWorkspace(runtime, async (workspace) => {
-    const scope = await findScope(workspace, options.origin, {
+    const scope = await findScope(workspace, options.owner, {
       forRemoval: change === "remove",
     });
 
@@ -736,7 +736,7 @@ export function changeSet(
         ? { type: "remove-scope", scope }
         : { type: "set-scope-enabled", scope, enabled: change === "enable" },
       options,
-      options.origin,
+      options.owner,
     );
   });
 }
@@ -747,7 +747,7 @@ export function switchSet(
   runtime: RuntimeContext,
 ): Promise<SelectionOutcome> {
   return withLockedWorkspace(runtime, async (workspace) => {
-    const scope = await findScope(workspace, options.origin);
+    const scope = await findScope(workspace, options.owner);
     if (scope.type !== "team" && scope.type !== "repo") {
       throw new CliError(
         "Switch between teams or repositories, such as team/engineering or repo/web-app.",
@@ -762,7 +762,7 @@ export function switchSet(
         mode: options.mode ?? "recommended",
       },
       options,
-      options.origin,
+      options.owner,
     );
   });
 }

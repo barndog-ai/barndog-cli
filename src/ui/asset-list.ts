@@ -1,7 +1,7 @@
 import { words } from "../shared/patterns.js";
 import { InvalidArgumentError, type Command } from "commander";
 
-import { originLabel } from "../features/server/origin.js";
+import { ownerLabel } from "../features/server/owner.js";
 import { positiveInteger } from "./options.js";
 import { CliError } from "../errors.js";
 
@@ -14,7 +14,7 @@ const DEFAULT_PAGE_SIZE = 20;
 /** Asset-list filters and pagination inputs; page numbers are one-based. */
 export type ListOptions = {
   search?: string;
-  origin?: string;
+  owner?: string;
   page: number;
   limit: number;
 };
@@ -22,25 +22,25 @@ export type ListOptions = {
 export type ListAsset = {
   id: string;
   name: string;
-  origin: { type: string; slug?: string; id?: string };
+  owner: { type: string; slug?: string; id?: string };
   version?: { number: number; description?: string };
 };
 
 /**
- * Adds origin, paging and optional search flags to a Commander command,
+ * Adds owner, paging and optional search flags to a Commander command,
  * mutating and returning it.
  */
 export function assetListOptions(command: Command, withSearch = true): Command {
   if (withSearch) {
     command.option(
       "--search <keywords>",
-      "Search names, descriptions and origins",
+      "Search names, descriptions and owners",
     );
   }
 
   return pageOptions(
     command.option(
-      "--origin <origin>",
+      "--owner <owner>",
       "Filter by scope, such as org, team/engineering, repo/web-app or dev/john",
     ),
   );
@@ -68,33 +68,33 @@ export function pageOptions(command: Command): Command {
     );
 }
 
-/** Rows that match the search words and origin, in display order. */
+/** Rows that match the search words and owner, in display order. */
 export function filterAssets<T extends ListAsset>(
   rows: T[],
-  options: Pick<ListOptions, "search" | "origin">,
+  options: Pick<ListOptions, "search" | "owner">,
 ) {
   const terms = words(options.search?.toLocaleLowerCase() ?? "");
 
-  const origin = options.origin?.replace(":", "/");
+  const owner = options.owner?.replace(":", "/");
 
   return rows
     .filter((row) => {
-      const path = originLabel(row.origin);
+      const path = ownerLabel(row.owner);
       const text =
         `${row.name} ${row.version?.description ?? ""} ${path}`.toLocaleLowerCase();
 
       return (
-        (!origin ||
-          path === origin ||
-          row.origin.type === origin ||
-          row.origin.id === origin) &&
+        (!owner ||
+          path === owner ||
+          row.owner.type === owner ||
+          row.owner.id === owner) &&
         terms.every((term) => text.includes(term))
       );
     })
     .sort(
       (a, b) =>
         a.name.localeCompare(b.name) ||
-        (a.origin.slug ?? "").localeCompare(b.origin.slug ?? "") ||
+        (a.owner.slug ?? "").localeCompare(b.owner.slug ?? "") ||
         a.id.localeCompare(b.id),
     );
 }

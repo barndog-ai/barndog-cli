@@ -3,7 +3,7 @@ import { hookSchema } from "@barndog-ai/api-contract";
 import type { Hook } from "../asset-kinds/index.js";
 import { readSettings } from "../../config/settings.js";
 import { selectAsset } from "../server/catalog.js";
-import { repoForOrigin, selectRepoAsset } from "../workspace/assets.js";
+import { repoForOwner, selectRepoAsset } from "../workspace/assets.js";
 import {
   missingRequirements,
   skipReason,
@@ -22,21 +22,21 @@ import type { HookHarness } from "../../harnesses/types.js";
  */
 export async function hookCompatibility(
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<HookCompatibility> {
   const { home } = runtime;
 
   const settings = await readSettings(home);
-  const repo = settings && repoForOrigin(settings, runtime, origin);
+  const repo = settings && repoForOwner(settings, runtime, owner);
   if (repo) {
     return repoHookCompatibility(
-      selectRepoAsset(await repo.model(), "hook", name, origin),
+      selectRepoAsset(await repo.model(), "hook", name, owner),
       runtime,
     );
   }
 
-  const selected = await selectAsset("hook", name, origin, runtime);
+  const selected = await selectAsset("hook", name, owner, runtime);
 
   return cloudHookCompatibility(hookSchema.parse(selected.asset), runtime);
 }

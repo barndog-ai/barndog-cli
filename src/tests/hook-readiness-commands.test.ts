@@ -67,8 +67,8 @@ test("sync, list, doctor and compatibility agree on a Hook that can't run", asyn
   expect(sync).not.toMatch(/unsupported|No implementation/);
 
   const list = plain(await server.run(["hooks", "list"]));
-  expect(list).toMatch(/lint-on-save\s+local\s+local\s+—\s+can't run/);
-  expect(list).toMatch(/notify\s+local\s+local\s+Codex\s+installed/);
+  expect(list).toMatch(/lint-on-save\s+local\s+you\s+—\s+can't run/);
+  expect(list).toMatch(/notify\s+local\s+you\s+Codex\s+installed/);
   expect(list).toContain(
     "Fix: barndog doctor  to see what 1 Hook needs to run",
   );
@@ -94,7 +94,7 @@ test("sync, list, doctor and compatibility agree on a Hook that can't run", asyn
   ).toMatchObject([
     {
       name: "lint-on-save",
-      origin: "local",
+      owner: "local",
       compatibility: [
         {
           harness: "claude",
@@ -105,7 +105,7 @@ test("sync, list, doctor and compatibility agree on a Hook that can't run", asyn
         { harness: "codex", status: "unsupported" },
       ],
     },
-    { name: "notify", origin: "local" },
+    { name: "notify", owner: "local" },
   ]);
 });
 

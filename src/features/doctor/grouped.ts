@@ -199,7 +199,7 @@ export function foreignChecks(events: readonly SyncEvent[]): Check[] {
         name: "Name clash",
         status: "warn",
         detail:
-          `${event.origin} ${event.name} is skipped: you already have ${kind.a} with that name in ${event.places.map((place) => place.location).join(", ")}. ${staysMessage(event)}`.trim(),
+          `${event.owner} ${event.name} is skipped: you already have ${kind.a} with that name in ${event.places.map((place) => place.location).join(", ")}. ${staysMessage(event)}`.trim(),
         fix: fixes.rename ?? fixes.adopt,
       },
     ];

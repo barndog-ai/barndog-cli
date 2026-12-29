@@ -24,10 +24,10 @@ export function renderMigrationPlan(
         actionStyles[row.action](row.action),
         dim(row.kind),
         bold(row.name),
-        row.origin,
+        row.owner,
         dim(row.detail ?? ""),
       ]),
-      { header: ["Action", "Kind", "Name", "Origin", ""] },
+      { header: ["Action", "Kind", "Name", "Owner", ""] },
     ),
     "",
   ];
@@ -41,7 +41,7 @@ function migrationQuestion(
   const counts = new Map<string, number>();
   for (const row of rows) {
     if (row.action === "publish") {
-      counts.set(row.origin, (counts.get(row.origin) ?? 0) + 1);
+      counts.set(row.owner, (counts.get(row.owner) ?? 0) + 1);
     }
   }
 
@@ -49,7 +49,7 @@ function migrationQuestion(
     return `Everything is in Cloud already. Switch this machine to ${server}?`;
   }
 
-  const targets = [...counts].map(([origin, count]) => `${count} to ${origin}`);
+  const targets = [...counts].map(([owner, count]) => `${count} to ${owner}`);
 
   return `Publish ${targets.join(", ")} and switch this machine to ${server}?`;
 }
