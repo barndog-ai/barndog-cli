@@ -59,30 +59,71 @@ function changeType(change: {
   return "updated";
 }
 
+/** Whether the workspace can still deliver an installed asset again. */
+type Availability =
+  | { type: "offered" }
+  /** Deleted, or no longer selected and no longer listed. */
+  | { type: "gone" }
+  | { type: "lost-access"; name: string };
+
+/** What to do about an installed folder someone edited by hand. */
+function editedError(
+  entry: InstalledState[number],
+  availability: Availability,
+  settings: Settings,
+  platform: NodeJS.Platform,
+) {
+  const { command } = assetKinds[entry.kind];
+  const edited = `The installed copy at ${entry.path} was edited by hand`;
+
+  if (availability.type === "lost-access") {
+    return new CliError(
+      `${edited}, and it's no longer shared with you, so BarnDog can't install it again. Keep it as your own, with your edits.`,
+      `barndog ${command} keep ${availability.name}`,
+    );
+  }
+
+  const remove = {
+    command: fixSteps(
+      [removeCommand(entry.path, platform), "barndog sync"],
+      platform,
+    ),
+  };
+
+  if (availability.type === "gone") {
+    return new CliError(
+      `${edited}, and your workspace no longer has it, so syncing would delete the only copy. To keep it, copy that folder somewhere else first.`,
+      "Delete the installed copy. BarnDog can't install it again.",
+      remove,
+    );
+  }
+
+  return new CliError(
+    `${edited}. Syncing would overwrite those edits. ${
+      settings.localWorkspace && !settings.connection && !settings.gitWorkspace
+        ? "To keep them, copy that folder somewhere else first."
+        : `To keep them, make an editable copy with barndog ${command} pull first.`
+    }`,
+    "Delete the installed copy; the next sync installs it again.",
+    remove,
+  );
+}
+
 /** Stops a sync that would overwrite an installed folder someone edited by hand. */
 export async function assertInstalledUntouched(
   installed: InstalledState,
   settings: Settings,
   runtime: RuntimeContext,
+  availability: (id: string) => Availability,
 ) {
   for (const entry of installed) {
     const actual = await treeFingerprint(entry.path, runtime);
     if (actual !== null && actual !== entry.fingerprint) {
-      throw new CliError(
-        `The installed copy at ${entry.path} was edited by hand. Syncing would overwrite those edits. ${
-          settings.localWorkspace &&
-          !settings.connection &&
-          !settings.gitWorkspace
-            ? "To keep them, copy that folder somewhere else first."
-            : `To keep them, make an editable copy with barndog ${assetKinds[entry.kind].command} pull first.`
-        }`,
-        "Delete the installed copy; the next sync installs it again.",
-        {
-          command: fixSteps(
-            [removeCommand(entry.path, runtime.platform), "barndog sync"],
-            runtime.platform,
-          ),
-        },
+      throw editedError(
+        entry,
+        availability(entry.id),
+        settings,
+        runtime.platform,
       );
     }
   }

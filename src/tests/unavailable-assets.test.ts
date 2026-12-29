@@ -6,7 +6,8 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { expect, test, type TestContext } from "vitest";
 import * as contract from "@barndog-ai/api-contract";
 
@@ -19,6 +20,7 @@ import {
   updateKeptValues,
   withServerValues,
 } from "../features/environment/kept-values.js";
+import { renderError } from "../ui/output.js";
 import { renderNotices } from "../ui/unavailable.js";
 import { cloud, HOOK_ID, ID, MCP_ID, type Cloud } from "./cloud.js";
 import { testRuntime } from "./runtime.js";
@@ -220,7 +222,7 @@ test("what a repository or folder no longer has was deleted", () => {
       distributions: [],
     },
     selection,
-    state: { version: 1, links: [], native: [], installed: [] },
+    installed: new Map(),
     hidesAssets: false,
   });
 
@@ -281,6 +283,8 @@ test("keeping a Skill makes it the developer's own and settles the warning", asy
 
   const output = await server.run(["skills", "keep", "release-notes"]);
 
+  // One result, and nothing about how sync got there.
+  expect(output.trim().split("\n")).toHaveLength(1);
   expect(output).toContain("release-notes is yours now.");
   expect(await readFile(skillFile(server), "utf8")).toBe(before);
   expect(await doctorChecks(server)).toEqual([]);
@@ -389,7 +393,7 @@ test("only what stopped being shared can be kept, and a taken name stops it", as
   await server.run(["sync"]);
 
   await expect(server.run(["skills", "keep", "release-notes"])).rejects.toThrow(
-    "has stopped being shared with you",
+    "release-notes is still shared with you",
   );
 
   offer(server, [], { deletedAssetIds: [] });
@@ -401,7 +405,7 @@ test("only what stopped being shared can be kept, and a taken name stops it", as
   await mkdir(taken, { recursive: true });
   await writeFile(join(taken, "SKILL.md"), "mine");
   await expect(server.run(["skills", "keep", "release-notes"])).rejects.toThrow(
-    "already exists",
+    "You already have your own Skill named release-notes",
   );
 
   expect(await readFile(join(taken, "SKILL.md"), "utf8")).toBe("mine");
@@ -511,4 +515,232 @@ test("a damaged notices file only loses its notices", async (t) => {
   await writeFile(join(server.home, ".barndog/notices.json"), "{");
 
   expect(await announced(server)).toBe("");
+});
+
+/** Adds a line to an installed Skill, as someone editing it in place would. */
+const editByHand = async (server: Cloud) =>
+  writeFile(
+    skillFile(server),
+    `${await readFile(skillFile(server), "utf8")}\nMy note\n`,
+  );
+
+test("keeping a Skill edited by hand keeps the edits", async (t) => {
+  const server = await machine(t, { individual: [ID, HOOK_ID] });
+  offer(server, [ID, HOOK_ID]);
+  await server.run(["sync"]);
+  await editByHand(server);
+  offer(server, [HOOK_ID], { deletedAssetIds: [] });
+
+  // Nothing tells the developer to delete the only copy.
+  const refused = server.run(["sync"]);
+  await expect(refused).rejects.toMatchObject({
+    hint: "barndog skills keep release-notes",
+    command: undefined,
+  });
+
+  await server.run(["skills", "keep", "release-notes"]);
+
+  expect(await readFile(skillFile(server), "utf8")).toContain("My note");
+  await server.run(["sync"]);
+  expect(await readFile(skillFile(server), "utf8")).toContain("My note");
+  expect(await doctorChecks(server)).toEqual([]);
+});
+
+test("edits that break a Skill stop keep, and the installed copy stays", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+  await writeFile(skillFile(server), "no front matter");
+  offer(server, [], { deletedAssetIds: [] });
+
+  await expect(server.run(["skills", "keep", "release-notes"])).rejects.toThrow(
+    "BarnDog can't use the installed copy of release-notes",
+  );
+
+  expect(await readFile(skillFile(server), "utf8")).toBe("no front matter");
+  expect(await selected(server)).toEqual([ID]);
+});
+
+test("a deleted Skill edited by hand isn't said to come back", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+  await editByHand(server);
+  offer(server, [], { deletedAssetIds: [ID] });
+
+  await expect(server.run(["sync"])).rejects.toMatchObject({
+    message: expect.stringContaining("copy that folder somewhere else first"),
+    hint: "Delete the installed copy. BarnDog can't install it again.",
+  });
+});
+
+test("keeping one asset leaves it out of a lost set", async (t) => {
+  const server = await machine(t, { individual: [ID], team: true });
+  offer(server, [ID, HOOK_ID], { set: [HOOK_ID] });
+  await server.run(["sync"]);
+  offer(server, [], { deletedAssetIds: [] });
+
+  const { events } = JSON.parse(
+    await server.run(["skills", "keep", "release-notes", "--json"]),
+  ) as { events: { type: string; assets?: { id: string }[] }[] };
+
+  expect(events.map(({ type }) => type)).not.toContain("lost-access");
+  expect(
+    events.find(({ type }) => type === "lost-set")?.assets?.map(({ id }) => id),
+  ).toEqual([HOOK_ID]);
+});
+
+test("a Skill whose name is taken can be kept under a new one", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+  offer(server, [], { deletedAssetIds: [] });
+  const mine = join(
+    server.home,
+    ".barndog/workspace/org/skills/release-notes/SKILL.md",
+  );
+
+  const content = "---\nname: release-notes\ndescription: Mine\n---\n\nMine.\n";
+  await mkdir(join(mine, ".."), { recursive: true });
+  await writeFile(mine, content);
+
+  const error: unknown = await server
+    .run(["skills", "keep", "release-notes"])
+    .catch((reason: unknown) => reason);
+
+  expect(stripVTControlCharacters(renderError(error))).toBe(
+    [
+      "✖ You already have your own Skill named release-notes, so the one that was shared with you needs another name.",
+      "",
+      "  Keep it under a new name:",
+      "  barndog skills keep release-notes --as <new-name>",
+    ].join("\n"),
+  );
+
+  await expect(
+    server.run(["skills", "keep", "release-notes", "--as", "Not a name"]),
+  ).rejects.toThrow("Names use lowercase letters");
+
+  const own = join(server.home, ".claude/skills/by-hand");
+  await mkdir(own, { recursive: true });
+  await writeFile(join(own, "SKILL.md"), content);
+  await expect(
+    server.run(["skills", "keep", "release-notes", "--as", "by-hand"]),
+  ).rejects.toThrow("You already have a Skill named by-hand in Claude Code");
+
+  await server.run(["skills", "keep", "release-notes", "--as", "old-notes"]);
+
+  expect(await readFile(mine, "utf8")).toBe(content);
+  expect(
+    await readFile(
+      join(server.home, ".claude/skills/old-notes/SKILL.md"),
+      "utf8",
+    ),
+  ).toContain("name: old-notes");
+});
+
+test("a Hook goes by its own name, not its folder's", async (t) => {
+  const server = await machine(t, { individual: [HOOK_ID] });
+  offer(server, [HOOK_ID]);
+  await server.run(["sync"]);
+  const { installed } = await readState(server.home);
+  const folder = basename(installed[0]?.path ?? "");
+  const manifest = await readFile(
+    join(installed[0]?.path ?? "", "hook.yaml"),
+    "utf8",
+  );
+
+  const name = /^name: (.+)$/m.exec(manifest)?.[1] ?? "";
+  expect(folder).not.toBe(name);
+  offer(server, [], { deletedAssetIds: [] });
+
+  expect(await server.run(["sync"])).not.toContain(folder);
+  const { items } = await inventory(testRuntime(server.home));
+  expect(items.map((item) => item.name)).toEqual([name]);
+  expect(await doctorChecks(server)).toMatchObject([
+    {
+      commands: [`barndog hooks keep ${name}`, `barndog hooks remove ${name}`],
+    },
+  ]);
+
+  const output = await server.run(["hooks", "keep", name, "--as", "my-check"]);
+  expect(output).toContain("my-check is yours now.");
+  const kept = await inventory(testRuntime(server.home));
+  expect(kept.items).toMatchObject([
+    { name: "my-check", origin: "local", state: "installed" },
+  ]);
+});
+
+test("keeping a deleted Skill says it was deleted", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+  offer(server, [], { deletedAssetIds: [ID] });
+  const keep = () => server.run(["skills", "keep", "release-notes"]);
+
+  await expect(keep()).rejects.toThrow(
+    /^release-notes was deleted from your workspace\.$/,
+  );
+
+  await server.run(["sync"]);
+  await takeNotices(testRuntime(server.home));
+  await expect(keep()).rejects.toThrow(
+    /^release-notes was deleted from your workspace\.$/,
+  );
+
+  await expect(server.run(["skills", "keep", "unknown"])).rejects.toThrow(
+    "No Skill named unknown is installed on this machine.",
+  );
+});
+
+test("a name clash calls the lost one no longer shared", async (t) => {
+  const server = await machine(t, { individual: [ID] });
+  offer(server, [ID]);
+  await server.run(["sync"]);
+  offer(server, [], { deletedAssetIds: [] });
+  await mkdir(join(server.home, "drafts/release-notes"), { recursive: true });
+  await writeFile(
+    join(server.home, "drafts/release-notes/SKILL.md"),
+    "---\nname: release-notes\ndescription: Mine\n---\n\nMine.\n",
+  );
+
+  await server.run([
+    "skills",
+    "add",
+    join(server.home, "drafts/release-notes"),
+    "--copy",
+  ]);
+
+  const output = await server.run(["sync"]);
+
+  expect(output).toContain(
+    "from local was skipped: the one no longer shared already installs one with that name.",
+  );
+
+  expect(output).not.toContain(`dev/${ID}`);
+});
+
+test("each choice puts its command on a line of its own", () => {
+  const notices = renderNotices([
+    {
+      at: "2026-01-01T00:00:00.000Z",
+      event: {
+        type: "lost-access",
+        asset: { id: ID, kind: "skill", name: "release-notes" },
+      },
+    },
+  ]);
+
+  expect(notices.map(stripVTControlCharacters)).toEqual([
+    "",
+    "While BarnDog synced in the background:",
+    "",
+    "! release-notes is no longer shared with you. You keep the version you have, without updates.",
+    "",
+    "  Keep it as your own:",
+    "  barndog skills keep release-notes",
+    "",
+    "  Remove it:",
+    "  barndog skills remove release-notes",
+  ]);
 });

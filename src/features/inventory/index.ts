@@ -37,7 +37,10 @@ import type { Harness } from "../../harnesses/types.js";
 import type { AssetKind } from "../../config/selection.js";
 import { isAssetKind } from "../asset-kinds/index.js";
 import { isHarness } from "../../harnesses/registry.js";
-import { settleUnavailable } from "../environment/unavailable.js";
+import {
+  installedAssets,
+  settleUnavailable,
+} from "../environment/unavailable.js";
 import { hookBlocked } from "./hook-readiness.js";
 
 export type InventoryState =
@@ -228,6 +231,7 @@ export async function inventory(
   const nativeOf = (id: string) => native.filter((n) => n.id === id);
   const items: InventoryItem[] = [];
   const seen = new Set<string>();
+  const installedHere = await installedAssets(recorded);
   let notShared: ReadonlySet<string> = new Set();
   // The same comparisons that stop sync, so status can't call these up to date.
   const modified = new Set<string>();
@@ -288,7 +292,7 @@ export async function inventory(
         settleUnavailable({
           catalog,
           selection,
-          state,
+          installed: installedHere,
           hidesAssets: Boolean(conn),
         }).kept.keys(),
       );
@@ -424,10 +428,9 @@ export async function inventory(
       continue;
     }
 
-    const installedPath = installed.find((t) => t.id === id)?.path;
-    const installedFolder = installedPath ? basename(installedPath) : undefined;
+    const unlinkedName =
+      kind === "mcp" ? entry?.key : installedHere.get(id)?.name;
 
-    const unlinkedName = kind === "mcp" ? entry?.key : installedFolder;
     const name = link ? basename(link.target) : (unlinkedName ?? id);
 
     items.push({

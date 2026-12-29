@@ -151,11 +151,7 @@ function folderFor(kind: PackageKind, name: string) {
 }
 
 /** Refuses a destination that holds anything: a file, or a folder with entries. */
-export async function assertFree(
-  root: string,
-  kind: PackageKind,
-  name: string,
-) {
+async function assertFree(root: string, kind: PackageKind, name: string) {
   const info = await ifExists(stat(root));
   if (!info || (info.isDirectory() && !(await readdir(root)).length)) {
     return;

@@ -11,7 +11,9 @@ import type { RuntimeContext } from "../../runtime.js";
 import { readJsonIfExists, writeAtomic } from "../../shared/files.js";
 import {
   isUnavailable,
+  namedAssetSchema,
   unavailableEventSchema,
+  type NamedAsset,
   type SyncEvent,
   type UnavailableEvent,
 } from "./events.js";
@@ -28,7 +30,11 @@ const noticesSchema = z.object({
   pending: z.array(noticeSchema),
   /** Problems already shown that still exist, so they aren't announced again. */
   shown: z.array(z.string()),
+  /** The last assets that were deleted, so `keep` can say why one is gone. */
+  deleted: z.array(namedAssetSchema),
 });
+
+const MAX_DELETED = 50;
 
 type Notices = z.infer<typeof noticesSchema>;
 
@@ -53,7 +59,7 @@ const settled = (event: UnavailableEvent) =>
 
 /** An unreadable file only loses notices, so it counts as none. */
 async function readNotices(home: string): Promise<Notices> {
-  const none: Notices = { version: 1, pending: [], shown: [] };
+  const none: Notices = { version: 1, pending: [], shown: [], deleted: [] };
 
   try {
     return (
@@ -74,6 +80,23 @@ async function saveNotices(before: Notices, after: Notices, home: string) {
     );
   }
 }
+
+/** The deletions already recorded, then new ones. */
+const withDeleted = (before: Notices, found: readonly UnavailableEvent[]) => {
+  const added = found.flatMap((event) =>
+    event.type === "deleted" ? [event.asset] : [],
+  );
+
+  const ids = new Set(added.map(({ id }) => id));
+
+  return [...before.deleted.filter(({ id }) => !ids.has(id)), ...added].slice(
+    -MAX_DELETED,
+  );
+};
+
+/** Assets a sync took off this machine because they were deleted. */
+export const deletedAssets = async (home: string): Promise<NamedAsset[]> =>
+  (await readNotices(home)).deleted;
 
 /** Saves what a background sync found and nobody has seen, for the next command. */
 export async function saveForLater(
@@ -103,7 +126,12 @@ export async function saveForLater(
 
   await saveNotices(
     before,
-    { version: 1, pending: [...waiting, ...added], shown },
+    {
+      version: 1,
+      pending: [...waiting, ...added],
+      shown,
+      deleted: withDeleted(before, found),
+    },
     home,
   );
 }
@@ -125,6 +153,7 @@ export async function markShown(
         ({ event }) => settled(event) && !printed.has(noticeKey(event)),
       ),
       shown: found.filter((event) => !settled(event)).map(noticeKey),
+      deleted: withDeleted(before, found),
     },
     runtime.home,
   );
@@ -138,7 +167,7 @@ export async function takeNotices(runtime: RuntimeContext): Promise<Notice[]> {
   await saveNotices(
     before,
     {
-      version: 1,
+      ...before,
       pending: [],
       shown: [
         ...before.shown,

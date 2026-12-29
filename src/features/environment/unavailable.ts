@@ -3,7 +3,11 @@
  * them never holds up the rest of a sync. A deleted asset leaves the machine.
  * One the developer lost access to keeps the version already installed.
  */
-import { basename } from "node:path";
+import { readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+
+import { hookManifestSchema } from "@barndog-ai/api-contract";
+import { parse } from "yaml";
 
 import type {
   AssetKind,
@@ -23,16 +27,41 @@ import type {
 /** Why a kept asset isn't updated. */
 const LOST_ACCESS = "no longer shared with you";
 
-type Installed = { kind: AssetKind; name: string; versionId: string };
+/** What is installed here, by asset ID, as the last sync recorded it. */
+export type InstalledAssets = ReadonlyMap<
+  string,
+  { kind: AssetKind; name: string; versionId: string }
+>;
 
-/** Everything installed here, by asset ID, as the last sync recorded it. */
-export function installedAssets(state: State): Map<string, Installed> {
-  const assets = new Map<string, Installed>();
+/**
+ * A Skill's folder is its name. A Hook's folder also says where it came from,
+ * so its name is in `hook.yaml`; the folder stands in when that can't be read.
+ */
+async function treeName(tree: State["installed"][number]): Promise<string> {
+  const folder = basename(tree.path);
+  if (tree.kind !== "hook") {
+    return folder;
+  }
+
+  try {
+    const text = await readFile(join(tree.path, "hook.yaml"), "utf8");
+
+    return hookManifestSchema.parse(parse(text)).name;
+  } catch {
+    return folder;
+  }
+}
+
+export async function installedAssets(state: State): Promise<InstalledAssets> {
+  const assets = new Map<
+    string,
+    { kind: AssetKind; name: string; versionId: string }
+  >();
 
   for (const tree of state.installed) {
     assets.set(tree.id, {
       kind: tree.kind,
-      name: basename(tree.path),
+      name: await treeName(tree),
       versionId: tree.versionId,
     });
   }
@@ -74,17 +103,16 @@ export type AvailableSelection = {
 export function settleUnavailable(input: {
   catalog: AssetCatalog;
   selection: SelectionState;
-  state: State;
+  installed: InstalledAssets;
   /**
    * Whether the workspace hides assets by access, as a server does. A
    * repository or folder shows everything, so what is missing was deleted.
    */
   hidesAssets: boolean;
 }): AvailableSelection {
-  const { catalog, selection, state, hidesAssets } = input;
+  const { catalog, selection, installed, hidesAssets } = input;
 
   const { diagnostics } = resolveAssets(catalog, selection);
-  const installed = installedAssets(state);
   const listed = new Set(catalog.assets.map((asset) => asset.id));
   const deletedIds = new Set(catalog.deletedAssetIds);
   const wasDeleted = (id: string) => !hidesAssets || deletedIds.has(id);
@@ -101,10 +129,12 @@ export function settleUnavailable(input: {
   const lost = missing.filter((id) => !wasDeleted(id));
 
   // State doesn't record which set installed an asset, so when a set is gone,
-  // everything the catalog no longer lists may have come from it.
+  // everything the catalog no longer lists may have come from it, except what
+  // the developer picked individually or just removed or kept.
+  const otherwiseSettled = new Set([...lost, ...selection.excludedAssetIds]);
   const fromLostSets = scopes.length
     ? [...installed.keys()].filter(
-        (id) => !listed.has(id) && !wasDeleted(id) && !lost.includes(id),
+        (id) => !listed.has(id) && !wasDeleted(id) && !otherwiseSettled.has(id),
       )
     : [];
 
@@ -117,8 +147,8 @@ export function settleUnavailable(input: {
             id,
             kind: asset.kind,
             name: asset.name,
-            // Its owner is no longer visible; only a name clash would show this.
-            origin: { type: "dev", id },
+            // Its owner is no longer visible, so only `notShared` is ever shown.
+            origin: { type: "dev", id, notShared: true },
             publishedVersion: asset.versionId,
           },
         ]

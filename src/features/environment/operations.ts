@@ -362,7 +362,7 @@ async function unlistedAssetId(
   }
 
   const listed = new Set(catalog.assets.map((asset) => asset.id));
-  const installed = installedAssets(await readState(runtime.home));
+  const installed = await installedAssets(await readState(runtime.home));
 
   return only(
     [...installed]

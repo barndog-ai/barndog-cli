@@ -191,7 +191,12 @@ function registerGeneral(program: Command, context: CommandContext) {
       const width = Math.max(...checks.map((c) => c.name.length));
       // Lines under a check start where its detail does.
       const under = `  ${" ".repeat(width)}  `;
-      for (const check of checks) {
+      for (const [index, check] of checks.entries()) {
+        // Sets the choices above apart from this check.
+        if (checks[index - 1]?.choices) {
+          context.write("");
+        }
+
         const mark = checkMarks[check.status];
 
         context.write(

@@ -1,18 +1,15 @@
 /**
  * `skills keep`, `hooks keep`, `mcp keep` and `sets keep`: turns assets that
  * are no longer shared with the developer into their own local ones. The
- * installed version becomes the local copy, which sync never replaces, even
- * if access returns.
+ * installed version, with any edits made to it by hand, becomes the local copy.
+ * Sync never replaces it, even if access returns.
  */
-import { mkdir, readFile, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdir, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
-import {
-  hookManifestSchema,
-  mcpDefinitionSchema,
-} from "@barndog-ai/api-contract";
+import { mcpDefinitionSchema } from "@barndog-ai/api-contract";
 import type { PackageEntry } from "@barndog-ai/api-contract/package";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 
 import { selectionState, withSelection } from "../../config/environment.js";
 import {
@@ -21,12 +18,12 @@ import {
   SetupRequiredError,
   type Settings,
 } from "../../config/settings.js";
-import type { AssetKind } from "../../config/selection.js";
+import type { AssetKind, PackageKind } from "../../config/selection.js";
 import { readState, type State } from "../../config/state.js";
 import { CliError } from "../../errors.js";
 import type { RuntimeContext } from "../../runtime.js";
 import { POSIX_MODE } from "../../shared/constants.js";
-import { writeAtomic } from "../../shared/files.js";
+import { ifExists, writeAtomic } from "../../shared/files.js";
 import { defined } from "../../shared/lookup.js";
 import { splitOrigin } from "../../shared/patterns.js";
 import { assetKinds } from "../asset-kinds/index.js";
@@ -37,9 +34,15 @@ import {
 } from "../environment/kept-values.js";
 import { synchronize } from "../environment/sync.js";
 import { locked } from "../environment/transaction.js";
-import { settleUnavailable } from "../environment/unavailable.js";
-import { assertInstalledUntouched } from "../environment/writes.js";
-import { assertFree, ensureLocalWorkspace } from "../imports/local.js";
+import {
+  installedAssets,
+  settleUnavailable,
+} from "../environment/unavailable.js";
+import { placeFinder } from "../environment/foreign-names.js";
+import { nameProblem } from "../environment/names.js";
+import { deletedAssets } from "../environment/notices.js";
+import { renamePackage } from "../workspace/installed.js";
+import { ensureLocalWorkspace } from "../imports/local.js";
 import { readDirectory, writePackage } from "../workspace/directory.js";
 import { assetPath } from "../workspace/format.js";
 import { localRepoSource } from "../workspace/repo-source.js";
@@ -47,7 +50,17 @@ import { openWorkspaceSource } from "../workspace/workspace-source.js";
 import { localMcpNamed } from "../mcps/import.js";
 
 /** An asset that became local, and where its files are now. */
-type KeptAsset = { kind: AssetKind; name: string; path: string };
+type KeptAsset = {
+  id: string;
+  /** The ID of the shared asset it was copied from. */
+  replaces: string;
+  kind: AssetKind;
+  name: string;
+  path: string;
+};
+
+/** Which asset to keep, by its name or ID, and the name to keep it under. */
+export type KeepTarget = { kind: AssetKind; name: string; as?: string };
 
 export type KeepResult = { kept: KeptAsset[]; events: SyncEvent[] };
 
@@ -59,26 +72,28 @@ type LocalCopy = { asset: NamedAsset; name: string } & (
 
 type Machine = { settings: Settings; state: State };
 
-/** What is no longer available to the developer here, as sync would report it. */
-async function lostHere({ settings, state }: Machine, runtime: RuntimeContext) {
+/** What the workspace offers, and what it no longer does, as sync would report it. */
+async function offers({ settings, state }: Machine, runtime: RuntimeContext) {
   const source = openWorkspaceSource(settings, runtime);
   if (!source) {
-    return [];
+    return { catalog: undefined, events: [] };
   }
 
+  const catalog = await source.catalog();
   const { events } = settleUnavailable({
-    catalog: await source.catalog(),
+    catalog,
     selection: selectionState(settings),
-    state,
+    installed: await installedAssets(state),
     hidesAssets: "server" in source.journal,
   });
 
-  return events;
+  return { catalog, events };
 }
 
 /** The local copy of an installed Skill or Hook: exactly what is installed. */
 async function packageCopy(
-  asset: NamedAsset,
+  asset: NamedAsset & { kind: PackageKind },
+  name: string,
   { state }: Machine,
   runtime: RuntimeContext,
 ): Promise<LocalCopy> {
@@ -87,23 +102,22 @@ async function packageCopy(
     `State has no folder for ${asset.name}`,
   );
 
-  // An installed Hook's folder may be suffixed, and its manifest names it.
-  const name =
-    asset.kind === "hook"
-      ? hookManifestSchema.parse(
-          parse(await readFile(join(tree.path, "hook.yaml"), "utf8")),
-        ).name
-      : basename(tree.path);
+  const entries = await readDirectory(tree.path, runtime);
 
   return {
     type: "package",
     asset,
     name,
-    entries: await readDirectory(tree.path, runtime),
+    entries:
+      name === asset.name ? entries : renamePackage(asset.kind, entries, name),
   };
 }
 
-function definitionCopy(asset: NamedAsset, { state }: Machine): LocalCopy {
+function definitionCopy(
+  asset: NamedAsset,
+  name: string,
+  { state }: Machine,
+): LocalCopy {
   const definition = mcpDefinitionSchema.safeParse(
     state.mcpDefinitions?.[asset.id],
   );
@@ -118,29 +132,82 @@ function definitionCopy(asset: NamedAsset, { state }: Machine): LocalCopy {
   return {
     type: "definition",
     asset,
-    name: asset.name,
+    name,
     text: stringify(definition.data),
   };
 }
 
+const needsName = (asset: NamedAsset, message: string) => {
+  const { command } = assetKinds[asset.kind];
+
+  return new CliError(
+    message,
+    `barndog ${command} keep ${asset.name} --as <new-name>`,
+    { choice: "Keep it under a new name" },
+  );
+};
+
+/** Refuses a name the developer's own local assets already have. */
 async function assertNamesFree(
   copies: readonly LocalCopy[],
   folder: string,
   runtime: RuntimeContext,
 ) {
   for (const { asset, name } of copies) {
-    if (asset.kind !== "mcp") {
-      await assertFree(
-        join(folder, assetPath("org", asset.kind, name)),
-        asset.kind,
-        name,
-      );
-    } else if ((await localMcpNamed(name, runtime)) !== null) {
-      throw new CliError(
-        `A local MCP server named ${name} already exists.`,
-        `barndog mcp remove ${name}`,
+    const taken =
+      asset.kind === "mcp"
+        ? (await localMcpNamed(name, runtime)) !== null
+        : await ifExists(
+            stat(join(folder, assetPath("org", asset.kind, name))),
+          );
+
+    if (taken) {
+      throw needsName(
+        asset,
+        `You already have your own ${assetKinds[asset.kind].one} named ${name}, so ${name === asset.name ? "the one that was shared with you needs another name" : "choose another name"}.`,
       );
     }
+  }
+}
+
+/**
+ * Refuses a new name the kept asset couldn't install under. Sync would skip
+ * it there, after the version it replaces is gone.
+ */
+async function assertInstallable(
+  asset: NamedAsset,
+  name: string,
+  { settings, state }: Machine,
+  runtime: RuntimeContext,
+) {
+  const { kind } = asset;
+  if (kind === "hook") {
+    // Hooks don't share a namespace, so only the shape matters.
+    const { validName, nameRule } = assetKinds.hook;
+    if (!validName(name)) {
+      throw needsName(asset, `${nameRule}.`);
+    }
+
+    return;
+  }
+
+  const others = [...(await installedAssets(state))].filter(
+    ([id]) => id !== asset.id,
+  );
+
+  const problem = await nameProblem(name, {
+    kind,
+    byBarnDog: others.some(
+      ([, other]) => other.kind === kind && other.name === name,
+    ),
+    in: placeFinder(
+      { harnesses: settings.harnesses, state, reserved: undefined },
+      runtime,
+    ),
+  });
+
+  if (problem) {
+    throw needsName(asset, problem);
   }
 }
 
@@ -150,8 +217,6 @@ async function writeCopy(
   runtime: RuntimeContext,
 ) {
   if (copy.type === "package") {
-    // An empty folder may be there; the writer wants to create it.
-    await rm(path, { recursive: true, force: true });
     await mkdir(dirname(path), { recursive: true });
     await writePackage(path, copy.entries, runtime);
 
@@ -167,22 +232,19 @@ async function writeCopy(
  * anything fails, the copies go and the selection is what it was.
  */
 async function replaceWithCopies(
-  assets: readonly NamedAsset[],
+  assets: readonly { asset: NamedAsset; name: string }[],
   machine: Machine,
   selectionChange: (settings: Settings) => Settings,
   runtime: RuntimeContext,
 ): Promise<KeepResult> {
-  const { settings, state } = machine;
-
-  // Sync replaces the installed folders, so it must be allowed to.
-  await assertInstalledUntouched(state.installed, settings, runtime);
-
+  const { settings } = machine;
   const copies: LocalCopy[] = [];
-  for (const asset of assets) {
+  for (const { asset, name } of assets) {
+    const { kind } = asset;
     copies.push(
-      asset.kind === "mcp"
-        ? definitionCopy(asset, machine)
-        : await packageCopy(asset, machine, runtime),
+      kind === "mcp"
+        ? definitionCopy(asset, name, machine)
+        : await packageCopy({ ...asset, kind }, name, machine, runtime),
     );
   }
 
@@ -212,19 +274,37 @@ async function replaceWithCopies(
     }
 
     const model = await localRepoSource(workspace, runtime).model();
-    for (const { copy } of placed.filter(
-      ({ copy }) => copy.asset.kind === "mcp",
-    )) {
-      servers.push({
-        from: copy.asset.id,
-        to: defined(
-          model.assets.find(
-            (asset) => asset.path === assetPath("org", "mcp", copy.name),
-          )?.id,
-          `The local folder has no ${copy.name} after writing it`,
+    const kept = placed.map(({ copy, path }): KeptAsset => {
+      const { id } = defined(
+        model.assets.find(
+          (asset) =>
+            asset.path === assetPath("org", copy.asset.kind, copy.name),
         ),
-      });
-    }
+        `The local folder has no ${copy.name} after writing it`,
+      );
+
+      const problem = model.invalid.get(id);
+      if (problem) {
+        throw new CliError(
+          `BarnDog can't use the installed copy of ${copy.asset.name}, which was edited by hand: ${problem}`,
+          "Fix that, then keep it again.",
+        );
+      }
+
+      return {
+        id,
+        replaces: copy.asset.id,
+        kind: copy.asset.kind,
+        name: copy.name,
+        path,
+      };
+    });
+
+    servers.push(
+      ...kept
+        .filter(({ kind }) => kind === "mcp")
+        .map(({ id, replaces }) => ({ from: replaces, to: id })),
+    );
 
     if (servers.length) {
       await carry(servers);
@@ -233,13 +313,10 @@ async function replaceWithCopies(
     await saveSettings(selectionChange(latest), runtime.home);
 
     return {
-      kept: placed.map(({ copy, path }) => ({
-        kind: copy.asset.kind,
-        name: copy.name,
-        path,
-      })),
+      kept,
       events: await synchronize(undefined, runtime, undefined, {
         prompt: false,
+        replaced: new Set(kept.map(({ replaces }) => replaces)),
       }),
     };
   } catch (error) {
@@ -280,15 +357,48 @@ async function readMachine(runtime: RuntimeContext): Promise<Machine> {
   return { settings, state: await readState(runtime.home) };
 }
 
-/** Keeps one asset that is no longer shared, by its name or ID. */
+/** Why there is nothing to keep under `target`. */
+async function nothingToKeep(
+  { kind, name }: KeepTarget,
+  { catalog, events }: Awaited<ReturnType<typeof offers>>,
+  runtime: RuntimeContext,
+) {
+  const { one, command } = assetKinds[kind];
+  const named = (asset: { kind: AssetKind; name: string; id: string }) =>
+    asset.kind === kind && [asset.name, asset.id].includes(name);
+
+  if (catalog?.assets.some(named)) {
+    return new CliError(
+      `${name} is still shared with you, so it keeps updating.`,
+      `barndog ${command} fork ${name} --target me`,
+      { choice: "Make a separate copy of it" },
+    );
+  }
+
+  const deleted = [
+    ...events.flatMap((event) =>
+      event.type === "deleted" ? [event.asset] : [],
+    ),
+    ...(await deletedAssets(runtime.home)),
+  ].find(named);
+
+  return deleted
+    ? new CliError(`${deleted.name} was deleted from your workspace.`)
+    : new CliError(
+        `No ${one} named ${name} is installed on this machine.`,
+        `barndog ${command} list`,
+      );
+}
+
+/** Keeps one asset that is no longer shared. */
 export function keepAsset(
-  target: { kind: AssetKind; name: string },
+  target: KeepTarget,
   runtime: RuntimeContext,
 ): Promise<KeepResult> {
   return locked(runtime, async () => {
     const machine = await readMachine(runtime);
-    const events = await lostHere(machine, runtime);
-    const lost = events.flatMap((event) => {
+    const offered = await offers(machine, runtime);
+    const lost = offered.events.flatMap((event) => {
       if (event.type === "lost-access") {
         return [event.asset];
       }
@@ -296,22 +406,37 @@ export function keepAsset(
       return event.type === "lost-set" ? event.assets : [];
     });
 
-    const asset = lost.find(
-      ({ kind, name, id }) =>
-        kind === target.kind && [name, id].includes(target.name),
-    );
+    const matches = [
+      ...new Map(
+        lost
+          .filter(
+            ({ kind, name, id }) =>
+              kind === target.kind && [name, id].includes(target.name),
+          )
+          .map((asset) => [asset.id, asset]),
+      ).values(),
+    ];
 
+    const [asset] = matches;
     if (!asset) {
-      const { one, command } = assetKinds[target.kind];
+      throw await nothingToKeep(target, offered, runtime);
+    }
 
+    const { many, command } = assetKinds[target.kind];
+    if (matches.length > 1) {
       throw new CliError(
-        `No ${one} named ${target.name} on this machine has stopped being shared with you. One that is still shared keeps updating; to get your own copy of it, fork it.`,
-        `barndog ${command} fork ${target.name} --target me`,
+        `${matches.length} ${many} named ${target.name} are no longer shared with you. Say which one by its ID: ${matches.map(({ id }) => id).join(", ")}.`,
+        `barndog ${command} keep ${asset.id}`,
       );
     }
 
+    const name = target.as ?? asset.name;
+    if (name !== asset.name) {
+      await assertInstallable(asset, name, machine, runtime);
+    }
+
     return replaceWithCopies(
-      [asset],
+      [{ asset, name }],
       machine,
       (settings) => deselected(settings, [asset]),
       runtime,
@@ -327,7 +452,8 @@ export function keepSet(
   return locked(runtime, async () => {
     const machine = await readMachine(runtime);
     const { type, value } = splitOrigin(origin);
-    const lost = (await lostHere(machine, runtime)).flatMap((event) =>
+    const { events } = await offers(machine, runtime);
+    const lost = events.flatMap((event) =>
       event.type === "lost-set" &&
       event.scope.type === type &&
       event.scope.id === value
@@ -344,7 +470,7 @@ export function keepSet(
     }
 
     return replaceWithCopies(
-      set.assets,
+      set.assets.map((asset) => ({ asset, name: asset.name })),
       machine,
       (settings) => {
         const next = deselected(settings, set.assets);

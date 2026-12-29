@@ -312,7 +312,8 @@ export function registerKeep(
     .description(
       `Make your own copy of an installed ${one} that's no longer shared with you`,
     )
-    .action(async (name: string) => {
-      writeKept(context, await context.keepAsset({ kind, name }));
+    .option("--as <name>", "Keep it under a new name")
+    .action(async (name: string, options: { as?: string }) => {
+      writeKept(context, await context.keepAsset({ kind, name, ...options }));
     });
 }

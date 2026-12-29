@@ -8,15 +8,13 @@ import {
 import type { Notice } from "../features/environment/notices.js";
 import { bold, dim, warn } from "./format.js";
 
-/** One aligned line per choice: what it does, then its command. */
-export function choiceLines(choices: readonly Choice[], indent: string) {
-  const width = Math.max(0, ...choices.map(({ label }) => label.length));
-
-  return choices.map(
-    ({ label, command }) =>
-      `${indent}${dim(`${label}:`.padEnd(width + 1))} ${bold(command)}`,
-  );
-}
+/** Each choice after an empty line: what it does, then its command on a line of its own. */
+export const choiceLines = (choices: readonly Choice[], indent: string) =>
+  choices.flatMap(({ label, command }) => [
+    "",
+    `${indent}${dim(`${label}:`)}`,
+    `${indent}${bold(command)}`,
+  ]);
 
 export const unavailableLines = (
   event: UnavailableEvent,

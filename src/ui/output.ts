@@ -26,6 +26,7 @@ import {
   dim,
   heading,
   hint,
+  inSentence,
   json,
   ok,
   plural,
@@ -204,7 +205,7 @@ function rows(events: SyncEvent[]): Row[] {
         action: "skipped",
         kind: event.kind,
         name: event.skipped.name,
-        note: `${event.skipped.origin}: name taken by ${event.installed.origin}`,
+        note: `${event.skipped.origin}: name taken by ${inSentence(event.installed.origin)}`,
       });
     } else if (event.type === "native") {
       add({
@@ -419,7 +420,7 @@ function problemLines(
   if (event.type === "clash") {
     return [
       "",
-      `${warn("!")} ${assetKinds[event.kind].one} ${bold(event.skipped.name)} from ${event.skipped.origin} was skipped: ${event.installed.origin} already installs one with that name.`,
+      `${warn("!")} ${assetKinds[event.kind].one} ${bold(event.skipped.name)} from ${event.skipped.origin} was skipped: ${inSentence(event.installed.origin)} already installs one with that name.`,
       `  ${hint(`barndog ${assetKinds[event.kind].command} rename ${event.skipped.name} --origin ${event.skipped.origin} --as ${event.skipped.rename}`, "Fix")}`,
     ];
   }
@@ -428,7 +429,13 @@ function problemLines(
 }
 
 /** A failure as people read it: what happened, how to fix it, and the command that does. */
-type ErrorDescription = { message: string; fix?: string; command?: string };
+type ErrorDescription = {
+  message: string;
+  fix?: string;
+  command?: string;
+  /** What `fix` does, when it is a choice rather than the fix. */
+  choice?: string;
+};
 
 export function describeError(error: unknown): ErrorDescription {
   if (error instanceof LoginRequiredError) {
@@ -443,7 +450,12 @@ export function describeError(error: unknown): ErrorDescription {
   }
 
   if (error instanceof CliError) {
-    return { message: error.message, fix: error.hint, command: error.command };
+    return {
+      message: error.message,
+      fix: error.hint,
+      command: error.command,
+      choice: error.choice,
+    };
   }
 
   if (
@@ -464,7 +476,16 @@ export function describeError(error: unknown): ErrorDescription {
  */
 export function renderError(error: unknown): string {
   const stream = process.stderr;
-  const { message, fix, command } = describeError(error);
+  const { message, fix, command, choice } = describeError(error);
+  if (choice && fix) {
+    return [
+      `${danger("✖", stream)} ${message}`,
+      "",
+      `  ${styleText("dim", `${choice}:`, { stream })}`,
+      `  ${styleText("bold", fix, { stream })}`,
+    ].join("\n");
+  }
+
   const line = (label: string, text: string, style: "bold" | "reset") =>
     `\n  ${styleText("dim", label, { stream })} ${styleText(style, text, { stream })}`;
 

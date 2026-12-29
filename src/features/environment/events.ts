@@ -45,7 +45,7 @@ export type ForeignEvent = {
   rename?: string;
 };
 
-const namedAssetSchema = z.object({
+export const namedAssetSchema = z.object({
   id: z.string(),
   kind: z.enum([...packageKindList, "mcp"]),
   name: z.string(),

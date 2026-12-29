@@ -129,7 +129,7 @@ async function installThenUnselect(t: Parameters<typeof cloud>[0]) {
   return server;
 }
 
-test("unselected installed assets are reported as removing, under their installed names", async (t) => {
+test("unselected installed assets are reported as removing, under their own names", async (t) => {
   const server = await installThenUnselect(t);
 
   const result = await inventory(testRuntime(server.home));
@@ -144,11 +144,11 @@ test("unselected installed assets are reported as removing, under their installe
   ).toEqual(
     expect.arrayContaining([
       { id: ID, kind: "skill", name: "release-notes", state: "removing" },
-      // Hook folders always carry their origin (hookFolders() in names.ts).
+      // Not org-acme-…, the folder hookFolders() in names.ts gives it.
       {
         id: HOOK_ID,
         kind: "hook",
-        name: "org-acme-release-notes",
+        name: "release-notes",
         state: "removing",
       },
     ]),

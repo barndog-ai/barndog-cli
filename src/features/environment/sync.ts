@@ -1,5 +1,5 @@
 import type { RuntimeContext } from "../../runtime.js";
-import { basename, dirname, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { readState } from "../../config/state.js";
 import {
   readSettings,
@@ -27,7 +27,7 @@ import { pruneCache } from "../workspace/packages.js";
 import { followImports } from "../imports/local.js";
 import { localOverlay } from "../workspace/overlay.js";
 import { openWorkspaceSource } from "../workspace/workspace-source.js";
-import { settleUnavailable } from "./unavailable.js";
+import { installedAssets, settleUnavailable } from "./unavailable.js";
 import { finishMoves } from "./moves.js";
 import { keptValues } from "./kept-values.js";
 import {
@@ -74,6 +74,8 @@ export type SyncOptions = {
   /** How a repo-backed workspace looks for new commits. */
   refresh?: RefreshPolicy;
   source?: WorkspaceSource;
+  /** Assets whose installed copy may go even when edited by hand, because a copy of it was made. */
+  replaced?: ReadonlySet<string>;
 };
 
 /** The CLI registers terminal prompts here; library callers default to skipping. */
@@ -182,10 +184,11 @@ export async function synchronize(
     ({ source, catalog, selection } = moves);
     const overlay = localOverlay(settings, runtime);
 
+    const installedHere = await installedAssets(before);
     const available = settleUnavailable({
       catalog,
       selection,
-      state: before,
+      installed: installedHere,
       hidesAssets: !!source && "server" in source.journal,
     });
 
@@ -297,13 +300,27 @@ export async function synchronize(
     native.push(...startupEntries(settings, runtime, { knowledge: !!source }));
 
     const nativeName = entryNames([
-      ...installedState.map((t) => [t.id, basename(t.path)] as const),
+      ...[...installedHere].map(([id, { name }]) => [id, name] as const),
       // Still known after being deselected, unlike the effective set below.
       ...catalog.assets.map((a) => [a.id, a.name] as const),
       ...effective.assets.map((e) => [e.asset.id, e.asset.name] as const),
     ]);
 
-    await assertInstalledUntouched(installedState, settings, runtime);
+    const offered = new Set(catalog.assets.map((asset) => asset.id));
+    await assertInstalledUntouched(
+      installedState.filter((tree) => !options.replaced?.has(tree.id)),
+      settings,
+      runtime,
+      (id) => {
+        const kept = available.kept.has(id) && installedHere.get(id);
+        if (kept) {
+          return { type: "lost-access", name: kept.name };
+        }
+
+        return { type: offered.has(id) ? "offered" : "gone" };
+      },
+    );
+
     const installedFolders = await treeWrites(installedState, trees, runtime);
     const links = await linkWrites(
       before.links,
