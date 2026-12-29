@@ -219,7 +219,7 @@ describe("a sync that changed nothing", () => {
 
     expect(renderSyncOutput([cantRun("lint", "claude")], uiRuntime)).toEqual([
       TITLE,
-      "! Sync complete",
+      "✔ Sync complete",
       "Nothing else changed.",
       "",
       "! 1 Hook can't run in a tool it's written for.",
@@ -302,12 +302,12 @@ describe("internal entries", () => {
 });
 
 describe("notices", () => {
-  test("a notice makes a sync incomplete: it warns and says only that nothing else changed", () => {
+  test("a notice leaves the sync successful: it warns below and says only that nothing else changed", () => {
     expect(
       renderSyncOutput([{ type: "notice", message: "Cached" }], uiRuntime),
     ).toEqual([
       TITLE,
-      "! Sync complete",
+      "✔ Sync complete",
       "Nothing else changed.",
       "",
       "! Cached",
@@ -315,14 +315,14 @@ describe("notices", () => {
     ]);
   });
 
-  test("a notice in a preview is incomplete too", () => {
+  test("a notice in a preview warns below it too", () => {
     expect(
       renderSyncOutput([{ type: "notice", message: "Cached" }], uiRuntime, {
         preview: true,
       }),
     ).toEqual([
       TITLE,
-      "! Preview",
+      "✔ Preview",
       "Nothing else changed.",
       "",
       "! Cached",
@@ -351,7 +351,7 @@ describe("notices", () => {
       ),
     ).toEqual([
       TITLE,
-      "! Sync complete",
+      "✔ Sync complete",
       "Nothing else changed.",
       "",
       "! RESOLVE_SCRIPT_API has no value here, so davinci-resolve can't use it. BarnDog doesn't keep it and it isn't set in this shell. Coding tools opened outside a terminal may not see your shell's variables either.",
@@ -376,7 +376,7 @@ describe("notices", () => {
       uiRuntime,
     );
 
-    expect(lines.filter((line) => line.startsWith("!"))).toHaveLength(2);
+    expect(lines.filter((line) => line.startsWith("!"))).toHaveLength(1);
     expect(lines).toContain("    dup  A_KEY, B_KEY, C_KEY");
     expect(lines).toContain("  Fix: barndog mcp env set dup");
   });
@@ -400,7 +400,7 @@ describe("notices", () => {
       TITLE,
       "  + installed  mcp  server  Claude Code",
       "",
-      "! Sync complete · 1 installed",
+      "✔ Sync complete · 1 installed",
       "A restart of your coding tools may be required to pick up the changes.",
       "",
       "! Cached",
