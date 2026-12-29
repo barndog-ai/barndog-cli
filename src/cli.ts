@@ -89,7 +89,7 @@ try {
 if (!asJson && process.stderr.isTTY) {
   try {
     for (const line of renderNotices(await takeNotices(runtime))) {
-      console.error(line);
+      printError(line);
     }
   } catch {
     // They stay saved for the next command.
