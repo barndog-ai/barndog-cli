@@ -123,6 +123,7 @@ import type {
   Promotion,
   PromoteInput,
 } from "../features/discovery/index.js";
+import type { KeepResult, KeepTarget } from "../features/migration/keep.js";
 import type {
   PromoteRequest,
   PromoteResult,
@@ -202,6 +203,8 @@ type FeatureFunctions = {
     target: AssetIds & Overrides,
   ) => Promise<SelectionOutcome>;
   renameAsset: (target: AssetRename) => Promise<Applied>;
+  keepAsset: (target: KeepTarget) => Promise<KeepResult>;
+  keepSet: (origin: string) => Promise<KeepResult>;
   listSets: () => Promise<SetsList>;
   previewSet: (origin: string) => Promise<SetPreview>;
   installSet: (options: SetSelection) => Promise<SelectionOutcome>;

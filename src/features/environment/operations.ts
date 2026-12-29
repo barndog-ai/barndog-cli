@@ -33,6 +33,8 @@ import type { ApiScope } from "../server/origin.js";
 import { matchesOrigin, scopes } from "../server/origin.js";
 import { locked } from "./transaction.js";
 import { installedNames, synchronize } from "./sync.js";
+import { installedAssets } from "./unavailable.js";
+import { readState } from "../../config/state.js";
 import type { WorkspaceSource } from "../workspace/source.js";
 import { openRepoSource } from "../workspace/workspace-source.js";
 import {
@@ -344,14 +346,46 @@ async function applyChange(
 }
 
 /**
- * The asset `target` names for `change`. Anything but install also accepts the
- * UUID of an asset that's no longer in the catalog, so it can still be cleaned up.
+ * The ID of an asset the catalog no longer lists, from its UUID or, while it's
+ * still installed, its name.
  */
-function assetId(
+async function unlistedAssetId(
+  { catalog, runtime }: Workspace,
+  target: AssetTarget,
+): Promise<string | undefined> {
+  if (z.uuidv4().safeParse(target.name).success) {
+    return target.name;
+  }
+
+  if (target.origin) {
+    return undefined;
+  }
+
+  const listed = new Set(catalog.assets.map((asset) => asset.id));
+  const installed = await installedAssets(await readState(runtime.home));
+
+  return only(
+    [...installed]
+      .filter(
+        ([id, asset]) =>
+          asset.kind === target.kind &&
+          asset.name === target.name &&
+          !listed.has(id),
+      )
+      .map(([id]) => id),
+  );
+}
+
+/**
+ * The asset `target` names for `change`. Anything but install also accepts the
+ * name or UUID of an asset that's no longer in the catalog, so it can still be
+ * cleaned up.
+ */
+async function assetId(
   workspace: Workspace,
   target: AssetTarget,
   change: AssetChange | "rename",
-) {
+): Promise<string> {
   const { settings, catalog, identity } = workspace;
   const command = `barndog ${assetKinds[target.kind].command} ${change}`;
   const localNames = settings.localNames ?? {};
@@ -368,12 +402,12 @@ function assetId(
     ? named.filter((a) => matchesOrigin(a.origin, origin, identity))
     : named;
 
-  const staleId =
-    change !== "install" && z.uuidv4().safeParse(target.name).success
-      ? target.name
-      : undefined;
+  const id =
+    only(matches)?.id ??
+    (matches.length || change === "install"
+      ? undefined
+      : await unlistedAssetId(workspace, target));
 
-  const id = only(matches)?.id ?? staleId;
   const [first] = matches;
   if (!id && first && matches.length > 1) {
     throw new CliError(
@@ -425,7 +459,7 @@ export function changeAsset(
   runtime: RuntimeContext,
 ): Promise<SelectionOutcome> {
   return withLockedWorkspace(runtime, async (workspace) => {
-    const id = assetId(workspace, target, change);
+    const id = await assetId(workspace, target, change);
     if (change === "enable") {
       requireSelected(workspace, target, id);
     }
@@ -486,7 +520,7 @@ export async function renameAsset(
 
   return withLockedWorkspace(runtime, async (workspace) => {
     const { settings, catalog, current } = workspace;
-    const id = assetId(workspace, target, "rename");
+    const id = await assetId(workspace, target, "rename");
     const asset = catalog.assets.find((a) => a.id === id);
     const names = {
       ...(settings.localNames ?? {}),

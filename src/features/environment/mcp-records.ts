@@ -102,3 +102,22 @@ export async function mcpRecords(input: {
 
   return records;
 }
+
+/**
+ * The full definition of every recorded server, by asset ID, so `mcp keep` can
+ * still make a local copy once the workspace stops sharing it. Definitions
+ * name secret variables, never their values.
+ */
+export function mcpDefinitions(
+  records: readonly McpServerRecord[],
+  staged: ReadonlyMap<string, McpDefinition>,
+  previous: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return Object.fromEntries(
+    records.flatMap(({ id }) => {
+      const definition = staged.get(id) ?? previous[id];
+
+      return definition ? [[id, definition]] : [];
+    }),
+  );
+}

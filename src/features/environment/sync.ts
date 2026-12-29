@@ -1,5 +1,5 @@
 import type { RuntimeContext } from "../../runtime.js";
-import { basename, dirname, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { readState } from "../../config/state.js";
 import {
   readSettings,
@@ -20,13 +20,14 @@ import {
   type ReservedName,
 } from "./foreign-names.js";
 import { stageAssets } from "./stage.js";
-import { mcpRecords } from "./mcp-records.js";
+import { mcpDefinitions, mcpRecords } from "./mcp-records.js";
 import { assertSupportedConfigHomes, startupEntries } from "./own-entries.js";
 import { resolveAssets } from "../asset-selection/index.js";
 import { pruneCache } from "../workspace/packages.js";
 import { followImports } from "../imports/local.js";
 import { localOverlay } from "../workspace/overlay.js";
 import { openWorkspaceSource } from "../workspace/workspace-source.js";
+import { installedAssets, settleUnavailable } from "./unavailable.js";
 import { finishMoves } from "./moves.js";
 import { keptValues } from "./kept-values.js";
 import {
@@ -73,6 +74,8 @@ export type SyncOptions = {
   /** How a repo-backed workspace looks for new commits. */
   refresh?: RefreshPolicy;
   source?: WorkspaceSource;
+  /** Assets whose installed copy may go even when edited by hand, because a copy of it was made. */
+  replaced?: ReadonlySet<string>;
 };
 
 /** The CLI registers terminal prompts here; library callers default to skipping. */
@@ -181,17 +184,22 @@ export async function synchronize(
     ({ source, catalog, selection } = moves);
     const overlay = localOverlay(settings, runtime);
 
-    const invalid: ReadonlyMap<string, string> = source
-      ? await source.invalidAssets()
-      : new Map();
+    const installedHere = await installedAssets(before);
+    const available = settleUnavailable({
+      catalog,
+      selection,
+      installed: installedHere,
+      hidesAssets: !!source && "server" in source.journal,
+    });
+
+    ({ catalog, selection } = available);
+
+    const invalid: ReadonlyMap<string, string> = new Map([
+      ...((await source?.invalidAssets()) ?? []),
+      ...available.kept,
+    ]);
 
     let effective = resolveAssets(catalog, selection);
-    if (effective.diagnostics.length) {
-      throw new CliError(
-        `Some selected assets or scopes are no longer available; nothing was changed: ${effective.diagnostics.map((d) => (d.type === "missing-asset" ? d.assetId : `${d.scope.type}/${d.scope.id}`)).join(", ")}`,
-        "barndog status",
-      );
-    }
 
     const events: SyncEvent[] = [
       ...new Set([
@@ -205,6 +213,8 @@ export async function synchronize(
       type: "notice",
       message,
     }));
+
+    events.push(...available.events);
 
     const ask = resolvers(options);
     const savedNames = settings.localNames ?? {};
@@ -280,17 +290,37 @@ export async function synchronize(
       source,
     });
 
-    events.push(...staged.events);
+    // What stays without access has its own event, with the reason and the choices.
+    events.push(
+      ...staged.events.filter(
+        (event) => event.type !== "invalid" || !available.kept.has(event.id),
+      ),
+    );
+
     native.push(...startupEntries(settings, runtime, { knowledge: !!source }));
 
     const nativeName = entryNames([
-      ...installedState.map((t) => [t.id, basename(t.path)] as const),
+      ...[...installedHere].map(([id, { name }]) => [id, name] as const),
       // Still known after being deselected, unlike the effective set below.
       ...catalog.assets.map((a) => [a.id, a.name] as const),
       ...effective.assets.map((e) => [e.asset.id, e.asset.name] as const),
     ]);
 
-    await assertInstalledUntouched(installedState, settings, runtime);
+    const offered = new Set(catalog.assets.map((asset) => asset.id));
+    await assertInstalledUntouched(
+      installedState.filter((tree) => !options.replaced?.has(tree.id)),
+      settings,
+      runtime,
+      (id) => {
+        const kept = available.kept.has(id) && installedHere.get(id);
+        if (kept) {
+          return { type: "lost-access", name: kept.name };
+        }
+
+        return { type: offered.has(id) ? "offered" : "gone" };
+      },
+    );
+
     const installedFolders = await treeWrites(installedState, trees, runtime);
     const links = await linkWrites(
       before.links,
@@ -314,7 +344,17 @@ export async function synchronize(
         kind: "file",
         path: stateFile,
         before: rawState,
-        after: stateText({ links: desired, native, trees, mcpServers }),
+        after: stateText({
+          links: desired,
+          native,
+          trees,
+          mcpServers,
+          mcpDefinitions: mcpDefinitions(
+            mcpServers,
+            staged.definitions,
+            before.mcpDefinitions,
+          ),
+        }),
       },
     ];
 

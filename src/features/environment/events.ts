@@ -1,3 +1,6 @@
+import { z } from "zod";
+
+import { packageKindList } from "../../config/selection.js";
 import type { Link } from "../../config/state.js";
 import { adapters } from "../../harnesses/registry.js";
 import type { Harness } from "../../harnesses/types.js";
@@ -42,6 +45,55 @@ export type ForeignEvent = {
   rename?: string;
 };
 
+export const namedAssetSchema = z.object({
+  id: z.string(),
+  kind: z.enum([...packageKindList, "mcp"]),
+  name: z.string(),
+});
+
+/** An asset installed on this machine that the workspace no longer offers. */
+export type NamedAsset = z.infer<typeof namedAssetSchema>;
+
+/**
+ * Something selected that the workspace no longer offers. Background syncs
+ * save these in `notices.json`, so the shape is part of the public surface.
+ */
+export const unavailableEventSchema = z.discriminatedUnion("type", [
+  /** Deleted from the workspace: sync takes it off this machine. */
+  z.object({ type: z.literal("deleted"), asset: namedAssetSchema }),
+  /** The developer lost access: the installed version stays, without updates. */
+  z.object({ type: z.literal("lost-access"), asset: namedAssetSchema }),
+  /** Selected, never installed here, and not offered any more; nothing knows its name. */
+  z.object({
+    type: z.literal("not-installed"),
+    id: z.string(),
+    /** Whether it was deleted, so it also left the selection. */
+    deleted: z.boolean(),
+  }),
+  /**
+   * A subscribed set the developer lost access to. `assets` stay installed;
+   * with several such sets, each lists them all, since nothing records which
+   * set installed what.
+   */
+  z.object({
+    type: z.literal("lost-set"),
+    scope: z.object({ type: z.enum(["org", "team", "repo"]), id: z.string() }),
+    assets: z.array(namedAssetSchema),
+  }),
+]);
+
+export type UnavailableEvent = z.infer<typeof unavailableEventSchema>;
+
+const unavailableTypes: readonly string[] = [
+  "deleted",
+  "lost-access",
+  "not-installed",
+  "lost-set",
+] satisfies UnavailableEvent["type"][];
+
+export const isUnavailable = (event: SyncEvent): event is UnavailableEvent =>
+  unavailableTypes.includes(event.type);
+
 /** One thing a sync did or noticed, reported to the user in order. */
 export type SyncEvent =
   | {
@@ -73,9 +125,11 @@ export type SyncEvent =
   /** A value a version 1 `secrets.json` kept that no MCP server has yet. */
   | { type: "unassigned-value"; variable: string }
   | { type: "notice"; message: string }
+  | UnavailableEvent
   | KeptValuesEvent
   | {
       type: "invalid";
+      id: string;
       kind: "skill" | "mcp" | "hook";
       name: string;
       reason: string;
@@ -142,4 +196,80 @@ export function foreignFixes(event: ForeignEvent): ForeignFixes {
       : undefined,
     adopt: `barndog adopt --only ${event.keys.join(" ")}`,
   };
+}
+
+/** What an unavailable asset or set means, as sentences; `preview` before a sync has acted on it. */
+export function unavailableMessage(
+  event: UnavailableEvent,
+  { preview = false } = {},
+): string {
+  switch (event.type) {
+    case "deleted":
+      return `${event.asset.name} was deleted from your workspace${preview ? ". The next sync removes it from this machine" : " and removed from this machine"}.`;
+    case "lost-access":
+      return `${event.asset.name} is no longer shared with you. You keep the version you have, without updates.`;
+    case "not-installed":
+      return event.deleted
+        ? "An asset you selected was deleted from your workspace, so it's no longer selected."
+        : `An asset you selected (${event.id}) isn't shared with you any more, so it wasn't installed.`;
+    case "lost-set": {
+      const count = event.assets.length;
+      if (!count) {
+        return "A set you subscribe to isn't available to you any more.";
+      }
+
+      return `A set you subscribe to isn't available to you any more. What it installed stays, without updates: ${event.assets.map((asset) => asset.name).join(", ")}.`;
+    }
+  }
+}
+
+/** One way to settle something unavailable, and the command that does it. */
+export type Choice = { label: string; command: string };
+
+/** The ways to settle an unavailable asset or set; none when sync already did. */
+export function unavailableChoices(event: UnavailableEvent): Choice[] {
+  switch (event.type) {
+    case "deleted":
+      return [];
+    case "lost-access": {
+      const command = `barndog ${assetKinds[event.asset.kind].command}`;
+
+      return [
+        {
+          label: "Keep it as your own",
+          command: `${command} keep ${event.asset.name}`,
+        },
+        {
+          label: "Remove it",
+          command: `${command} remove ${event.asset.name}`,
+        },
+      ];
+    }
+
+    case "not-installed":
+      return event.deleted
+        ? []
+        : [
+            {
+              label: "Take it off your list",
+              // Its kind is unknown, and any group removes an asset by its ID.
+              command: `barndog skills remove ${event.id}`,
+            },
+          ];
+    case "lost-set": {
+      const scope = `${event.scope.type}/${event.scope.id}`;
+
+      return [
+        ...(event.assets.length
+          ? [
+              {
+                label: "Keep its assets as your own",
+                command: `barndog sets keep ${scope}`,
+              },
+            ]
+          : []),
+        { label: "Unsubscribe", command: `barndog sets remove ${scope}` },
+      ];
+    }
+  }
 }

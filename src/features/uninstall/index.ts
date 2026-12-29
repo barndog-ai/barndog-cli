@@ -138,7 +138,13 @@ async function removeEntries(
       kind: "file",
       path: stateFile,
       before: await fileText(stateFile),
-      after: stateText({ links: [], native: [], trees: [], mcpServers: [] }),
+      after: stateText({
+        links: [],
+        native: [],
+        trees: [],
+        mcpServers: [],
+        mcpDefinitions: {},
+      }),
     },
   ];
 

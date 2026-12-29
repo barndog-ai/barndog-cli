@@ -25,7 +25,13 @@ export type NamedAsset = {
   id: string;
   kind: NamedKind;
   name: string;
-  origin: { type: string; slug?: string; id?: string; localOnly?: boolean };
+  origin: {
+    type: string;
+    slug?: string;
+    id?: string;
+    localOnly?: boolean;
+    notShared?: boolean;
+  };
   /** Currently owns its installed name on this machine. */
   installed: boolean;
   /** Local folder Skills are linked directly and keep their own name. */

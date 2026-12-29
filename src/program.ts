@@ -59,6 +59,7 @@ import { doctor } from "./features/doctor/index.js";
 import { repoStatus, workspaceUrl } from "./features/inspection/index.js";
 import { validateFolder } from "./features/workspace/assets.js";
 import { migrate } from "./features/migration/migrate.js";
+import { keepAsset, keepSet } from "./features/migration/keep.js";
 import { listLocalAssets, moveLocalAssets } from "./features/migration/move.js";
 import { adoptNative } from "./features/adoption/adopt.js";
 import { undoAdoption } from "./features/adoption/undo.js";
@@ -223,6 +224,7 @@ const assetGroups: [string, string[]][] = [
       "enable",
       "disable",
       "rename",
+      "keep",
     ],
   ],
   ["Share:", ["fork", "promote"]],
@@ -515,6 +517,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
       ((change, target) => changeAssets(change, target, runtime)),
     renameAsset:
       options.renameAsset ?? ((target) => renameAsset(target, runtime)),
+    keepAsset: options.keepAsset ?? ((target) => keepAsset(target, runtime)),
+    keepSet: options.keepSet ?? ((origin) => keepSet(origin, runtime)),
     listSets: options.listSets ?? (() => listSets(runtime)),
     previewSet: options.previewSet ?? ((origin) => previewSet(origin, runtime)),
     installSet:

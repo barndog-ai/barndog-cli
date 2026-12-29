@@ -113,13 +113,21 @@ export async function selectOrigin(
   return match;
 }
 
+/** How an asset the developer lost access to is labeled where others show their scope. */
+export const NOT_SHARED = "no longer shared";
+
 /** Human scope label such as local, org, team/engineering, repo/web or dev/john. */
 export function originLabel(origin: {
   type: string;
   slug?: string | null;
   id?: string;
   localOnly?: boolean;
+  notShared?: boolean;
 }): string {
+  if (origin.notShared) {
+    return NOT_SHARED;
+  }
+
   if (origin.localOnly || origin.type === "local") {
     return "local";
   }

@@ -17,7 +17,17 @@ import { friendlyMessage } from "../errors.js";
 import { adapters, type Harness } from "../harnesses/registry.js";
 import type { RuntimeContext } from "../runtime.js";
 import { originLabel } from "../features/server/origin.js";
-import { bold, dim, fields, pad, table, visibleWidth, warn } from "./format.js";
+import {
+  bold,
+  dim,
+  fields,
+  inSentence,
+  ONE_NOT_SHARED,
+  pad,
+  table,
+  visibleWidth,
+  warn,
+} from "./format.js";
 import { displayPath } from "./output.js";
 import { print } from "./print.js";
 import { promptTheme } from "./theme.js";
@@ -84,9 +94,10 @@ export async function promptClash(
 
   // Two assets of one origin can only be told apart by which came first.
   const same = from.installed === from.incoming;
-  const installed = same ? "the installed one" : from.installed;
-  const incoming = same ? "the new one" : from.incoming;
-  const own = (label: string) => (same ? label : `${label}'s`);
+  const installed = same ? "the installed one" : inSentence(from.installed);
+  const incoming = same ? "the new one" : inSentence(from.incoming);
+  const own = (label: string) =>
+    same || label === ONE_NOT_SHARED ? label : `${label}'s`;
 
   print("");
   print(
@@ -132,7 +143,11 @@ export async function promptClash(
     },
     {
       name: `Use ${own(incoming)}`,
-      outcome: `${own(installed)} is disabled`,
+      // Disabling normally keeps it available; nothing can install this one again.
+      outcome:
+        installed === ONE_NOT_SHARED
+          ? `${installed} is deleted for good`
+          : `${own(installed)} is disabled`,
       value: "replace-installed",
     },
   );

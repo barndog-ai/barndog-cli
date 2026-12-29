@@ -23,6 +23,8 @@ export const cloudOnlyCommands = [
   /^github(?: |$)/,
   CHANGES_COMMANDS,
   /^(?:skills|mcp|hooks) (?:fork|promote)$/,
+  // Only a server can stop sharing something; elsewhere it's deleted.
+  /^(?:skills|mcp|hooks|sets) keep$/,
   /^mcp (?:create|update)$/,
 ];
 

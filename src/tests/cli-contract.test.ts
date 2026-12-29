@@ -413,7 +413,15 @@ test("knowledge list reflects whether session-start listing is on", async (t) =>
 test("sync doesn't call skipped or stale results up to date", () => {
   const skipped = plain(
     renderSyncOutput(
-      [{ type: "invalid", kind: "skill", name: "bad", reason: "Broken" }],
+      [
+        {
+          type: "invalid",
+          id: "11111111-1111-4111-8111-111111111111",
+          kind: "skill",
+          name: "bad",
+          reason: "Broken",
+        },
+      ],
       uiRuntime,
     ),
   );

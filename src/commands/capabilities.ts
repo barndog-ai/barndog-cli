@@ -1,3 +1,5 @@
+import type { Check } from "../features/doctor/check.js";
+import { choiceLines } from "../ui/unavailable.js";
 import { openBrowser } from "../ui/auth.js";
 import {
   bad,
@@ -56,6 +58,25 @@ function doctorSummary(failed: number, warned: number) {
   }
 
   return `${ok("✔")} Everything looks good.`;
+}
+
+/** How to settle a check: its fix, its choices or its command. */
+function fixLines(check: Check, indent: string): string[] {
+  const lines = choiceLines(check.choices ?? [], indent);
+  if (check.fix) {
+    // A fix in words reads as plain text when a command follows it.
+    lines.push(
+      check.command
+        ? `${indent}${dim("Fix:")} ${check.fix}`
+        : `${indent}${hint(check.fix, "Fix")}`,
+    );
+  }
+
+  if (check.command) {
+    lines.push(`${indent}${dim("Command:")} ${bold(check.command)}`);
+  }
+
+  return lines;
 }
 
 /** `whoami`, `open`, `repo status` and `doctor`. */
@@ -170,7 +191,12 @@ function registerGeneral(program: Command, context: CommandContext) {
       const width = Math.max(...checks.map((c) => c.name.length));
       // Lines under a check start where its detail does.
       const under = `  ${" ".repeat(width)}  `;
-      for (const check of checks) {
+      for (const [index, check] of checks.entries()) {
+        // Sets the choices above apart from this check.
+        if (checks[index - 1]?.choices) {
+          context.write("");
+        }
+
         const mark = checkMarks[check.status];
 
         context.write(
@@ -195,17 +221,8 @@ function registerGeneral(program: Command, context: CommandContext) {
           context.write("");
         }
 
-        if (check.fix) {
-          // A fix in words reads as plain text when a command follows it.
-          context.write(
-            check.command
-              ? `${under}${dim("Fix:")} ${check.fix}`
-              : `${under}${hint(check.fix, "Fix")}`,
-          );
-        }
-
-        if (check.command) {
-          context.write(`${under}${dim("Command:")} ${bold(check.command)}`);
+        for (const line of fixLines(check, under)) {
+          context.write(line);
         }
       }
 

@@ -45,6 +45,26 @@ export function renameSkillEntries(
   });
 }
 
+/** A Skill's or Hook's files with its manifest saying `name`. */
+export function renamePackage(
+  kind: PackageKind,
+  entries: PackageEntry[],
+  name: string,
+): PackageEntry[] {
+  if (kind === "skill") {
+    return renameSkillEntries(entries, name);
+  }
+
+  return entries.map((entry) =>
+    entry.path === "hook.yaml"
+      ? {
+          ...entry,
+          data: Buffer.from(setYamlName(entry.data.toString("utf8"), name)),
+        }
+      : entry,
+  );
+}
+
 /**
  * Reads package files from a source folder and optionally rewrites Skill
  * metadata for an installed alias.

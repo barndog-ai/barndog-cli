@@ -4,6 +4,7 @@ import { assetKindList, assetKinds } from "../features/asset-kinds/index.js";
 import { registerList, registerSearch } from "./asset-list.js";
 import {
   registerInstall,
+  registerKeep,
   registerRename,
   registerToggles,
 } from "./asset-install.js";
@@ -25,6 +26,7 @@ export function registerEnvironment(program: Command, context: CommandContext) {
     registerInstall(command, kind, context);
     registerToggles(command, kind, context);
     registerRename(command, kind, context);
+    registerKeep(command, kind, context);
     registerSharing(command, kind, context);
   }
 

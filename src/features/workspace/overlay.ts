@@ -148,6 +148,7 @@ export async function mergeLocalCatalog(
   }));
 
   return {
+    ...catalog,
     assets: [...catalog.assets, ...local],
     distributions: [
       ...catalog.distributions,

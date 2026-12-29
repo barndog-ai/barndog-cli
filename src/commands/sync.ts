@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { CommandContext } from "./context.js";
 import { renderSyncOutput } from "../ui/output.js";
 import { json } from "../ui/format.js";
+import { markShown, saveForLater } from "../features/environment/notices.js";
 import { autoSync } from "../features/environment/auto-sync.js";
 
 export function registerSync(program: Command, context: CommandContext): void {
@@ -30,16 +31,16 @@ export function registerSync(program: Command, context: CommandContext): void {
         verbose?: boolean;
         auto?: boolean;
       }) => {
-        // Runs detached at session start: nobody is watching, so it never reports.
+        // Runs detached at session start: nobody is watching, so what matters is saved for the next command.
         if (options.auto) {
-          await autoSync(
-            () =>
-              context.synchronize(undefined, {
-                refresh: "auto",
-                prompt: false,
-              }),
-            context.runtime,
-          ).catch(() => undefined);
+          await autoSync(async () => {
+            const events = await context.synchronize(undefined, {
+              refresh: "auto",
+              prompt: false,
+            });
+
+            await saveForLater(events, context.runtime);
+          }, context.runtime).catch(() => undefined);
 
           return;
         }
@@ -53,6 +54,11 @@ export function registerSync(program: Command, context: CommandContext): void {
           configPath,
           options.dryRun ? { dryRun: true } : undefined,
         );
+
+        // Whoever ran it reads the result now, so it isn't announced again.
+        if (!options.dryRun) {
+          await markShown(events, context.runtime);
+        }
 
         if (context.mode.json) {
           return context.write(json(events));
