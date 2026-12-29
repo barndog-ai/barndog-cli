@@ -26,7 +26,7 @@ import { CliError, friendlyMessage } from "../../errors.js";
 import { matchesOrigin, selectOrigin, scopes } from "../server/origin.js";
 import { connection } from "../server/connection.js";
 import { selectScope } from "../collaboration/workspace-git.js";
-import { renameSkillEntries } from "../workspace/installed.js";
+import { renamePackage } from "../workspace/installed.js";
 import { originLabel } from "../server/origin.js";
 import { environmentCatalog } from "../server/catalog.js";
 import { parsed } from "../server/client.js";
@@ -75,7 +75,6 @@ import {
   type RepoSource,
 } from "../workspace/repo-source.js";
 import { defined } from "../../shared/lookup.js";
-import { setYamlName } from "../../shared/patterns.js";
 import { barndogPaths } from "../../config/paths.js";
 import { PAGE_SIZE } from "../server/pages.js";
 
@@ -168,24 +167,10 @@ async function serverDestination(value: string, runtime: RuntimeContext) {
   }
 }
 
-function renamed(asset: RepoAsset, name: string): PackageEntry[] {
-  if (asset.name === name) {
-    return asset.entries;
-  }
-
-  if (asset.kind === "skill") {
-    return renameSkillEntries(asset.entries, name);
-  }
-
-  return asset.entries.map((entry) =>
-    entry.path === "hook.yaml"
-      ? {
-          ...entry,
-          data: Buffer.from(setYamlName(entry.data.toString("utf8"), name)),
-        }
-      : entry,
-  );
-}
+const renamed = (asset: RepoAsset, name: string): PackageEntry[] =>
+  asset.name === name || asset.kind === "mcp"
+    ? asset.entries
+    : renamePackage(asset.kind, asset.entries, name);
 
 async function candidates(
   overlay: RepoSource,

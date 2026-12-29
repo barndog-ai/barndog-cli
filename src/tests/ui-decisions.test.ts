@@ -94,6 +94,23 @@ describe("name clash prompt", () => {
     ).toEqual([RENAME_INSTALLED, SKIP, REPLACE]);
   });
 
+  test("says that dropping one no longer shared is final", async () => {
+    const lost = {
+      ...installed,
+      origin: { type: "dev", id: "old", notShared: true },
+      renamable: false,
+    };
+
+    expect(await offered({ installed: lost })).toEqual([
+      [
+        "Keep both, rename team/web's",
+        "the one no longer shared keeps the name review",
+      ],
+      ["Use the one no longer shared", "team/web's is disabled"],
+      ["Use team/web's", "the one no longer shared is deleted for good"],
+    ]);
+  });
+
   test("tells two assets of one origin apart", async () => {
     expect(
       await offered({ incoming: { ...incoming, origin: installed.origin } }),

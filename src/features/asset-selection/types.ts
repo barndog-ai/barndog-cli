@@ -5,9 +5,12 @@ import type {
   SelectionState,
 } from "../../config/selection.js";
 
-/** `localOnly` marks this machine's own folder, shown as the reserved `local` scope. */
+/**
+ * `localOnly` marks this machine's own folder, shown as the reserved `local`
+ * scope. `notShared` marks an installed asset the developer lost access to.
+ */
 export type Origin = (Scope | Readonly<{ type: "dev"; id: string }>) &
-  Readonly<{ localOnly?: true }>;
+  Readonly<{ localOnly?: true; notShared?: true }>;
 
 /** Selection metadata only; content models remain specific to each asset kind. */
 export type AssetReference = Readonly<{
@@ -30,6 +33,11 @@ export type Distribution = Readonly<{
 export type AssetCatalog = Readonly<{
   assets: readonly AssetReference[];
   distributions: readonly Distribution[];
+  /**
+   * Assets deleted from a server's workspace. A selected asset missing from
+   * both lists is one the developer lost access to. Absent on older servers.
+   */
+  deletedAssetIds?: readonly string[];
 }>;
 
 /**

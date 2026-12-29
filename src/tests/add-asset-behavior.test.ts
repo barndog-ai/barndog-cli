@@ -235,7 +235,13 @@ test("skills add --only with a mistyped name adds nothing", async (t) => {
 test("after an import, invalid assets are reported and other sync output is left out", async () => {
   const ctx = context();
   vi.mocked(synchronize).mockResolvedValue([
-    { type: "invalid", name: "broken", kind: "skill", reason: "No SKILL.md" },
+    {
+      type: "invalid",
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "broken",
+      kind: "skill",
+      reason: "No SKILL.md",
+    },
     { type: "notice", message: "ignored" },
   ]);
 

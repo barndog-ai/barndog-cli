@@ -17,6 +17,7 @@ import { stateBadge } from "../ui/assets.js";
 import { assetKinds } from "../features/asset-kinds/index.js";
 import { addArguments, requireArguments } from "./arguments.js";
 import { ask } from "./asset-share.js";
+import { writeKept } from "../ui/keep.js";
 
 type AssetAction = "install" | "remove" | "enable" | "disable";
 
@@ -31,7 +32,9 @@ function localCandidates(
     (item) =>
       item.kind === kind &&
       !item.via.includes("config") &&
-      item.origin !== "—" &&
+      (item.origin !== "—" ||
+        // Removing is the one change that needs nothing from the workspace.
+        (item.state === "not-shared" && action === "remove")) &&
       (!origin || item.origin === origin.replace(":", "/")) &&
       (action !== "enable" || item.state === "disabled") &&
       (action !== "disable" || item.state !== "disabled"),
@@ -294,4 +297,23 @@ export function registerRename(
         }
       },
     );
+}
+
+/** `keep`: makes an asset that's no longer shared the developer's own. */
+export function registerKeep(
+  command: Command,
+  kind: AssetKind,
+  context: CommandContext,
+) {
+  const { one } = assetKinds[kind];
+
+  command
+    .command("keep <name>")
+    .description(
+      `Make your own copy of an installed ${one} that's no longer shared with you`,
+    )
+    .option("--as <name>", "Keep it under a new name")
+    .action(async (name: string, options: { as?: string }) => {
+      writeKept(context, await context.keepAsset({ kind, name, ...options }));
+    });
 }
