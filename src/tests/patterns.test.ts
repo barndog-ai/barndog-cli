@@ -18,6 +18,7 @@ import {
   parseRemoteHead,
   UNKNOWN_IDENTITY,
 } from "../features/workspace/git.js";
+import { commandEnd, lineLayout } from "../ui/wrap.js";
 import { firstUrl } from "../features/workspace/publish.js";
 import { NOT_A_REPOSITORY } from "../features/repositories/context.js";
 import { oneLine } from "../features/knowledge/index.js";
@@ -768,6 +769,45 @@ describe("terminal style codes", () => {
     ["\u001b[mplain text here", 5, "\u001b[mplai…"],
   ])("truncate %j to %i → %j", (text, width, expected) => {
     expect(truncate(text, width)).toBe(expected);
+  });
+});
+
+describe("wrapped lines", () => {
+  test.each([
+    ["Plain words here", { start: 0, indent: 0, outer: 0 }],
+    ["✖ It failed", { start: 2, indent: 2, outer: 2 }],
+    ["  ! It failed", { start: 4, indent: 4, outer: 4 }],
+    ["  Fix: barndog sync", { start: 7, indent: 7, outer: 2 }],
+    ["    Command: rm -rf x", { start: 13, indent: 13, outer: 4 }],
+    ["Next: barndog sync  to apply  them", { start: 6, indent: 6, outer: 0 }],
+    ["Prefix: value", { start: 0, indent: 0, outer: 0 }],
+    ["✔ Session  Signed in", { start: 11, indent: 11, outer: 2 }],
+    ["✔ All up to date.  Tip: sync", { start: 2, indent: 2, outer: 2 }],
+    [`${"x".repeat(50)}  detail`, { start: 52, indent: 0, outer: 0 }],
+    ["! ~/a.md: unreadable", { start: 2, indent: 2, outer: 2 }],
+    ["  review  org  Reads a diff", null],
+    ["a\tb", null],
+    ["  ~/Application Support/x", null],
+    ["Folder  /srv/a b", null],
+    [String.raw`  C:\Program Files\x`, null],
+  ])("lineLayout %j → %j", (line, expected) => {
+    expect(lineLayout(line, 60)).toEqual(expected);
+  });
+
+  test.each([
+    ["barndog sync", ""],
+    ["barndog sync, then restart", " then restart"],
+    ["barndog push.", ""],
+    ["barndog sync once the workspace is up", " workspace is up"],
+    [
+      "barndog skills add <url> --only <name or folder> to pick one",
+      " pick one",
+    ],
+    ["barndog mcp env set github API_KEY to keep it", " to keep it"],
+    ["barndog skills rename a --as 'my b' and go", " and go"],
+    ["barndog sync  to apply", "  to apply"],
+  ])("commandEnd %j leaves %j", (line, rest) => {
+    expect(line.slice(commandEnd(line, 0))).toBe(rest);
   });
 });
 

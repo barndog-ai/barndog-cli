@@ -10,6 +10,7 @@ import {
   renderVersionFiles,
   renderVersions,
 } from "../ui/changes.js";
+import { type WriteOptions } from "../ui/print.js";
 import { renderFileDiffs } from "../ui/file-diffs.js";
 import { renderSyncOutput } from "../ui/output.js";
 import {
@@ -62,6 +63,9 @@ function side(value: string) {
 /** The Suggested Change, and discussion, that an error refers to. */
 type ErrorSubject = { changeId?: string; thread?: string };
 
+/** For results that include file contents or diffs. */
+const exact: WriteOptions = { exact: true };
+
 /** The terminal lines for one operation's result. */
 type Render<T> = (result: T) => string[];
 
@@ -69,13 +73,14 @@ type Run = <T>(
   operation: Promise<T>,
   render: Render<T>,
   subject?: ErrorSubject,
+  options?: WriteOptions,
 ) => Promise<void>;
 
 type WithKind = <T extends object>(options: T) => T & { kind: PackageKind };
 
 /** Prints a working-copy or review result with its renderer, as JSON with `--json`. */
 function printer(context: CommandContext) {
-  return <T>(result: T, render: Render<T>) => {
+  return <T>(result: T, render: Render<T>, options?: WriteOptions) => {
     if (context.mode.json) {
       context.write(json(result));
 
@@ -83,7 +88,7 @@ function printer(context: CommandContext) {
     }
 
     for (const line of render(result)) {
-      context.write(line);
+      context.write(line, options);
     }
   };
 }
@@ -157,7 +162,7 @@ export function registerWorkingCopy(program: Command, context: CommandContext) {
     .action(async () => {
       const diff = await context.workingDiff();
       if (Array.isArray(diff)) {
-        return print(diff, renderFileDiffs);
+        return print(diff, renderFileDiffs, exact);
       }
 
       print(diff, (preview) =>
@@ -208,12 +213,12 @@ export function registerCollaboration(
 ) {
   const withKind: WithKind = (options) => ({ ...options, kind });
   const print = printer(context);
-  const run: Run = async (operation, render, subject = {}) => {
+  const run: Run = async (operation, render, subject = {}, options = {}) => {
     const result = await operation.catch((error: unknown) => {
       throw reviewError(error, kind, subject);
     });
 
-    print(result, render);
+    print(result, render, options);
   };
 
   /** Editing is when tools drifting apart matters, so Hooks say it at both ends. */
@@ -371,9 +376,14 @@ export function registerCollaboration(
         ) {
           await describe(target.name, target.origin);
         } else if (name === "show") {
-          await run(context.versionFiles(target), renderVersionFiles);
+          await run(
+            context.versionFiles(target),
+            renderVersionFiles,
+            {},
+            exact,
+          );
         } else {
-          await run(context.diffVersions(target), renderFileDiffs);
+          await run(context.diffVersions(target), renderFileDiffs, {}, exact);
         }
       },
     );
@@ -434,9 +444,12 @@ function registerChanges(
     .command("show <id>")
     .description("Read proposal content, reviews, and discussion history")
     .action((id: string) =>
-      run(context.showChange(withKind({ id })), renderChangeDetails, {
-        changeId: id,
-      }),
+      run(
+        context.showChange(withKind({ id })),
+        renderChangeDetails,
+        { changeId: id },
+        exact,
+      ),
     );
 
   changes
@@ -450,9 +463,12 @@ function registerChanges(
     )
     .action(
       (id: string, options: { revision?: number; fromRevision?: number }) =>
-        run(context.changeDiff(withKind({ ...options, id })), renderFileDiffs, {
-          changeId: id,
-        }),
+        run(
+          context.changeDiff(withKind({ ...options, id })),
+          renderFileDiffs,
+          { changeId: id },
+          exact,
+        ),
     );
 
   for (const [name, description] of [

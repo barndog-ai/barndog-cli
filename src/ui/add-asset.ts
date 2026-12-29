@@ -7,6 +7,7 @@ import { type RemoteRepo } from "../features/imports/remote.js";
 import { synchronize } from "../features/environment/sync.js";
 import { bold, warn } from "./format.js";
 import { type AddPrompts } from "./add-prompts.js";
+import { type Write } from "./print.js";
 
 export type AddOptions = {
   updates?: UpdateMode;
@@ -30,7 +31,7 @@ export type AddOptions = {
 export type AddContext = {
   runtime: RuntimeContext;
   interactive: boolean;
-  write: (line: string) => void;
+  write: Write;
   prompts: AddPrompts;
 };
 

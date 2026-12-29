@@ -148,7 +148,7 @@ export function registerAdd(program: Command, context: CommandContext) {
 
             if (result.changes.length) {
               for (const line of renderFileDiffs(result.changes)) {
-                context.write(line);
+                context.write(line, { exact: true });
               }
             }
           }

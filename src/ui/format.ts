@@ -70,7 +70,7 @@ export function pad(text: string, width: number): string {
 
 /** One SGR style code, such as `\u001b[1m` (bold) or `\u001b[38;2;197;72;54m`; captured so `split` keeps it. */
 // eslint-disable-next-line no-control-regex -- matches terminal style codes
-const STYLE_CODE = /(\u001b\[[\d;]*m)/;
+export const STYLE_CODE = /(\u001b\[[\d;]*m)/;
 
 /** `text` cut to `width` visible columns with `…`, keeping its style codes. */
 export function truncate(text: string, width: number): string {

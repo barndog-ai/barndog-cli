@@ -1,12 +1,13 @@
 import { safe, json, renderValue } from "../ui/format.js";
 import { renderMcp } from "../ui/mcp.js";
+import { type Write } from "../ui/print.js";
 import { type CommandContext } from "./context.js";
 import { pickInstalled, resolveOrigin } from "./origin.js";
 import { type AssetKind } from "../config/selection.js";
 
 /** What every command group prints with and how it finds the asset a command names. */
 export function commandHelpers(context: CommandContext) {
-  const write = (value: string) => context.write(safe(value));
+  const write: Write = (value, options) => context.write(safe(value), options);
   const print = (result: unknown) => {
     if (context.mode.json) {
       context.write(json(result));

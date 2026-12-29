@@ -180,7 +180,7 @@ async function reportCoverage(
   );
 
   context.write("");
-  context.write(prompt);
+  context.write(prompt, { exact: true });
   context.write("");
   context.write(
     dim(
