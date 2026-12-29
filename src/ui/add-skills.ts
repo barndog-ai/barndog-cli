@@ -6,7 +6,11 @@ import {
   discoverSkills,
   type SkillCandidate,
 } from "../features/imports/discover.js";
-import { renamedSkill, saveImported } from "../features/imports/local.js";
+import {
+  assertNamesFree,
+  renamedSkill,
+  saveImported,
+} from "../features/imports/local.js";
 import {
   assertSourceExists,
   plainFolder,
@@ -28,6 +32,7 @@ import {
   notFound,
   onlyChosen,
   type AddContext,
+  type Added,
   type AddOptions,
   updateMode,
 } from "./add-asset.js";
@@ -38,13 +43,12 @@ const leftInPlace: Record<Exclude<MovedFolder, "gone">, string> = {
   "current-folder": "is your current folder, so it was left in place, empty.",
 };
 
-/** Stops two copies of a Skill from claiming the same name, saying which folders hold them. */
 /** A plain folder is read in place; everything else is fetched with Git. */
-async function withSkillSource(
+async function withSkillSource<T>(
   source: { location: string; folder: string | null; interactive: boolean },
   runtime: RuntimeContext,
-  use: (remote: RemoteRepo) => Promise<void>,
-) {
+  use: (remote: RemoteRepo) => Promise<T>,
+): Promise<T> {
   if (source.folder) {
     return use(await readFolder(source.folder, runtime));
   }
@@ -114,102 +118,113 @@ export async function addSkills(
   url: string,
   options: AddOptions,
   context: AddContext,
-) {
+): Promise<Added> {
   assertSourceExists(url, context.runtime);
   const folder = await plainFolder(url, context.runtime);
   assertFolderOptions(options, folder);
   const source = { location: url, folder, interactive: context.interactive };
-  await withSkillSource(source, context.runtime, async (remote) => {
-    const { skills, skipped } = discoverSkills(remote);
-    for (const skip of skipped) {
-      context.write(`${warn("!")} ${skip.path}: ${skip.reason}`);
-    }
+  const saved = await withSkillSource(
+    source,
+    context.runtime,
+    async (remote) => {
+      const { skills, skipped } = discoverSkills(remote);
+      for (const skip of skipped) {
+        context.write(`${warn("!")} ${skip.path}: ${skip.reason}`);
+      }
 
-    if (!skills.length) {
-      throw notFound(remote, url, "Skill");
-    }
+      if (!skills.length) {
+        throw notFound(remote, url, "Skill");
+      }
 
-    const repeated = (name: string) =>
-      skills.filter((s) => s.name === name).length > 1;
+      const repeated = (name: string) =>
+        skills.filter((s) => s.name === name).length > 1;
 
-    const distinctName = (s: SkillCandidate) =>
-      repeated(s.name) ? `${s.name} (${folderLabel(s.root)})` : s.name;
+      const distinctName = (s: SkillCandidate) =>
+        repeated(s.name) ? `${s.name} (${folderLabel(s.root)})` : s.name;
 
-    let chosen = skills;
-    const { only } = options;
-    if (only?.length) {
-      chosen = onlyChosen(skills, only, { url, kind: "skill" });
-    } else if (skills.length > 1 && !options.all) {
-      if (!context.interactive) {
-        throw new CliError(
-          `${url} has ${skills.length} Skills: ${skills.map(distinctName).join(", ")}.`,
-          "barndog skills add <url> --only <name or folder>",
+      let chosen = skills;
+      const { only } = options;
+      if (only?.length) {
+        chosen = onlyChosen(skills, only, { url, kind: "skill" });
+      } else if (skills.length > 1 && !options.all) {
+        if (!context.interactive) {
+          throw new CliError(
+            `${url} has ${skills.length} Skills: ${skills.map(distinctName).join(", ")}.`,
+            "barndog skills add <url> --only <name or folder>",
+          );
+        }
+
+        const picked = await context.prompts.chooseMany(
+          "Which Skills do you want?",
+          skills.map((s) => ({
+            name: `${s.name}  ${dim(folderLabel(s.root))}`,
+            value: s.root,
+            short: distinctName(s),
+            description: choiceDescription(`Description: ${s.description}`),
+          })),
         );
+
+        chosen = skills.filter((s) => picked.includes(s.root));
       }
 
-      const picked = await context.prompts.chooseMany(
-        "Which Skills do you want?",
-        skills.map((s) => ({
-          name: `${s.name}  ${dim(folderLabel(s.root))}`,
-          value: s.root,
-          short: distinctName(s),
-          description: choiceDescription(`Description: ${s.description}`),
-        })),
-      );
-
-      chosen = skills.filter((s) => picked.includes(s.root));
-    }
-
-    if (!chosen.length) {
-      throw new CliError("No Skills were chosen, so nothing was added.");
-    }
-
-    assertDistinctNames(chosen, { url, kind: "skill" });
-    if (options.as && chosen.length !== 1) {
-      throw new CliError("--as renames one Skill, so choose exactly one.");
-    }
-
-    const transfer = folder
-      ? await folderTransfer(chosen.length, options, context)
-      : null;
-
-    const mode = folder ? "fork" : await updateMode(options, context);
-    for (const skill of chosen) {
-      const name = options.as ?? skill.name;
-      await saveImported(
-        {
-          kind: "skill",
-          name,
-          entries: renamedSkill(skill, name),
-          mode,
-          remote,
-          root: skill.root,
-        },
-        context.runtime,
-      );
-
-      if (transfer !== "move") {
-        context.write(`${ok("✔")} Added ${bold(name)}`);
-        continue;
+      if (!chosen.length) {
+        throw new CliError("No Skills were chosen, so nothing was added.");
       }
 
-      const original = join(
-        defined(folder, "Only a local folder can be moved"),
-        skill.root,
-      );
-
-      const left = await removeImported(
-        original,
-        skill.entries,
-        context.runtime,
-      );
-
-      context.write(`${ok("✔")} Moved ${bold(name)} into your workspace`);
-      if (left !== "gone") {
-        context.write(dim(`  ${original} ${leftInPlace[left]}`));
+      assertDistinctNames(chosen, { url, kind: "skill" });
+      if (options.as && chosen.length !== 1) {
+        throw new CliError("--as renames one Skill, so choose exactly one.");
       }
-    }
-  });
 
-  await finish(context);
+      const transfer = folder
+        ? await folderTransfer(chosen.length, options, context)
+        : null;
+
+      const mode = folder ? "fork" : await updateMode(options, context);
+      const added = chosen.map((skill) => options.as ?? skill.name);
+      const notes: string[] = [];
+      await assertNamesFree("skill", added, context.runtime);
+      for (const skill of chosen) {
+        const name = options.as ?? skill.name;
+        await saveImported(
+          {
+            kind: "skill",
+            name,
+            entries: renamedSkill(skill, name),
+            mode,
+            remote,
+            root: skill.root,
+          },
+          context.runtime,
+        );
+
+        if (transfer !== "move") {
+          context.write(`${ok("✔")} Added ${bold(name)}`);
+          continue;
+        }
+
+        const original = join(
+          defined(folder, "Only a local folder can be moved"),
+          skill.root,
+        );
+
+        const left = await removeImported(
+          original,
+          skill.entries,
+          context.runtime,
+        );
+
+        context.write(`${ok("✔")} Moved ${bold(name)} into your workspace`);
+        if (left !== "gone") {
+          const note = `${original} ${leftInPlace[left]}`;
+          context.write(dim(`  ${note}`));
+          notes.push(note);
+        }
+      }
+
+      return { added, notes };
+    },
+  );
+
+  return { ...saved, events: await finish(context) };
 }

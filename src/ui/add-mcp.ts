@@ -247,7 +247,7 @@ export async function addMcp(
   name: string | undefined,
   options: AddOptions,
   context: AddContext,
-) {
+): Promise<AddedServers> {
   // `--json` is the global output flag, so this catches the old spelling.
   if (name?.trimStart().startsWith("{")) {
     throw new CliError(
@@ -329,6 +329,8 @@ export async function addMcp(
   for (const line of renderAddedServers(result, context.runtime)) {
     context.write(line);
   }
+
+  return result;
 }
 
 /** What `mcp add` added, what's left to do, and where it backed up settings. */

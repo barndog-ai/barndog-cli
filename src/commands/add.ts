@@ -40,9 +40,11 @@ export function registerAdd(program: Command, context: CommandContext) {
   });
 
   /** Adding narrates as it goes; `--json` callers get those lines as one object. */
-  const reporting = async (run: (add: AddContext) => Promise<void>) => {
+  const reporting = async (run: (add: AddContext) => Promise<unknown>) => {
     if (!context.mode.json) {
-      return run(add());
+      await run(add());
+
+      return;
     }
 
     const messages: string[] = [];

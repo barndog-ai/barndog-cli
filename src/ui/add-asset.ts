@@ -4,6 +4,7 @@ import { assetKinds } from "../features/asset-kinds/index.js";
 import { scopeExists } from "../features/imports/discover.js";
 import { type UpdateMode } from "../features/imports/local.js";
 import { type RemoteRepo } from "../features/imports/remote.js";
+import type { SyncEvent } from "../features/environment/events.js";
 import { synchronize } from "../features/environment/sync.js";
 import { bold, warn } from "./format.js";
 import { type AddPrompts } from "./add-prompts.js";
@@ -32,6 +33,16 @@ export type AddContext = {
   interactive: boolean;
   write: (line: string) => void;
   prompts: AddPrompts;
+};
+
+/** What an add flow did, for callers that don't read what it printed. */
+export type Added = {
+  /** The names the new assets have in the local workspace. */
+  added: string[];
+  /** What to know about them, as plain sentences. */
+  notes: string[];
+  /** What the sync that installed them did. */
+  events: SyncEvent[];
 };
 
 const updateChoices: {
@@ -77,7 +88,8 @@ export async function updateMode(options: AddOptions, context: AddContext) {
   );
 }
 
-export async function finish(context: AddContext) {
+/** Installs what was added, and says which assets aren't valid. */
+export async function finish(context: AddContext): Promise<SyncEvent[]> {
   const events = await synchronize(undefined, context.runtime, undefined, {
     prompt: false,
   });
@@ -87,6 +99,8 @@ export async function finish(context: AddContext) {
       context.write(`${warn("!")} ${event.name}: ${event.reason}`);
     }
   }
+
+  return events;
 }
 
 export const folderLabel = (root: string) => root || "repo root";

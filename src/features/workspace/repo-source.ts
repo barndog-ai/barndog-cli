@@ -247,10 +247,81 @@ const age = (fetchedAt: string | undefined) => {
     : `${Math.round(hours / HOURS_PER_DAY)} days`;
 };
 
+/** The commit to read a workspace at, and why it may not be the latest. */
+type Refreshed = { commit: string; notice?: string };
+
+/** Fetches the branch and accepts its tip, or falls back to the commit accepted last. */
+async function refresh(
+  workspace: GitWorkspace,
+  runtime: RuntimeContext,
+): Promise<Refreshed> {
+  const repo = barndogPaths(runtime.home).bareClone(workspace.workspaceId);
+  const state = await readFetchState(workspace.workspaceId, runtime);
+
+  await ensureBareClone(repo, workspace.url, runtime);
+  try {
+    await fetchBranch(repo, workspace.branch, runtime);
+  } catch (error) {
+    if (!(error instanceof GitError)) {
+      throw error;
+    }
+
+    if (!state.accepted) {
+      throw new CliError(
+        `Can't fetch ${workspace.url}: ${gitReason(error.stderr)}. Make sure you can clone it on this machine; BarnDog manages it from there.`,
+        gitAccessCommand(workspace.url, runtime.platform),
+        { cause: error },
+      );
+    }
+
+    return {
+      commit: state.accepted,
+      notice: `Can't reach ${workspace.url}, so this uses what was fetched ${age(state.fetchedAt)} ago.`,
+    };
+  }
+
+  const tip = await gitText(
+    ["rev-parse", "--verify", trackingRef(workspace.branch)],
+    runtime,
+    { repo },
+  );
+
+  await writeFetchState(workspace.workspaceId, runtime, {
+    accepted: tip,
+    fetchedAt: new Date().toISOString(),
+  });
+
+  return { commit: tip };
+}
+
+/** The refresh this process is running for each bare clone. */
+const underway = new Map<string, Promise<Refreshed>>();
+
+/**
+ * Refreshes a clone after any refresh of it that is under way. Two at once
+ * collide on Git's own locks, and the one that loses can't tell that from a
+ * host it can't reach. `barndog ui` reads a workspace several times at once.
+ */
+function refreshInTurn(repo: string, start: () => Promise<Refreshed>) {
+  const before = underway.get(repo);
+  const turn = before ? before.then(start, start) : start();
+  const finish = () => {
+    if (underway.get(repo) === turn) {
+      underway.delete(repo);
+    }
+  };
+
+  underway.set(repo, turn);
+  void turn.then(finish, finish);
+
+  return turn;
+}
+
 /**
  * Reads a Git workspace, fetching by default. Auto refresh reuses a successful
- * fetch for five minutes; none uses only the accepted commit. A failed branch
- * fetch falls back to that commit when available and adds a notice.
+ * fetch for five minutes, or the one under way; none uses only the accepted
+ * commit. A failed branch fetch falls back to that commit when available and
+ * adds a notice.
  */
 export function gitRepoSource(
   workspace: GitWorkspace,
@@ -280,41 +351,15 @@ export function gitRepoSource(
       return state.accepted;
     }
 
-    await ensureBareClone(repo, workspace.url, runtime);
-    try {
-      await fetchBranch(repo, workspace.branch, runtime);
-    } catch (error) {
-      if (!(error instanceof GitError)) {
-        throw error;
-      }
+    const shared = policy === "auto" ? underway.get(repo) : undefined;
+    const { commit, notice } = await (shared ??
+      refreshInTurn(repo, () => refresh(workspace, runtime)));
 
-      if (!state.accepted) {
-        throw new CliError(
-          `Can't fetch ${workspace.url}: ${gitReason(error.stderr)}. Make sure you can clone it on this machine; BarnDog manages it from there.`,
-          gitAccessCommand(workspace.url, runtime.platform),
-          { cause: error },
-        );
-      }
-
-      notices.push(
-        `Can't reach ${workspace.url}, so this uses what was fetched ${age(state.fetchedAt)} ago.`,
-      );
-
-      return state.accepted;
+    if (notice) {
+      notices.push(notice);
     }
 
-    const tip = await gitText(
-      ["rev-parse", "--verify", trackingRef(workspace.branch)],
-      runtime,
-      { repo },
-    );
-
-    await writeFetchState(workspace.workspaceId, runtime, {
-      accepted: tip,
-      fetchedAt: new Date().toISOString(),
-    });
-
-    return tip;
+    return commit;
   }
 
   return repoSource(

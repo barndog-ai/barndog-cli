@@ -72,7 +72,7 @@ import {
 } from "./features/adoption/set-aside.js";
 import { listAdoptions } from "./features/adoption/record.js";
 import { scanNative } from "./features/adoption/scan.js";
-import { updateImported } from "./features/imports/local.js";
+import { checkImports, updateImported } from "./features/imports/local.js";
 import {
   authenticateMcp,
   createMcp,
@@ -153,6 +153,7 @@ import { barndogPaths } from "./config/paths.js";
 import { showPackage } from "./features/inventory/show.js";
 import {
   assignKeptValue,
+  checkedMcpServers,
   forgetMcpValue,
   forgetUnassignedValue,
   keepMcpValue,
@@ -160,6 +161,8 @@ import {
   recordedMcpServers,
 } from "./features/mcps/values.js";
 import { readSettings } from "./config/settings.js";
+import { registerUi } from "./commands/ui.js";
+import { serveUi } from "./ui/web/serve.js";
 
 /** Keep command help readable at the conventional eighty-column terminal width. */
 const HELP_WIDTH = 80;
@@ -192,6 +195,7 @@ const groups: [string, string[]][] = [
       "sync",
       "status",
       "doctor",
+      "ui",
       "harnesses",
       "adopt",
       "restore",
@@ -565,6 +569,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     updateImported:
       options.updateImported ??
       ((kind, name, options) => updateImported(kind, name, options, runtime)),
+    checkImports:
+      options.checkImports ?? ((kind) => checkImports(kind, runtime)),
     keepMcpValue:
       options.keepMcpValue ??
       ((target, kept) => keepMcpValue(target, kept, runtime)),
@@ -578,6 +584,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     listKeptValues: options.listKeptValues ?? (() => listKeptValues(runtime)),
     recordedMcpServers:
       options.recordedMcpServers ?? (() => recordedMcpServers(runtime)),
+    checkedMcpServers:
+      options.checkedMcpServers ?? (() => checkedMcpServers(runtime)),
     showPackage:
       options.showPackage ??
       ((kind, name, origin) => showPackage(kind, name, origin, runtime)),
@@ -667,6 +675,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
     inventory: options.inventory ?? ((choice) => inventory(runtime, choice)),
     searchCatalog:
       options.searchCatalog ?? ((kind) => searchCatalog(kind, runtime)),
+    // The page runs the same members the commands call; built lazily because it needs `context`.
+    serveUi:
+      options.serveUi ??
+      ((uiOptions) =>
+        serveUi({ ...uiOptions, operations: context, write, runtime })),
     write,
     mode,
     runtime,
@@ -794,6 +807,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
   registerRestore(program, context);
   registerUninstall(program, context);
   registerStatus(program, context);
+  registerUi(program, context);
   registerEnvironment(program, context);
   registerCapabilities(program, context);
   registerWorkspace(program, context);

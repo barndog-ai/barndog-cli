@@ -1,7 +1,9 @@
+/**
+ * What a sync reports, and what some of it means in words. The `barndog ui`
+ * page uses these sentences, so nothing here may import Node-only code.
+ */
 import type { Link } from "../../config/state.js";
-import { adapters } from "../../harnesses/registry.js";
 import type { Harness } from "../../harnesses/types.js";
-import { assetKinds } from "../asset-kinds/index.js";
 import type { HookSkip } from "../native/requirements.js";
 import type { NamedKind } from "./names.js";
 
@@ -118,28 +120,3 @@ export function keptValuesMessage(event: KeptValuesEvent): string {
 /** What an `unassigned-value` event means, as one sentence. */
 export const unassignedValueMessage = (variable: string) =>
   `BarnDog keeps a value for ${variable} from before each value belonged to one MCP server, and no server has it yet.`;
-
-/** Where a `foreign` event's asset goes on working, as a sentence; empty when nowhere. */
-export const staysMessage = ({ keptIn }: ForeignEvent) =>
-  keptIn.length
-    ? `It stays in ${keptIn.map((harness) => adapters[harness].name).join(", ")}.`
-    : "";
-
-/** The commands that settle a `foreign` event. */
-export type ForeignFixes = {
-  /** Installs BarnDog's copy under a free name; undefined when none is free. */
-  rename?: string;
-  /** Lets BarnDog take over the developer's own. */
-  adopt: string;
-};
-
-export function foreignFixes(event: ForeignEvent): ForeignFixes {
-  const { command } = assetKinds[event.kind];
-
-  return {
-    rename: event.rename
-      ? `barndog ${command} rename ${event.name} --origin ${event.origin} --as ${event.rename}`
-      : undefined,
-    adopt: `barndog adopt --only ${event.keys.join(" ")}`,
-  };
-}

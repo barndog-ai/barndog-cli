@@ -69,11 +69,18 @@ export type InventoryItem = {
   unsetVariables?: string[];
   /** MCP servers only, when checked: every variable the server refers to. */
   variables?: string[];
+  /**
+   * When `inventory()` was asked to explain it: why the workspace's files for
+   * this asset are invalid. Sync skips it, and keeps a version it installed before.
+   */
+  invalid?: string;
 };
 
 export type InventoryOptions = {
   /** Read each selected MCP server's definition to find variables with no value here. */
   checkVariables?: boolean;
+  /** Say which assets sync skips because their files are invalid, and why. */
+  explainInvalid?: boolean;
 };
 
 /**
@@ -144,6 +151,24 @@ function leftoverState(modified: boolean, offline: boolean): InventoryState {
   return offline ? "installed" : "removing";
 }
 
+/** Why assets these sources list can't be installed, by asset ID. */
+async function invalidAssets(sources: (RepoSource | undefined)[]) {
+  const found = await Promise.all(
+    sources.map(async (source) => (await source?.invalidAssets()) ?? []),
+  );
+
+  return new Map(found.flatMap((assets) => [...assets]));
+}
+
+/** What an item says of an asset sync skips: why, or nothing when the caller didn't ask. */
+function explainer(wanted: boolean, invalid: ReadonlyMap<string, string>) {
+  return (id: string): Pick<InventoryItem, "invalid"> => {
+    const reason = wanted ? invalid.get(id) : undefined;
+
+    return reason ? { invalid: reason } : {};
+  };
+}
+
 /**
  * Finds an MCP server's variables with no value here, reading its definition
  * from the same sources the inventory's catalog came from.
@@ -151,6 +176,8 @@ function leftoverState(modified: boolean, offline: boolean): InventoryState {
 function variableCheck(input: {
   /** False when the caller didn't ask; every item then has no field. */
   wanted: boolean;
+  /** Assets with no definition to read, because their files are invalid. */
+  invalid: ReadonlyMap<string, string>;
   settings: Settings;
   repo: RepoSource | undefined;
   overlay: RepoSource | undefined;
@@ -166,7 +193,12 @@ function variableCheck(input: {
   let kept: Promise<Secrets> | undefined;
 
   return async ({ asset, enabled }) => {
-    if (!input.wanted || !source || asset.kind !== "mcp") {
+    if (
+      !input.wanted ||
+      !source ||
+      asset.kind !== "mcp" ||
+      input.invalid.has(asset.id)
+    ) {
       return {};
     }
 
@@ -262,8 +294,11 @@ export async function inventory(
         ? await mergeLocalCatalog(primaryCatalog, overlay)
         : primaryCatalog;
 
+      const invalid = await invalidAssets([repo, overlay]);
+      const explain = explainer(Boolean(options.explainInvalid), invalid);
       const variablesOf = variableCheck({
         wanted: Boolean(options.checkVariables),
+        invalid,
         settings,
         repo,
         overlay,
@@ -275,7 +310,15 @@ export async function inventory(
       const outcome = await resolveClashes(
         effective.assets.flatMap(({ asset, enabled }) => {
           const { kind } = asset;
-          if (!enabled || kind === "hook") {
+          const present =
+            linksOf(asset.id).length > 0 || nativeOf(asset.id).length > 0;
+
+          // Sync doesn't install an invalid asset, so only one already there holds a name.
+          if (
+            !enabled ||
+            kind === "hook" ||
+            (invalid.has(asset.id) && !present)
+          ) {
             return [];
           }
 
@@ -285,8 +328,7 @@ export async function inventory(
               kind,
               name: asset.name,
               origin: asset.origin,
-              installed:
-                linksOf(asset.id).length > 0 || nativeOf(asset.id).length > 0,
+              installed: present,
             },
           ];
         }),
@@ -364,6 +406,7 @@ export async function inventory(
             ...new Set(entries.map((n) => `${n.file} (${n.key})`)),
           ],
           ...(await variablesOf(entry)),
+          ...explain(asset.id),
         });
       }
 

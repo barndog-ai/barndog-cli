@@ -19,7 +19,7 @@ import {
 import { adaptHook, toolNames } from "../features/hooks/adapt.js";
 import { folderDivergence } from "../features/hooks/divergence.js";
 import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
-import { saveImported } from "../features/imports/local.js";
+import { assertNamesFree, saveImported } from "../features/imports/local.js";
 import { assertSourceExists, plainFolder } from "../features/imports/folder.js";
 import { fetchRemote, parseLocation } from "../features/imports/remote.js";
 import { bold, choiceDescription, dim, ok, warn } from "./format.js";
@@ -32,6 +32,7 @@ import {
   notFound,
   onlyChosen,
   type AddContext,
+  type Added,
   type AddOptions,
   updateMode,
 } from "./add-asset.js";
@@ -149,15 +150,20 @@ async function choosePackages(
   return chosen;
 }
 
-/** Says which of this machine's coding tools a new Hook leaves out, with one prompt for all. */
+/**
+ * Says which of this machine's coding tools a new Hook leaves out, with one
+ * prompt for all. Returns the same as notes, without the prompt.
+ */
 async function reportCoverage(
   name: string,
   folder: string,
   context: AddContext,
-) {
+): Promise<string[]> {
+  const notes: string[] = [];
   const divergence = await folderDivergence(folder);
   if (divergence) {
     context.write(`${warn("!")} ${divergence}`);
+    notes.push(divergence);
   }
 
   const { written, targets, prompt } = await adaptHook(
@@ -168,12 +174,12 @@ async function reportCoverage(
   );
 
   if (!prompt) {
-    return;
+    return notes;
   }
 
-  context.write(
-    `${warn("!")} ${bold(name)} was written for ${toolNames(written)}. It won't run in ${toolNames(targets, "or")}: BarnDog doesn't adapt Hooks between coding tools.`,
-  );
+  const coverage = `was written for ${toolNames(written)}. It won't run in ${toolNames(targets, "or")}: BarnDog doesn't adapt Hooks between coding tools.`;
+  context.write(`${warn("!")} ${bold(name)} ${coverage}`);
+  notes.push(`${name} ${coverage}`);
 
   context.write(
     dim("  An AI agent can check whether it can be adapted. Give it this:"),
@@ -187,6 +193,8 @@ async function reportCoverage(
       `  Print it again: barndog hooks adapt ${name} --origin ${LOCAL_ORIGIN}`,
     ),
   );
+
+  return notes;
 }
 
 /**
@@ -197,7 +205,7 @@ export async function addHook(
   url: string,
   options: AddOptions,
   context: AddContext,
-) {
+): Promise<Added> {
   assertSourceExists(url, context.runtime);
   if (await plainFolder(url, context.runtime)) {
     throw new CliError(
@@ -210,7 +218,7 @@ export async function addHook(
   const fallback =
     slugify(basename(url.replace(/\/$/, "").replace(/\.git$/, ""))) || "hook";
 
-  await fetchRemote(
+  const saved = await fetchRemote(
     location,
     { allowPrompt: context.interactive },
     async (remote) => {
@@ -226,6 +234,9 @@ export async function addHook(
       if (packages.length) {
         const chosen = await choosePackages(packages, url, options, context);
         const mode = await updateMode(options, context);
+        const added = chosen.map((candidate) => options.as ?? candidate.name);
+        const notes: string[] = [];
+        await assertNamesFree("hook", added, context.runtime);
         for (const candidate of chosen) {
           const name = options.as ?? candidate.name;
           const entries = candidate.entries.map((entry) =>
@@ -245,10 +256,10 @@ export async function addHook(
           );
 
           context.write(`${ok("✔")} Added ${bold(name)}`);
-          await reportCoverage(name, saved.path, context);
+          notes.push(...(await reportCoverage(name, saved.path, context)));
         }
 
-        return;
+        return { added, notes };
       }
 
       const [candidate] = candidates.flatMap((c) =>
@@ -377,12 +388,14 @@ export async function addHook(
       }
 
       // Scripts placed by hand were given their tools on purpose.
-      if (written.length) {
-        await reportCoverage(name, saved.path, context);
-      }
+      const notes = written.length
+        ? await reportCoverage(name, saved.path, context)
+        : [];
+
+      return { added: [name], notes };
     },
     context.runtime,
   );
 
-  await finish(context);
+  return { ...saved, events: await finish(context) };
 }

@@ -241,11 +241,24 @@ export function missingValues(
   values: ServerValues,
   env: NodeJS.ProcessEnv,
 ): MissingValue[] {
+  const variables = Object.values(secretRefs(definition)).map(
+    (ref) => ref.secretRef,
+  );
+
+  return missingVariables(variables, values, env);
+}
+
+/** `missingValues()` for variables already read from a definition, such as those `state.json` records. */
+export function missingVariables(
+  variables: readonly string[],
+  values: ServerValues,
+  env: NodeJS.ProcessEnv,
+): MissingValue[] {
   const missing = new Map<string, MissingValue>();
-  for (const { secretRef } of Object.values(secretRefs(definition))) {
-    const kept = values[secretRef];
+  for (const variable of variables) {
+    const kept = values[variable];
     const from = readsFrom(kept);
-    const read = from ?? secretRef;
+    const read = from ?? variable;
     const found =
       literalOf(kept) ??
       literalOf(from ? values[from] : undefined) ??
@@ -253,10 +266,7 @@ export function missingValues(
 
     // An empty value is still a value: a tool passes it as it is.
     if (found === undefined) {
-      missing.set(secretRef, {
-        variable: secretRef,
-        ...(from ? { from } : {}),
-      });
+      missing.set(variable, { variable, ...(from ? { from } : {}) });
     }
   }
 
