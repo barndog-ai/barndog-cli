@@ -30,6 +30,11 @@ export type Distribution = Readonly<{
 export type AssetCatalog = Readonly<{
   assets: readonly AssetReference[];
   distributions: readonly Distribution[];
+  /**
+   * Assets deleted from a server's workspace. A selected asset missing from
+   * both lists is one the developer lost access to. Absent on older servers.
+   */
+  deletedAssetIds?: readonly string[];
 }>;
 
 /**

@@ -27,6 +27,7 @@ import { pruneCache } from "../workspace/packages.js";
 import { followImports } from "../imports/local.js";
 import { localOverlay } from "../workspace/overlay.js";
 import { openWorkspaceSource } from "../workspace/workspace-source.js";
+import { settleUnavailable } from "./unavailable.js";
 import { finishMoves } from "./moves.js";
 import { keptValues } from "./kept-values.js";
 import {
@@ -181,22 +182,27 @@ export async function synchronize(
     ({ source, catalog, selection } = moves);
     const overlay = localOverlay(settings, runtime);
 
-    const invalid: ReadonlyMap<string, string> = source
-      ? await source.invalidAssets()
-      : new Map();
+    const available = settleUnavailable({
+      catalog,
+      selection,
+      state: before,
+      hidesAssets: !!source && "server" in source.journal,
+    });
+
+    ({ catalog, selection } = available);
+
+    const invalid: ReadonlyMap<string, string> = new Map([
+      ...((await source?.invalidAssets()) ?? []),
+      ...available.kept,
+    ]);
 
     let effective = resolveAssets(catalog, selection);
-    if (effective.diagnostics.length) {
-      throw new CliError(
-        `Some selected assets or scopes are no longer available; nothing was changed: ${effective.diagnostics.map((d) => (d.type === "missing-asset" ? d.assetId : `${d.scope.type}/${d.scope.id}`)).join(", ")}`,
-        "barndog status",
-      );
-    }
 
     const events: SyncEvent[] = [
       ...new Set([
         ...followNotices,
         ...moves.notices,
+        ...available.notices,
         ...(source?.notices() ?? []),
         ...((await source?.warnings?.()) ?? []),
         ...((await overlay?.warnings?.()) ?? []),

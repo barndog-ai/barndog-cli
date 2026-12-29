@@ -16,8 +16,13 @@ import { type ApiClient, apiClient } from "../auth/transport.js";
 import { parsed, responseData } from "./client.js";
 import { CliError } from "../../errors.js";
 
+/** The contract's catalog, with the deleted assets newer servers list. */
+const catalogSchema = environmentCatalogSchema.extend({
+  deletedAssetIds: z.array(z.uuidv4()).optional(),
+});
+
 /** Every asset this developer can install, as the server lists them. */
-export type EnvironmentCatalog = z.infer<typeof environmentCatalogSchema>;
+export type EnvironmentCatalog = z.infer<typeof catalogSchema>;
 
 /** A scope as the server describes it, with its name and whether you can publish there. */
 
@@ -56,7 +61,7 @@ export async function environmentCatalog(
   return {
     connection: conn,
     catalog: await parsed(
-      environmentCatalogSchema,
+      catalogSchema,
       apiClient(conn.server, runtime).GET("/v1/environment/catalog"),
     ),
   };
