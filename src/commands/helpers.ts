@@ -2,7 +2,7 @@ import { safe, json, renderValue } from "../ui/format.js";
 import { renderMcp } from "../ui/mcp.js";
 import { type Write } from "../ui/print.js";
 import { type CommandContext } from "./context.js";
-import { pickInstalled, resolveOrigin } from "./origin.js";
+import { pickInstalled, resolveOwner } from "./owner.js";
 import { type AssetKind } from "../config/selection.js";
 
 /** What every command group prints with and how it finds the asset a command names. */
@@ -38,7 +38,7 @@ export function commandHelpers(context: CommandContext) {
   };
 
   /** Adds the owning scope, asking only when several scopes share the name. */
-  const locate = async <T extends { origin?: string }>(
+  const locate = async <T extends { owner?: string }>(
     kind: AssetKind,
     name: string | undefined,
     options: T,
@@ -48,10 +48,10 @@ export function commandHelpers(context: CommandContext) {
       ? {
           ...options,
           name,
-          origin: await resolveOrigin(context, {
+          owner: await resolveOwner(context, {
             kind,
             name,
-            origin: options.origin,
+            owner: options.owner,
             usage: usage.replace("<name>", name),
           }),
         }

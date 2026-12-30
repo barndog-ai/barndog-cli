@@ -144,7 +144,7 @@ test("without a terminal, BarnDog's copy is skipped for the run and yours stays"
     type: "foreign",
     kind: "skill",
     name: "notes",
-    origin: expect.any(String),
+    owner: expect.any(String),
     places: [{ harness: "claude", location: mine }],
     keptIn: [],
     keys: ["claude/skill/notes"],
@@ -322,7 +322,7 @@ test("sync output says what was skipped and how to settle it", () => {
     type: "foreign",
     kind: "skill",
     name: "apple-design",
-    origin: "org",
+    owner: "org",
     places: [
       { harness: "claude", location: "/home/test/.claude/skills/apple-design" },
     ],
@@ -342,7 +342,7 @@ test("sync output says what was skipped and how to settle it", () => {
   );
 
   expect(text).toContain(
-    "barndog skills rename apple-design --origin org --as org-acme-apple-design",
+    "barndog skills rename apple-design --owner org --as org-acme-apple-design",
   );
 
   expect(text).toContain("barndog adopt --only claude/skill/apple-design");
@@ -353,7 +353,7 @@ test("doctor names each skipped copy with the command that settles it", () => {
     type: "foreign",
     kind: "mcp",
     name: "docs",
-    origin: "org",
+    owner: "org",
     places: [{ harness: "claude", location: "/home/test/.claude.json" }],
     keptIn: [],
     keys: ["claude/mcp/docs"],
@@ -377,7 +377,7 @@ test("doctor names each skipped copy with the command that settles it", () => {
       status: "warn",
       detail:
         "org docs is skipped: you already have an MCP server with that name in /home/test/.claude.json. It stays in Cursor.",
-      fix: "barndog mcp rename docs --origin org --as org-acme-docs",
+      fix: "barndog mcp rename docs --owner org --as org-acme-docs",
     },
   ]);
 });
@@ -414,7 +414,7 @@ test("adopting after the sync adopts only what is still there to adopt", async (
       return {
         id: "a1",
         adopted: [],
-        replaced: [{ id: "o1", kind: "skill", name: "notes", origin: "org" }],
+        replaced: [{ id: "o1", kind: "skill", name: "notes", owner: "org" }],
         backup: "/home/test/.barndog/adoptions/a1",
         notes: [],
         signIn: [],
@@ -429,7 +429,7 @@ test("adopting after the sync adopts only what is still there to adopt", async (
 
   expect(adopted).toStrictEqual([["claude/skill/notes"]]);
   expect(stripVTControlCharacters(lines.join("\n"))).toContain(
-    "barndog skills enable notes --origin org",
+    "barndog skills enable notes --owner org",
   );
 
   await adoptAfterSync(["claude/skill/gone"], {
@@ -675,7 +675,7 @@ test("adopting takes a folder that replaced BarnDog's link", async (t) => {
   );
 
   expect(replaced).toMatchObject([
-    { kind: "skill", name: "notes", origin: "org" },
+    { kind: "skill", name: "notes", owner: "org" },
   ]);
 
   expect(await contents(home)).toStrictEqual({
@@ -705,16 +705,14 @@ test("a copy turned down in BarnDog's own clash isn't asked about again", async 
     ...fresh,
     resolveForeign: resolver,
     resolveClash: async ({ incoming }) => {
-      clashes.push(incoming.origin.type);
+      clashes.push(incoming.owner.type);
 
       return "skip-incoming";
     },
   });
 
   expect(clashes).toStrictEqual(["org"]);
-  expect(asked.map((clash) => clash.asset.origin.slug)).toStrictEqual([
-    "local",
-  ]);
+  expect(asked.map((clash) => clash.asset.owner.slug)).toStrictEqual(["local"]);
 });
 
 test("adopting yours disables the workspace's copy, and undoing brings both back", async (t) => {
@@ -733,7 +731,7 @@ test("adopting yours disables the workspace's copy, and undoing brings both back
   );
 
   expect(replaced).toStrictEqual([
-    { id: asked[0]?.asset.id, kind: "skill", name: "notes", origin: "org" },
+    { id: asked[0]?.asset.id, kind: "skill", name: "notes", owner: "org" },
   ]);
 
   expect(await disabled(home)).toStrictEqual([asked[0]?.asset.id]);
@@ -841,9 +839,7 @@ test("undoing puts an MCP server back where the workspace's took its place", asy
   await write(home, ".claude.json", JSON.stringify(own));
   await synchronize(undefined, runtime, undefined, fresh);
   const { id, replaced } = await adoptNative(["claude/mcp/docs"], [], runtime);
-  expect(replaced).toMatchObject([
-    { kind: "mcp", name: "docs", origin: "org" },
-  ]);
+  expect(replaced).toMatchObject([{ kind: "mcp", name: "docs", owner: "org" }]);
 
   await undoAdoption({ id }, runtime);
   expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject(own);
@@ -884,11 +880,11 @@ test("barndog adopt says which workspace asset it disabled, with a command that 
   expect(await run(["adopt", "--only", "claude/skill/notes"])).toContain(
     [
       "! Skill notes from org is disabled, because yours has its name now.",
-      "  To bring it back: barndog skills enable notes --origin org",
+      "  To bring it back: barndog skills enable notes --owner org",
     ].join("\n"),
   );
 
-  await run(["skills", "enable", "notes", "--origin", "org"]);
+  await run(["skills", "enable", "notes", "--owner", "org"]);
   expect(await disabled(home)).toStrictEqual([]);
   expect(await contents(home)).toStrictEqual({
     claude: "Mine",
@@ -917,7 +913,7 @@ async function useWorkspace(
         id: clash.asset.id,
         kind,
         name: clash.asset.name,
-        origin: "org",
+        owner: "org",
       },
       name,
       harnesses: clash.places.map((place) => place.harness),
@@ -956,7 +952,7 @@ test("using the workspace's copy sets every version of yours aside, and restorin
   );
 
   expect(restored).toHaveLength(2);
-  expect(off).toMatchObject([{ kind: "skill", name: "notes", origin: "org" }]);
+  expect(off).toMatchObject([{ kind: "skill", name: "notes", owner: "org" }]);
   expect(await contents(home)).toStrictEqual({
     claude: "Mine",
     cursor: "Other",
@@ -1032,7 +1028,7 @@ test("setting yours aside puts it back when the workspace's can't install", asyn
       id: asked[0]?.asset.id ?? "",
       kind: "skill",
       name: "notes",
-      origin: "org",
+      owner: "org",
     },
     name: "notes",
     harnesses: ["claude"],
@@ -1072,7 +1068,7 @@ test("when yours is gone by then, the workspace's just installs", async (t) => {
   const id = asked[0]?.asset.id ?? "";
   const result = await setAside(
     {
-      asset: { id, kind: "skill", name: "notes", origin: "org" },
+      asset: { id, kind: "skill", name: "notes", owner: "org" },
       name: "notes",
       harnesses: ["claude"],
     },
@@ -1104,7 +1100,7 @@ test("restoring an adopted asset leaves the workspace's disabled, and keeps your
     runtime,
   );
 
-  expect(off).toMatchObject([{ name: "notes", origin: "org" }]);
+  expect(off).toMatchObject([{ name: "notes", owner: "org" }]);
   expect(await disabled(home)).toStrictEqual([off[0]?.id]);
   expect(await contents(home)).toStrictEqual({
     claude: "Mine",
@@ -1215,7 +1211,7 @@ test("barndog restore lists what can come back, and says what it did", async (t)
   expect(await run("notes")).toBe(
     [
       "✔ Your notes is back in Claude Code.",
-      "  notes from org is disabled. To bring it back: barndog skills enable notes --origin org",
+      "  notes from org is disabled. To bring it back: barndog skills enable notes --owner org",
     ].join("\n"),
   );
 });
@@ -1223,7 +1219,7 @@ test("barndog restore lists what can come back, and says what it did", async (t)
 test("replacing yours after the sync reports what happened, and a failure with its fix", async () => {
   const lines: string[] = [];
   const target: SetAsideTarget = {
-    asset: { id: "o1", kind: "skill", name: "notes", origin: "org" },
+    asset: { id: "o1", kind: "skill", name: "notes", owner: "org" },
     name: "notes",
     harnesses: ["claude"],
   };

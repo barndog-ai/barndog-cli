@@ -9,35 +9,35 @@ import {
 import type { Connection } from "../../config/settings.js";
 import { CliError } from "../../errors.js";
 import { only } from "../../shared/lookup.js";
-import { splitOrigin } from "../../shared/patterns.js";
+import { splitOwner } from "../../shared/patterns.js";
 import { apiClient } from "../auth/transport.js";
 import { parsed } from "./client.js";
 
 /**
- * Whether an asset or scope belongs to the origin `selector` names: `org`,
+ * Whether an asset or scope belongs to the owner `selector` names: `org`,
  * `me`, `local`, `team/<slug>`, `repo/<slug>`, `dev/<slug>`, or a type with an
  * ID instead of a slug.
  */
-export function matchesOrigin(
-  origin: { type: string; id: string; slug?: string; localOnly?: boolean },
+export function matchesOwner(
+  owner: { type: string; id: string; slug?: string; localOnly?: boolean },
   selector: string,
   conn: Pick<Connection, "organizationId"> & { developerId?: string },
 ) {
   if (selector === "local") {
-    return origin.localOnly === true;
+    return owner.localOnly === true;
   }
 
   if (selector === "org") {
-    return origin.type === "org" && origin.id === conn.organizationId;
+    return owner.type === "org" && owner.id === conn.organizationId;
   }
 
   if (selector === "me") {
-    return origin.type === "dev" && origin.id === conn.developerId;
+    return owner.type === "dev" && owner.id === conn.developerId;
   }
 
-  const { type, value = "" } = splitOrigin(selector);
+  const { type, value = "" } = splitOwner(selector);
 
-  return origin.type === type && [origin.id, origin.slug].includes(value);
+  return owner.type === type && [owner.id, owner.slug].includes(value);
 }
 
 /** A scope as the server lists it, with whether the developer can publish there. */
@@ -55,17 +55,17 @@ export function scopes(
 }
 
 /**
- * The scope an origin selector names, among those the developer can use.
+ * The scope an owner selector names, among those the developer can use.
  * Organization admins can also name any member's personal scope.
  */
-export async function selectOrigin(
+export async function selectOwner(
   selector: string,
   conn: Connection,
   runtime: RuntimeContext,
 ) {
   const visible = await scopes(conn, runtime);
-  const matches = visible.filter((s) => matchesOrigin(s, selector, conn));
-  const personal = splitOrigin(selector);
+  const matches = visible.filter((s) => matchesOwner(s, selector, conn));
+  const personal = splitOwner(selector);
   if (
     !matches.length &&
     personal.type === "dev" &&
@@ -87,7 +87,7 @@ export async function selectOrigin(
         );
 
       for (const member of members) {
-        const origin = {
+        const owner = {
           type: "dev" as const,
           id: member.id,
           slug: member.slug,
@@ -95,8 +95,8 @@ export async function selectOrigin(
           canPublish: true,
         };
 
-        if (matchesOrigin(origin, selector, conn)) {
-          matches.push(origin);
+        if (matchesOwner(owner, selector, conn)) {
+          matches.push(owner);
         }
       }
     }
@@ -117,22 +117,22 @@ export async function selectOrigin(
 export const NOT_SHARED = "no longer shared";
 
 /** Human scope label such as local, org, team/engineering, repo/web or dev/john. */
-export function originLabel(origin: {
+export function ownerLabel(owner: {
   type: string;
   slug?: string | null;
   id?: string;
   localOnly?: boolean;
   notShared?: boolean;
 }): string {
-  if (origin.notShared) {
+  if (owner.notShared) {
     return NOT_SHARED;
   }
 
-  if (origin.localOnly || origin.type === "local") {
+  if (owner.localOnly || owner.type === "local") {
     return "local";
   }
 
-  return origin.type === "org"
+  return owner.type === "org"
     ? "org"
-    : `${origin.type}/${origin.slug ?? origin.id ?? "unknown"}`;
+    : `${owner.type}/${owner.slug ?? owner.id ?? "unknown"}`;
 }

@@ -318,7 +318,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
   );
 
   await make().parseAsync(
-    ["mcp", "install", "docs", "--origin", "team/platform"],
+    ["mcp", "install", "docs", "--owner", "team/platform"],
     { from: "user" },
   );
 
@@ -342,7 +342,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
       "github",
       "import",
       "guide",
-      "--origin",
+      "--owner",
       "org",
       "--installation",
       id,
@@ -361,7 +361,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
       "github",
       "create-repository",
       "guide",
-      "--origin",
+      "--owner",
       "org",
       "--installation",
       id,
@@ -382,7 +382,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
     {
       kind: "skill",
       name: "guide",
-      origin: "org",
+      owner: "org",
       installation: id,
       repository: "acme/guide",
       key: "copy-key",
@@ -394,7 +394,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
     {
       kind: "skill",
       name: "guide",
-      origin: "org",
+      owner: "org",
       installation: id,
       repository: "acme/new-guide",
       expectedVersion: id,
@@ -407,7 +407,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
   expect(calls[0]).toStrictEqual([
     "switch",
     {
-      origin: "team/platform",
+      owner: "team/platform",
       mode: "all",
       overrides: "preserve",
       resolution: undefined,
@@ -419,7 +419,7 @@ test("command parsing delegates scope, native and mirror operations", async () =
     {
       kind: "mcp",
       name: "docs",
-      origin: "team/platform",
+      owner: "team/platform",
       resolution: undefined,
     },
   ]);

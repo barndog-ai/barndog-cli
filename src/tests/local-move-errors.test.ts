@@ -174,7 +174,7 @@ function arrange(server: Cloud, mode: keyof typeof modes) {
             sample(contract.environmentAssetSchema, {
               kind: "skill",
               name: "release-notes",
-              origin: { type: "dev", id: personal.id, slug: personal.slug },
+              owner: { type: "dev", id: personal.id, slug: personal.slug },
             }),
           ]
         : [],
@@ -303,12 +303,12 @@ test("local move uploads each asset under its own name to the chosen personal sc
 
   expect(bodies["POST /v1/skill-changes"]).toMatchObject({
     name: "release-notes",
-    origin: { type: "dev", id: personal.id },
+    owner: { type: "dev", id: personal.id },
   });
 
   expect(bodies["POST /v1/hook-changes"]).toMatchObject({
     name: "release-notes",
-    origin: { type: "dev", id: personal.id },
+    owner: { type: "dev", id: personal.id },
   });
 
   expect(

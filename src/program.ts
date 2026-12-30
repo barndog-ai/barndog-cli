@@ -1,3 +1,4 @@
+import { explainRenamedOwnerOption } from "./commands/owner.js";
 import type { RuntimeContext } from "./runtime.js";
 import { Command, Help, Option } from "commander";
 import { homedir } from "node:os";
@@ -518,9 +519,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
     renameAsset:
       options.renameAsset ?? ((target) => renameAsset(target, runtime)),
     keepAsset: options.keepAsset ?? ((target) => keepAsset(target, runtime)),
-    keepSet: options.keepSet ?? ((origin) => keepSet(origin, runtime)),
+    keepSet: options.keepSet ?? ((owner) => keepSet(owner, runtime)),
     listSets: options.listSets ?? (() => listSets(runtime)),
-    previewSet: options.previewSet ?? ((origin) => previewSet(origin, runtime)),
+    previewSet: options.previewSet ?? ((owner) => previewSet(owner, runtime)),
     installSet:
       options.installSet ?? ((options) => installSet(options, runtime)),
     installSetAssets:
@@ -589,30 +590,30 @@ export function createProgram(options: ProgramOptions = {}): Command {
       options.recordedMcpServers ?? (() => recordedMcpServers(runtime)),
     showPackage:
       options.showPackage ??
-      ((kind, name, origin) => showPackage(kind, name, origin, runtime)),
+      ((kind, name, owner) => showPackage(kind, name, owner, runtime)),
     showMcp:
-      options.showMcp ?? ((name, origin) => showMcp(name, origin, runtime)),
+      options.showMcp ?? ((name, owner) => showMcp(name, owner, runtime)),
     createMcp: options.createMcp ?? ((input) => createMcp(input, runtime)),
     updateMcp: options.updateMcp ?? ((input) => updateMcp(input, runtime)),
     mcpVersions:
       options.mcpVersions ??
-      ((name, origin) => mcpVersions(name, origin, runtime)),
+      ((name, owner) => mcpVersions(name, owner, runtime)),
     authenticateMcp:
       options.authenticateMcp ??
-      ((name, origin, harness) =>
-        authenticateMcp(name, origin, harness, runtime)),
+      ((name, owner, harness) =>
+        authenticateMcp(name, owner, harness, runtime)),
     testHook:
       options.testHook ??
-      ((name, origin, testOptions) =>
-        testHook(name, origin, testOptions, runtime)),
+      ((name, owner, testOptions) =>
+        testHook(name, owner, testOptions, runtime)),
     hookCompatibility:
       options.hookCompatibility ??
-      ((name, origin) => hookCompatibility(name, origin, runtime)),
+      ((name, owner) => hookCompatibility(name, owner, runtime)),
     allHookCompatibility:
       options.allHookCompatibility ?? (() => allHookCompatibility(runtime)),
     adaptHook:
       options.adaptHook ??
-      ((name, origin, targets) => adaptHook(name, origin, targets, runtime)),
+      ((name, owner, targets) => adaptHook(name, owner, targets, runtime)),
     knowledgeGet:
       options.knowledgeGet ?? ((name) => knowledgeGet(name, runtime)),
     developers: options.developers ?? ((search) => developers(search, runtime)),
@@ -839,6 +840,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
     }
   }
+
+  explainRenamedOwnerOption(program);
 
   if (options.guard) {
     guardRequiredOptions(program, options.guard);

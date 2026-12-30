@@ -54,7 +54,7 @@ const clash: ForeignClash = {
   asset: {
     id: "a1",
     name: "apple-design",
-    origin: { type: "org", slug: "acme" },
+    owner: { type: "org", slug: "acme" },
   },
   harnesses: ["claude", "cursor"],
   places: [
@@ -166,7 +166,7 @@ test("each choice says what happens to both copies", async () => {
     "You choose the new name for org's next.",
     "BarnDog manages yours from now on, on this machine only. To go back: barndog restore apple-design",
     "Yours moves to a backup folder. To get it back: barndog restore apple-design",
-    "Org's is removed from Cursor. To get it back: barndog skills enable apple-design --origin org",
+    "Org's is removed from Cursor. To get it back: barndog skills enable apple-design --owner org",
   ]);
 
   expect(choice).toBe("adopt-existing");
@@ -194,7 +194,7 @@ test("using the workspace's passes on every place that has yours", async () => {
   expect(choice).toBe("set-aside-existing");
   expect(setAside).toStrictEqual([
     {
-      asset: { id: "a1", kind: "skill", name: "apple-design", origin: "org" },
+      asset: { id: "a1", kind: "skill", name: "apple-design", owner: "org" },
       name: "apple-design",
       harnesses: ["claude", "cursor"],
     },
@@ -283,7 +283,7 @@ test.each([
     ]);
 
     expect(descriptions?.at(-1)).toBe(
-      "To install org's later: barndog skills enable apple-design --origin org",
+      "To install org's later: barndog skills enable apple-design --owner org",
     );
 
     expect(printed).toContain(
@@ -322,8 +322,8 @@ test("with --config, answers apply to one run, so nothing claims to be saved or 
     {
       kind: "skill",
       name: "notes",
-      installed: { ...asset, id: "1", origin: { type: "org" } },
-      incoming: { ...asset, id: "2", origin: { type: "team", slug: "web" } },
+      installed: { ...asset, id: "1", owner: { type: "org" } },
+      incoming: { ...asset, id: "2", owner: { type: "team", slug: "web" } },
       installedRename: "org-notes",
       incomingRename: "team-web-notes",
       nameProblem: async () => undefined,

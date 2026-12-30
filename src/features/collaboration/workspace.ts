@@ -32,7 +32,7 @@ import {
   getChange,
   selectPackage,
 } from "./remote.js";
-import { selectOrigin } from "../server/origin.js";
+import { selectOwner } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 
 import {
@@ -95,7 +95,7 @@ export type WorkingFolderOptions = {
  * `~/.barndog/workspaces/`. Refuses a folder that already exists.
  */
 export async function pullCloudPackage(
-  { name, origin, kind }: { name: string; origin: string; kind: PackageKind },
+  { name, owner, kind }: { name: string; owner: string; kind: PackageKind },
   { target, runtime }: WorkingFolderOptions,
 ): Promise<PulledPackage> {
   const { cwd } = runtime;
@@ -103,7 +103,7 @@ export async function pullCloudPackage(
   return locked(runtime, async () => {
     const conn = await connection(runtime);
     const published = await selectPackage(
-      { name, selector: origin, kind },
+      { name, selector: owner, kind },
       conn,
       runtime,
     );
@@ -132,7 +132,7 @@ export async function pullCloudPackage(
           connection: conn,
           assetId: published.id,
           name: published.name,
-          origin: { type: published.origin.type, id: published.origin.id },
+          owner: { type: published.owner.type, id: published.owner.id },
           baseVersionId: published.version.id,
           baseNumber: published.version.number,
           base: encodeFiles(files),
@@ -477,14 +477,14 @@ export async function archive(files: Files, runtime: RuntimeContext) {
  * `push` in Cloud: creates or revises the working copy's proposal and, with
  * `publish`, merges it at once (scope or organization admins and personal
  * owners only). Inside
- * a folder that isn't a working copy yet, `origin` registers it first. The
+ * a folder that isn't a working copy yet, `owner` registers it first. The
  * upload, retry key and payload are saved before sending, so an ambiguous
  * failure can be retried exactly. GitHub-authoritative assets go to a pull
  * request instead.
  */
 export async function pushWorkspace(
   options: {
-    origin?: string;
+    owner?: string;
     kind?: PackageKind;
     name?: string;
     publish?: boolean;
@@ -501,7 +501,7 @@ export async function pushWorkspace(
     try {
       work = await find(runtime);
     } catch (error) {
-      if (!options.origin || !(error instanceof NoWorkingCopyError)) {
+      if (!options.owner || !(error instanceof NoWorkingCopyError)) {
         throw error;
       }
 
@@ -511,13 +511,13 @@ export async function pushWorkspace(
       const kind = packageKindOf(files, options.kind);
       const description = packageMetadataFor(files, kind);
 
-      const origin = await selectOrigin(options.origin, conn, runtime);
+      const owner = await selectOwner(options.owner, conn, runtime);
       work = {
         root,
         kind,
         connection: conn,
         name: description.name,
-        origin: { type: origin.type, id: origin.id },
+        owner: { type: owner.type, id: owner.id },
         baseVersionId: null,
         baseNumber: null,
         base: [],
@@ -547,25 +547,22 @@ export async function pushWorkspace(
     }
 
     await connection(runtime, work.connection);
-    if (options.origin) {
-      const selected = await selectOrigin(
-        options.origin,
+    if (options.owner) {
+      const selected = await selectOwner(
+        options.owner,
         work.connection,
         runtime,
       );
 
-      if (
-        selected.type !== work.origin.type ||
-        selected.id !== work.origin.id
-      ) {
+      if (selected.type !== work.owner.type || selected.id !== work.owner.id) {
         if (work.assetId || work.proposal || work.pending) {
           throw new CliError(
-            "This working copy was already submitted, so its origin can't change. Push without --origin.",
+            "This working copy was already submitted, so its owner can't change. Push without --owner.",
             "barndog push",
           );
         }
 
-        work.origin = { type: selected.type, id: selected.id };
+        work.owner = { type: selected.type, id: selected.id };
         await save(work, runtime);
       }
     }
@@ -584,8 +581,8 @@ export async function pushWorkspace(
 
     const api = packageApi(work.kind, work.connection, runtime);
     if (options.publish) {
-      const scope = await selectOrigin(
-        `${work.origin.type}:${work.origin.id}`,
+      const scope = await selectOwner(
+        `${work.owner.type}:${work.owner.id}`,
         work.connection,
         runtime,
       );
@@ -686,7 +683,7 @@ export async function pushWorkspace(
       const metadata: PackageUpload = {
         assetId: work.assetId,
         name: work.name,
-        origin: work.origin,
+        owner: work.owner,
         baseVersionId: work.baseVersionId,
         expectedRevision: changeId ? linkedProposal(work).revision : undefined,
         title: options.title ?? proposal?.title ?? `Update ${work.name}`,
@@ -749,10 +746,10 @@ export async function pushWorkspace(
 
 /**
  * Starts a Cloud working copy from the kind's scaffold. Contacts the server to
- * validate the connection and origin; asset content is uploaded only on `push`.
+ * validate the connection and owner; asset content is uploaded only on `push`.
  */
 export async function createWorkspace(
-  { name, origin, kind }: { name: string; origin: string; kind: PackageKind },
+  { name, owner, kind }: { name: string; owner: string; kind: PackageKind },
   { target, runtime }: WorkingFolderOptions,
 ): Promise<CreatedPackage> {
   const { cwd } = runtime;
@@ -765,7 +762,7 @@ export async function createWorkspace(
     }
 
     const conn = await connection(runtime);
-    const scope = await selectOrigin(origin, conn, runtime);
+    const scope = await selectOwner(owner, conn, runtime);
 
     const path = resolve(cwd, target ?? name);
     await mkdir(dirname(path), { recursive: true });
@@ -780,7 +777,7 @@ export async function createWorkspace(
           kind,
           connection: conn,
           name,
-          origin: { type: scope.type, id: scope.id },
+          owner: { type: scope.type, id: scope.id },
           baseVersionId: null,
           baseNumber: null,
           base: [],

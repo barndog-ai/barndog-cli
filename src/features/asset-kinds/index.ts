@@ -45,7 +45,7 @@ export type CatalogAsset = {
   id: string;
   kind: AssetKind;
   name: string;
-  origin: { type: string; id: string; slug: string; localOnly?: boolean };
+  owner: { type: string; id: string; slug: string; localOnly?: boolean };
   version: { number: number; description: string; label?: string };
 };
 
@@ -154,9 +154,9 @@ export const assetKinds = {
 } as const satisfies Record<AssetKind, KindFacts> &
   Record<PackageKind, PackageFacts>;
 
-export const assetNotFound = (kind: AssetKind, name: string, origin: string) =>
+export const assetNotFound = (kind: AssetKind, name: string, owner: string) =>
   new CliError(
-    `No ${assetKinds[kind].one} named ${name} in ${origin}.`,
+    `No ${assetKinds[kind].one} named ${name} in ${owner}.`,
     `barndog ${assetKinds[kind].command} search ${name}`,
   );
 
@@ -186,7 +186,7 @@ export function packageKindOf(
   if (expected && expected !== kind) {
     throw new CliError(
       `This folder holds ${assetKinds[kind].a}, not ${assetKinds[expected].a}.`,
-      `barndog ${assetKinds[kind].command} push --origin <origin>`,
+      `barndog ${assetKinds[kind].command} push --owner <owner>`,
     );
   }
 

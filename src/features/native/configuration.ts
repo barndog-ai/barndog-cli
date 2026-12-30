@@ -308,7 +308,7 @@ export function patchNative(
       ) {
         throw new CliError(
           `Two MCP servers would both be installed as ${next.key}.`,
-          `barndog mcp rename ${next.key} --origin <origin> --as <new-name>`,
+          `barndog mcp rename ${next.key} --owner <owner> --as <new-name>`,
         );
       }
     } else {

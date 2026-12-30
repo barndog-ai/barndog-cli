@@ -234,8 +234,8 @@ async function allChecks(
         checks.push({
           name: "Name clash",
           status: "warn",
-          detail: `${event.skipped.origin} ${event.skipped.name} is skipped: ${event.installed.origin} already installs ${assetKinds[event.kind].a} with that name.`,
-          fix: `barndog ${assetKinds[event.kind].command} rename ${event.skipped.name} --origin ${event.skipped.origin} --as ${event.skipped.rename}`,
+          detail: `${event.skipped.owner} ${event.skipped.name} is skipped: ${event.installed.owner} already installs ${assetKinds[event.kind].a} with that name.`,
+          fix: `barndog ${assetKinds[event.kind].command} rename ${event.skipped.name} --owner ${event.skipped.owner} --as ${event.skipped.rename}`,
         });
       }
 

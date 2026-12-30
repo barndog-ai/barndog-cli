@@ -9,7 +9,7 @@ knowledge. The CLI persists this model in user-level settings and resolves it be
 `AssetCatalog` is a complete, access-filtered snapshot for one organization:
 
 - `assets` contains current published identity metadata. Content remains in the
-  separate skill, MCP, and hook models. Origin and published version are metadata,
+  separate skill, MCP, and hook models. Owner and published version are metadata,
   not identity.
 - `distributions` contains the selectable organization, team, and repository
   scopes. Each entry assigns asset IDs to `recommended` or `optional`. An empty

@@ -10,14 +10,14 @@ const rows = Array.from({ length: 65 }, (_, n) => ({
   id: String(n),
   kind: "skill" as const,
   name: `skill-${String(n).padStart(2, "0")}`,
-  origin: { type: n % 2 ? "team" : "org", slug: "engineering", id: "x" },
+  owner: { type: n % 2 ? "team" : "org", slug: "engineering", id: "x" },
   version: {
     number: 2,
     description: n % 2 ? "React code review" : "General conventions",
   },
 }));
 
-test("asset browsing bounds output, sorts before paging, and combines origin and keyword filters", () => {
+test("asset browsing bounds output, sorts before paging, and combines owner and keyword filters", () => {
   const options = { page: 2, limit: 20 };
   const result = assetPage([...rows].reverse(), options);
   expect(result.total).toBe(65);
@@ -25,12 +25,12 @@ test("asset browsing bounds output, sorts before paging, and combines origin and
   const filtered = assetPage(rows, {
     ...options,
     page: 1,
-    origin: "team/engineering",
+    owner: "team/engineering",
     search: "react review",
   });
 
   expect(filtered.total).toBe(32);
-  expect(filtered.rows.every((r) => r.origin.type === "team")).toBeTruthy();
+  expect(filtered.rows.every((r) => r.owner.type === "team")).toBeTruthy();
   const rendered = renderCatalog(
     rows,
     options,
@@ -113,8 +113,8 @@ test("list shows installed, then disabled, filters each and points to search for
     kind: "skill" as const,
     name: id,
     installedName: id,
-    origin: "org",
-    via: ["org"],
+    owner: "org",
+    addedBy: ["org"],
     state,
     harnesses: [],
     paths: [],
@@ -268,7 +268,7 @@ test("search flags parse for every asset type and invalid pages fail before load
         kind,
         "search",
         "review",
-        "--origin",
+        "--owner",
         "org",
         "--page",
         "2",
@@ -298,7 +298,7 @@ test("search returns the same matches as JSON and as a table", async () => {
     id: name,
     kind: "skill" as const,
     name,
-    origin: { type: "org", slug: "acme", id: "org" },
+    owner: { type: "org", slug: "acme", id: "org" },
     version: { number: 1, description: `${name} helper` },
   }));
 

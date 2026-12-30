@@ -269,10 +269,10 @@ export function renderAdoption(
     dim(`Originals are saved in ${displayPath(result.backup, runtime)}`),
   ];
 
-  for (const { kind, name, origin } of result.replaced) {
+  for (const { kind, name, owner } of result.replaced) {
     output.push(
-      `${warn("!")} ${assetKinds[kind].one} ${bold(name)} from ${origin} is disabled, because yours has its name now.`,
-      `  ${dim("To bring it back:")} ${bold(`barndog ${assetKinds[kind].command} enable ${name} --origin ${origin}`)}`,
+      `${warn("!")} ${assetKinds[kind].one} ${bold(name)} from ${owner} is disabled, because yours has its name now.`,
+      `  ${dim("To bring it back:")} ${bold(`barndog ${assetKinds[kind].command} enable ${name} --owner ${owner}`)}`,
     );
   }
 

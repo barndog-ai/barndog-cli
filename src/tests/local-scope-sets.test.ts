@@ -75,7 +75,7 @@ test("the kept local folder can be removed and installed again as local", async 
       (s) => s.scope.id === model.organizationId,
     );
 
-  await changeSet("remove", { origin: "local" }, runtime);
+  await changeSet("remove", { owner: "local" }, runtime);
   expect(await subscribed()).toBe(false);
   expect(await server.run(["sets", "list"])).toMatch(
     /Available[\s\S]*local\s+My workspace/,

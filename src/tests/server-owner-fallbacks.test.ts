@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import * as contract from "@barndog-ai/api-contract";
-import { selectOrigin, originLabel } from "../features/server/origin.js";
+import { selectOwner, ownerLabel } from "../features/server/owner.js";
 import { publishedHooks } from "../features/hooks/catalog.js";
 import { mcpCatalog } from "../features/mcps/catalog.js";
 import { publishedSkills } from "../features/skills/catalog.js";
@@ -34,25 +34,25 @@ for (const admin of [false, true]) {
     ]);
 
     if (admin) {
-      expect(await selectOrigin("dev/bob", conn, runtime)).toMatchObject({
+      expect(await selectOwner("dev/bob", conn, runtime)).toMatchObject({
         id: member.id,
         canPublish: true,
       });
     } else {
-      await expect(selectOrigin("dev/bob", conn, runtime)).rejects.toThrow(
+      await expect(selectOwner("dev/bob", conn, runtime)).rejects.toThrow(
         "No scope named",
       );
     }
 
-    await expect(selectOrigin("dev/missing", conn, runtime)).rejects.toThrow(
+    await expect(selectOwner("dev/missing", conn, runtime)).rejects.toThrow(
       "No scope named",
     );
 
-    await expect(selectOrigin("dev", conn, runtime)).rejects.toThrow(
+    await expect(selectOwner("dev", conn, runtime)).rejects.toThrow(
       "No scope named",
     );
 
-    await expect(selectOrigin("team/missing", conn, runtime)).rejects.toThrow(
+    await expect(selectOwner("team/missing", conn, runtime)).rejects.toThrow(
       "No scope named",
     );
   });
@@ -102,8 +102,8 @@ test("catalogs refuse assets from a different organization", async (t) => {
     "another organization",
   );
 
-  expect(originLabel({ type: "team" })).toBe("team/unknown");
-  expect(originLabel({ type: "local" })).toBe("local");
+  expect(ownerLabel({ type: "team" })).toBe("team/unknown");
+  expect(ownerLabel({ type: "local" })).toBe("local");
 });
 
 test("Skill catalogs reject identity changes and duplicate entries", async (t) => {

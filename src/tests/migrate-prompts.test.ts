@@ -42,10 +42,10 @@ async function runInTerminal(rows: MigrationRow[], args: string[] = []) {
   };
 }
 
-const row = (name: string, origin: string, action: MigrationRow["action"]) => ({
+const row = (name: string, owner: string, action: MigrationRow["action"]) => ({
   kind: "skill",
   name,
-  origin,
+  owner,
   action,
 });
 

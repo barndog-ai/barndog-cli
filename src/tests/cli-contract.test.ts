@@ -199,7 +199,7 @@ test("--json covers review commands and selection changes", async () => {
   });
 
   await selection.instance.parseAsync(
-    ["skills", "remove", "x", "--origin", "org", "--json"],
+    ["skills", "remove", "x", "--owner", "org", "--json"],
     { from: "user" },
   );
 
@@ -528,7 +528,7 @@ test("MCP details read as fields and keep variable names exact", () => {
   const text = plain(
     renderMcp({
       name: "docs",
-      origin: { type: "org", id: "1", slug: "org" },
+      owner: { type: "org", id: "1", slug: "org" },
       version: { number: 3, definition },
     }),
   );
@@ -545,7 +545,7 @@ const reviewedChange = (asset: { skillId: string } | { hookId: string }) => ({
   id: randomUUID(),
   authorId: randomUUID(),
   name: "release-notes",
-  origin: { type: "org", id: randomUUID() },
+  owner: { type: "org", id: randomUUID() },
   submittedRevision: 1,
   title: "Update release-notes",
   status: "merged",
@@ -730,7 +730,7 @@ test("assets install accepts override decisions", async () => {
   });
 
   await instance.parseAsync(
-    ["skills", "install", "x", "--origin", "org", "--overrides", "preserve"],
+    ["skills", "install", "x", "--owner", "org", "--overrides", "preserve"],
     { from: "user" },
   );
 

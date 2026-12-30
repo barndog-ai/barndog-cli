@@ -24,7 +24,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@barndog-ai/api-contract": "^0.3.0",
+    "@barndog-ai/api-contract": "^0.4.0",
     "@inquirer/ansi": "^2.0.10",
     "@inquirer/checkbox": "^5.2.7",
     "@inquirer/confirm": "^6.3.4",
@@ -74,7 +74,17 @@
   "files": [
     "dist"
   ],
-  "breakingChanges": [],
+  "breakingChanges": [
+    {
+      "version": "0.3.0",
+      "changes": [
+        "`--origin` is now `--owner` on every command",
+        "In `--json` output, `origin` is now `owner`",
+        "In `--json` output, `via` is now `addedBy`, and its values `individual` and `local` are now `you`",
+        "A self-hosted BarnDog server has to be updated before the CLI"
+      ]
+    }
+  ],
   "keywords": [
     "ai",
     "claude-code",

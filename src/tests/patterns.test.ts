@@ -52,7 +52,7 @@ import {
   setYamlName,
   slugify,
   splitFrontMatter,
-  splitOrigin,
+  splitOwner,
   UUID_V4,
   VARIABLE_NAME,
   validMcpName,
@@ -192,8 +192,8 @@ describe("shared identifier patterns", () => {
     ["team:review", { type: "team", value: "review" }],
     ["repo/a/b", { type: "repo", value: "a/b" }],
     ["dev/", { type: "dev", value: "" }],
-  ])("splitOrigin %j", (value, expected) => {
-    expect(splitOrigin(value)).toEqual(expected);
+  ])("splitOwner %j", (value, expected) => {
+    expect(splitOwner(value)).toEqual(expected);
   });
 });
 

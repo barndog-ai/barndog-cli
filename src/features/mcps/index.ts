@@ -12,14 +12,14 @@ import {
   mcpSchema,
   mcpVersionSchema,
 } from "@barndog-ai/api-contract";
-import { selectOrigin } from "../server/origin.js";
+import { selectOwner } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 import { selectAsset } from "../server/catalog.js";
 import { type RetryKey, parsed } from "../server/client.js";
 import { readSettings } from "../../config/settings.js";
 import type { McpServer, PublishedAsset } from "../asset-kinds/index.js";
 import {
-  repoForOrigin,
+  repoForOwner,
   selectRepoAsset,
   showRepoAsset,
   type RepoAssetView,
@@ -43,7 +43,7 @@ import { apiClient } from "../auth/transport.js";
 
 export type McpWriteInput = {
   name: string;
-  origin: string;
+  owner: string;
   /** Path of the JSON connection definition. */
   file: string;
   key?: RetryKey;
@@ -102,7 +102,7 @@ export async function createMcp(
   runtime: RuntimeContext,
 ): Promise<McpServer> {
   const conn = await connection(runtime);
-  const scope = await selectOrigin(input.origin, conn, runtime);
+  const scope = await selectOwner(input.owner, conn, runtime);
 
   const definition = await readDefinition(input, runtime);
 
@@ -111,7 +111,7 @@ export async function createMcp(
     apiClient(conn.server, runtime).POST("/v1/mcps", {
       body: {
         name: input.name,
-        origin: { type: scope.type, id: scope.id },
+        owner: { type: scope.type, id: scope.id },
         definition,
         idempotencyKey: input.key ?? randomUUID(),
       },
@@ -125,9 +125,9 @@ export async function updateMcp(
   runtime: RuntimeContext,
 ): Promise<McpServer> {
   const conn = await connection(runtime);
-  await selectOrigin(input.origin, conn, runtime);
+  await selectOwner(input.owner, conn, runtime);
   const definition = await readDefinition(input, runtime);
-  const selected = await selectAsset("mcp", input.name, input.origin, runtime);
+  const selected = await selectAsset("mcp", input.name, input.owner, runtime);
 
   return parsed(
     mcpSchema,
@@ -160,13 +160,13 @@ export type ShownMcp = (RepoAssetView | PublishedAsset) & {
 /** One MCP configuration with its definition, from the repo or the server. */
 export async function showMcp(
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<ShownMcp> {
   const { home } = runtime;
 
   const settings = await readSettings(home);
-  const repo = settings && repoForOrigin(settings, runtime, origin);
+  const repo = settings && repoForOwner(settings, runtime, owner);
   const withUnset = async (
     asset: RepoAssetView | PublishedAsset,
     definition: McpDefinition | undefined,
@@ -190,20 +190,20 @@ export async function showMcp(
 
   if (repo) {
     const view = showRepoAsset(
-      selectRepoAsset(await repo.model(), "mcp", name, origin),
+      selectRepoAsset(await repo.model(), "mcp", name, owner),
     );
 
     return withUnset(view, view.definition);
   }
 
-  const { asset } = await selectAsset("mcp", name, origin, runtime);
+  const { asset } = await selectAsset("mcp", name, owner, runtime);
 
   return withUnset(asset, mcpSchema.parse(asset).version.definition);
 }
 
 export async function mcpVersions(
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<PackageVersion[] | McpVersion[]> {
   const { home } = runtime;
@@ -212,12 +212,12 @@ export async function mcpVersions(
   if (settings?.gitWorkspace) {
     return gitVersions(
       settings.gitWorkspace,
-      { name, origin, kind: "mcp" },
+      { name, owner, kind: "mcp" },
       runtime,
     );
   }
 
-  const selected = await selectAsset("mcp", name, origin, runtime);
+  const selected = await selectAsset("mcp", name, owner, runtime);
 
   return parsed(
     z.array(mcpVersionSchema),
@@ -236,17 +236,17 @@ export async function mcpVersions(
  */
 export async function authenticateMcp(
   name: string,
-  origin: string,
+  owner: string,
   harness: Harness,
   runtime: RuntimeContext,
 ): Promise<McpAuthentication> {
   const { home } = runtime;
 
   const settings = await readSettings(home);
-  const repo = settings && repoForOrigin(settings, runtime, origin);
+  const repo = settings && repoForOwner(settings, runtime, owner);
   const asset = repo
     ? await (async () => {
-        const found = selectRepoAsset(await repo.model(), "mcp", name, origin);
+        const found = selectRepoAsset(await repo.model(), "mcp", name, owner);
 
         return {
           id: found.id,
@@ -258,7 +258,7 @@ export async function authenticateMcp(
         };
       })()
     : await (async () => {
-        const selected = await selectAsset("mcp", name, origin, runtime);
+        const selected = await selectAsset("mcp", name, owner, runtime);
         const parsed = mcpSchema.parse(selected.asset);
 
         return {

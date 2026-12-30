@@ -23,11 +23,11 @@ import {
   type GitWorkspace,
 } from "../../config/settings.js";
 import { CliError, friendlyMessage } from "../../errors.js";
-import { matchesOrigin, selectOrigin, scopes } from "../server/origin.js";
+import { matchesOwner, selectOwner, scopes } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 import { selectScope } from "../collaboration/workspace-git.js";
 import { renamePackage } from "../workspace/installed.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 import { environmentCatalog } from "../server/catalog.js";
 import { parsed } from "../server/client.js";
 import { synchronize } from "../environment/sync.js";
@@ -115,7 +115,7 @@ export type MoveResult = {
   /** Local knowledge files deleted at once, because their shared copy already exists. */
   removed: string[];
   /** The scope moved assets now belong to. */
-  originId?: string;
+  ownerId?: string;
   rows: MoveRow[];
   branch?: string;
   url?: string | null;
@@ -353,7 +353,7 @@ async function moveToGit(
     keepLocal: true,
     removed: [],
     rows,
-    originId: stableId(
+    ownerId: stableId(
       workspace.workspaceId,
       "scope",
       scope.type,
@@ -437,10 +437,10 @@ async function moveToCloud(
   runtime: RuntimeContext,
 ): Promise<MoveResult> {
   const { items, to, sharedIds = new Map<string, string>() } = move;
-  const scope = await selectOrigin(to ?? "me", conn, runtime);
+  const scope = await selectOwner(to ?? "me", conn, runtime);
   if (!scope.canPublish) {
     throw new CliError(
-      `You can't publish to ${originLabel(scope)}.`,
+      `You can't publish to ${ownerLabel(scope)}.`,
       "barndog local move --to me",
     );
   }
@@ -493,13 +493,13 @@ async function moveToCloud(
           (asset) =>
             asset.kind === item.kind &&
             asset.name === item.name &&
-            asset.origin.id === scope.id,
+            asset.owner.id === scope.id,
         )
       ) {
         rows.push({
           ...base,
           status: "clash",
-          detail: `Already in ${originLabel(scope)}`,
+          detail: `Already in ${ownerLabel(scope)}`,
         });
 
         continue;
@@ -539,11 +539,11 @@ async function moveToCloud(
   }
 
   return {
-    target: originLabel(scope),
+    target: ownerLabel(scope),
     keepLocal: true,
     removed: [],
     rows,
-    originId: scope.id,
+    ownerId: scope.id,
     direct: true,
   };
 }
@@ -601,7 +601,7 @@ async function finishMove(
       path: item.path,
       version: item.version,
       target: result.target,
-      ...(row.kind !== "knowledge" ? { originId: result.originId } : {}),
+      ...(row.kind !== "knowledge" ? { ownerId: result.ownerId } : {}),
       ...(result.url ? { url: result.url } : {}),
     });
   }
@@ -799,14 +799,14 @@ export async function cloudMoveTargets(runtime: RuntimeContext) {
 
   return visible
     .filter(
-      (s) => s.canPublish && (s.type !== "dev" || matchesOrigin(s, "me", conn)),
+      (s) => s.canPublish && (s.type !== "dev" || matchesOwner(s, "me", conn)),
     )
     .sort((a, b) => Number(b.type === "dev") - Number(a.type === "dev"))
     .map((s) => ({
-      value: s.type === "dev" ? "me" : originLabel(s),
+      value: s.type === "dev" ? "me" : ownerLabel(s),
       name:
         s.type === "dev"
           ? "Your personal assets"
-          : `${s.name} (${originLabel(s)})`,
+          : `${s.name} (${ownerLabel(s)})`,
     }));
 }

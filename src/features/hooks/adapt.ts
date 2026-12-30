@@ -18,15 +18,15 @@ import {
 } from "../../harnesses/registry.js";
 import type { Harness, HookHarness } from "../../harnesses/types.js";
 import { selectAsset } from "../server/catalog.js";
-import { repoForOrigin, selectRepoAsset } from "../workspace/assets.js";
-import { LOCAL_ORIGIN } from "../workspace/overlay.js";
+import { repoForOwner, selectRepoAsset } from "../workspace/assets.js";
+import { LOCAL_OWNER } from "../workspace/overlay.js";
 import { importedFrom } from "../imports/local.js";
 
 type Implementations = HookManifest["implementations"];
 
-/** Where an agent finds the Hook's files; the folder's origin is filled in here. */
+/** Where an agent finds the Hook's files; the folder's owner is filled in here. */
 type AdaptPlace =
-  | Omit<Extract<HookAdaptPlace, { type: "folder" }>, "origin">
+  | Omit<Extract<HookAdaptPlace, { type: "folder" }>, "owner">
   | Extract<HookAdaptPlace, { type: "workspace" }>;
 
 type AdaptInput = {
@@ -58,14 +58,14 @@ function adaptPrompt(input: AdaptInput) {
     ) as Record<HookHarness, string>,
     place:
       input.place.type === "folder"
-        ? { ...input.place, origin: LOCAL_ORIGIN }
+        ? { ...input.place, owner: LOCAL_OWNER }
         : input.place,
   });
 }
 
 async function resolveHook(
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ) {
   const { home } = runtime;
@@ -78,9 +78,9 @@ async function resolveHook(
   const local = settings.localWorkspace;
   const git = settings.gitWorkspace;
   const shared = Boolean(git || settings.connection);
-  const repo = repoForOrigin(settings, runtime, origin);
+  const repo = repoForOwner(settings, runtime, owner);
   if (!repo) {
-    const selected = await selectAsset("hook", name, origin, runtime);
+    const selected = await selectAsset("hook", name, owner, runtime);
     const asset = hookSchema.parse(selected.asset);
     const implementations: Implementations = {};
     for (const row of asset.compatibility) {
@@ -95,15 +95,15 @@ async function resolveHook(
       machine: settings.harnesses.filter(isHookHarness),
       place: {
         type: "workspace",
-        origin,
+        owner,
         review: "a Suggested Change",
       } satisfies AdaptPlace,
     };
   }
 
-  const asset = selectRepoAsset(await repo.model(), "hook", name, origin);
+  const asset = selectRepoAsset(await repo.model(), "hook", name, owner);
   const { implementations } = hookMetadata(asset.entries);
-  const inFolder = local && (origin === LOCAL_ORIGIN || !shared);
+  const inFolder = local && (owner === LOCAL_OWNER || !shared);
 
   return {
     name: asset.name,
@@ -117,7 +117,7 @@ async function resolveHook(
         } satisfies AdaptPlace)
       : ({
           type: "workspace",
-          origin,
+          owner,
           review: "a pull request",
         } satisfies AdaptPlace),
   };
@@ -143,11 +143,11 @@ export type Adaptation = {
  */
 export async function adaptHook(
   name: string,
-  origin: string,
+  owner: string,
   targets: readonly HookHarness[] | undefined,
   runtime: RuntimeContext,
 ): Promise<Adaptation> {
-  const hook = await resolveHook(name, origin, runtime);
+  const hook = await resolveHook(name, owner, runtime);
   const written = hookHarnesses.filter((h) => hook.implementations[h]);
   const covered = targets?.filter((h) => written.includes(h)) ?? [];
   if (covered.length) {

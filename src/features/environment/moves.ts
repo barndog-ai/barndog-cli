@@ -193,10 +193,10 @@ async function settleMoves(input: SettleInput): Promise<SettledMoves> {
 
     const shared = input.catalog.assets.find(
       (asset) =>
-        !asset.origin.localOnly &&
+        !asset.owner.localOnly &&
         asset.kind === entry.kind &&
         asset.name === entry.name &&
-        asset.origin.id === entry.originId,
+        asset.owner.id === entry.ownerId,
     );
 
     if (!shared) {

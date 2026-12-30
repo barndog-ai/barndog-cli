@@ -12,12 +12,12 @@ function fixture(): EnvironmentChoices {
     other = randomUUID(),
     developerId = randomUUID();
 
-  const origin = { type: "org" as const, id: org, slug: "acme" };
+  const owner = { type: "org" as const, id: org, slug: "acme" };
   const assets = ["recommended", "optional"].map((name) => ({
     id: randomUUID(),
     kind: "skill" as const,
     name,
-    origin,
+    owner,
     publishedVersion: randomUUID(),
   }));
 
@@ -25,7 +25,7 @@ function fixture(): EnvironmentChoices {
     id: randomUUID(),
     kind: "mcp" as const,
     name: "mine",
-    origin: { type: "dev" as const, id: developerId, slug: "alice" },
+    owner: { type: "dev" as const, id: developerId, slug: "alice" },
     publishedVersion: randomUUID(),
   };
 
@@ -152,7 +152,7 @@ test("own assets offer all, recommended, and custom without including other deve
   choices.catalog.assets.push({
     ...own,
     id: randomUUID(),
-    origin: { type: "dev", id: randomUUID(), slug: "bob" },
+    owner: { type: "dev", id: randomUUID(), slug: "bob" },
   });
 
   const sources = onboardingSources(choices);

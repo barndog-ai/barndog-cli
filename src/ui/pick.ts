@@ -39,7 +39,7 @@ export type PickChoice<T> = {
   value: T;
   name: string;
   /**
-   * Cells after the name, such as origin and state, aligned with the same
+   * Cells after the name, such as owner and state, aligned with the same
    * cells of every other choice. Callers style them (`dim()`, `stateBadge()`).
    */
   columns?: readonly string[];

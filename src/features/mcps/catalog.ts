@@ -33,7 +33,7 @@ export async function mcpCatalog(
         id: mcp.id,
         kind: "mcp",
         name: mcp.name,
-        origin: mcp.origin,
+        owner: mcp.owner,
         version: {
           number: mcp.version.number,
           description: mcp.version.definition.description,

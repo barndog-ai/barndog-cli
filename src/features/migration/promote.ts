@@ -4,7 +4,7 @@ import {
   type PromoteInput,
   type Promotion,
 } from "../discovery/index.js";
-import { LOCAL_ORIGIN } from "../workspace/overlay.js";
+import { LOCAL_OWNER } from "../workspace/overlay.js";
 import type { ConfirmUrlQuery } from "../asset-kinds/url-query.js";
 import { moveLocalAssets, type MoveResult } from "./move.js";
 
@@ -30,7 +30,7 @@ export async function promote(
   input: PromoteRequest,
   runtime: RuntimeContext,
 ): Promise<PromoteResult> {
-  if (input.origin === LOCAL_ORIGIN) {
+  if (input.owner === LOCAL_OWNER) {
     return {
       outcome: "moved",
       move: await moveLocalAssets(

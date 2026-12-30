@@ -36,7 +36,7 @@ for (const state of ["missing", "expired", "valid", "revoked"] as const) {
 
     const mcpId = randomUUID();
     const versionId = randomUUID();
-    const originScope = {
+    const ownerScope = {
       type: "org",
       id: context.organization.id,
       slug: "acme",
@@ -46,7 +46,7 @@ for (const state of ["missing", "expired", "valid", "revoked"] as const) {
       id: mcpId,
       organizationId: context.organization.id,
       name: "docs",
-      origin: originScope,
+      owner: ownerScope,
       createdBy: context.developer.id,
       createdAt: new Date().toISOString(),
       distributions: [],
@@ -119,7 +119,7 @@ for (const state of ["missing", "expired", "valid", "revoked"] as const) {
               id: mcpId,
               kind: "mcp",
               name: "docs",
-              origin: originScope,
+              owner: ownerScope,
               publishedVersion: versionId,
             },
           ],
@@ -224,13 +224,13 @@ for (const state of ["missing", "expired", "valid", "revoked"] as const) {
 
     expect(logins).toBe(state === "valid" ? 0 : 1);
     if (state === "valid") {
-      await installSet({ origin: "org", mode: "all" }, testRuntime(home));
+      await installSet({ owner: "org", mode: "all" }, testRuntime(home));
       const preview = await previewSet("org", testRuntime(home));
       expect(preview.assets.map((asset) => asset.id)).toStrictEqual([mcpId]);
       const original = await readFile(barndogPaths(home).settings, "utf8");
       await expect(
         installSetAssets(
-          { origin: "org", assetIds: [randomUUID()] },
+          { owner: "org", assetIds: [randomUUID()] },
           testRuntime(home),
         ),
       ).rejects.toThrow(/ isn't one of org's assets\.$/);
@@ -239,17 +239,14 @@ for (const state of ["missing", "expired", "valid", "revoked"] as const) {
         original,
       );
 
-      await installSetAssets(
-        { origin: "org", assetIds: [] },
-        testRuntime(home),
-      );
+      await installSetAssets({ owner: "org", assetIds: [] }, testRuntime(home));
 
       expect(await readFile(barndogPaths(home).settings, "utf8")).toBe(
         original,
       );
 
       await installSetAssets(
-        { origin: "org", assetIds: [mcpId] },
+        { owner: "org", assetIds: [mcpId] },
         testRuntime(home),
       );
 

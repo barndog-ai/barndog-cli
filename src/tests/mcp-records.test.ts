@@ -24,7 +24,7 @@ const selected = (
     kind: "mcp",
     id,
     name: id,
-    origin: { type: "org", id: "org" },
+    owner: { type: "org", id: "org" },
     publishedVersion,
   },
   enabled,

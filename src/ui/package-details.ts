@@ -16,7 +16,7 @@ export function renderPackageDetails(details: PackageDetails): string[] {
 
   const output = fields([
     ["Name", bold(clean(details.name))],
-    ["Origin", details.origin],
+    ["Owner", details.owner],
     [
       "Version",
       typeof details.version === "number"

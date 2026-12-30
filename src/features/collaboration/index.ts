@@ -12,7 +12,7 @@ import { readSettings, type GitWorkspace } from "../../config/settings.js";
 import type { SyncEvent } from "../environment/events.js";
 import { CliError } from "../../errors.js";
 import { developers } from "../discovery/index.js";
-import { LOCAL_ORIGIN } from "../workspace/overlay.js";
+import { LOCAL_OWNER } from "../workspace/overlay.js";
 import {
   createGitAsset,
   gitVersionDiff,
@@ -73,13 +73,13 @@ function selectedText(text: string, lines?: number) {
 }
 
 /**
- * A published Skill or Hook, addressed as commands address it: name and origin
+ * A published Skill or Hook, addressed as commands address it: name and owner
  * selector.
  */
 export type PackageTarget = {
   kind: PackageKind;
   name: string;
-  origin: string;
+  owner: string;
 };
 
 /**
@@ -89,7 +89,7 @@ export type PackageTarget = {
 export type WorkingCopyTarget = PackageTarget & { directory?: string };
 
 /**
- * What `push` sends. `name` and `origin` register a folder that isn't a working
+ * What `push` sends. `name` and `owner` register a folder that isn't a working
  * copy yet; `publish` merges at once where the developer may publish directly.
  */
 export type PushOptions = {
@@ -100,7 +100,7 @@ export type PushOptions = {
   kind?: PackageKind;
   /** Only for a working copy that isn't published yet. */
   name?: string;
-  origin?: string;
+  owner?: string;
   publish?: boolean;
   /** Open a new proposal instead of revising the linked one. */
   new?: boolean;
@@ -179,7 +179,7 @@ export type EnvironmentPreview = {
 /**
  * Where review happens: pull requests on the Git host, nowhere for a local folder,
  * or the BarnDog API. A Cloud machine can keep a local folder too; only the
- * folder's own assets (`origin` "local") stay out of review.
+ * folder's own assets (`owner` "local") stay out of review.
  */
 type Backend =
   | { type: "git"; workspace: GitWorkspace }
@@ -188,7 +188,7 @@ type Backend =
 
 async function backend(
   runtime: RuntimeContext,
-  origin?: string,
+  owner?: string,
 ): Promise<Backend> {
   const { home } = runtime;
 
@@ -200,7 +200,7 @@ async function backend(
   if (
     settings &&
     settings.localWorkspace &&
-    (!settings.connection || origin === LOCAL_ORIGIN)
+    (!settings.connection || owner === LOCAL_OWNER)
   ) {
     return { type: "local", path: settings.localWorkspace.path };
   }
@@ -214,8 +214,8 @@ const noLocalReview = (path: string) =>
     "barndog sync",
   );
 
-async function cloudConnection(runtime: RuntimeContext, origin?: string) {
-  const where = await backend(runtime, origin);
+async function cloudConnection(runtime: RuntimeContext, owner?: string) {
+  const where = await backend(runtime, owner);
   if (where.type === "git") {
     throw new CliError(
       "Reviews happen as pull requests on your Git host in a Git repo workspace.",
@@ -239,7 +239,7 @@ export async function createPackage(
   target: WorkingCopyTarget,
   runtime: RuntimeContext,
 ): Promise<CreatedPackage> {
-  const where = await backend(runtime, target.origin);
+  const where = await backend(runtime, target.owner);
   if (where.type === "local") {
     throw noLocalReview(where.path);
   }
@@ -253,7 +253,7 @@ export async function createPackage(
   }
 
   return createWorkspace(
-    { name: target.name, origin: target.origin, kind: target.kind },
+    { name: target.name, owner: target.owner, kind: target.kind },
     { target: target.directory, runtime },
   );
 }
@@ -266,7 +266,7 @@ export async function pullPackage(
   target: WorkingCopyTarget,
   runtime: RuntimeContext,
 ): Promise<PulledPackage> {
-  const where = await backend(runtime, target.origin);
+  const where = await backend(runtime, target.owner);
   if (where.type === "local") {
     throw noLocalReview(where.path);
   }
@@ -280,7 +280,7 @@ export async function pullPackage(
   }
 
   return pullCloudPackage(
-    { name: target.name, origin: target.origin, kind: target.kind },
+    { name: target.name, owner: target.owner, kind: target.kind },
     { target: target.directory, runtime },
   );
 }
@@ -353,7 +353,7 @@ export async function pushWorkingCopy(
   options: PushOptions,
   runtime: RuntimeContext,
 ): Promise<PushResult> {
-  const where = await backend(runtime, options.origin);
+  const where = await backend(runtime, options.owner);
   if (where.type === "local") {
     throw noLocalReview(where.path);
   }
@@ -385,7 +385,7 @@ async function publishedPackage(
   target: PackageTarget,
   runtime: RuntimeContext,
 ) {
-  const where = await backend(runtime, target.origin);
+  const where = await backend(runtime, target.owner);
   if (where.type === "local") {
     throw noLocalReview(where.path);
   }
@@ -400,7 +400,7 @@ async function publishedPackage(
     type: "cloud" as const,
     api: packageApi(target.kind, conn, runtime),
     published: await selectPackage(
-      { name: target.name, selector: target.origin, kind: target.kind },
+      { name: target.name, selector: target.owner, kind: target.kind },
       conn,
       runtime,
     ),

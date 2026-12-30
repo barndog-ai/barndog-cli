@@ -249,13 +249,13 @@ test("mcp create publishes a URL query only with --allow-url-query outside a ter
   const server = await cloud(t);
   const file = join(server.home, "server.json");
   await writeFile(file, JSON.stringify(http(SUPABASE)));
-  const create = ["mcp", "create", "supabase", "--origin", "org"];
+  const create = ["mcp", "create", "supabase", "--owner", "org"];
 
   await expect(server.run([...create, "--file", file])).rejects.toSatisfy(
     (error: CliError) =>
       error instanceof CliError &&
       error.hint ===
-        `barndog mcp create supabase --origin org --file ${file} --allow-url-query`,
+        `barndog mcp create supabase --owner org --file ${file} --allow-url-query`,
   );
 
   expect(server.requests).not.toContain("POST /v1/mcps");

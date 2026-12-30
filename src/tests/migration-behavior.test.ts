@@ -66,7 +66,7 @@ function fixture(): WorkspaceModel {
     id: randomUUID(),
     name: "release-notes",
     kind: "skill",
-    origin: org,
+    owner: org,
     publishedVersion: "a".repeat(40),
     path: "org/skills/release-notes",
     description: "Release notes",
@@ -243,8 +243,8 @@ test("dry run reports invalid, missing scopes, existing docs and pending publica
       ...asset,
       id: randomUUID(),
       name: "missing",
-      origin: {
-        ...asset.origin,
+      owner: {
+        ...asset.owner,
         type: "team",
         id: randomUUID(),
         slug: "absent",
@@ -467,7 +467,7 @@ test("a broken knowledge document blocks the migration like a broken asset, and 
   expect(preview.rows).toContainEqual({
     kind: "knowledge",
     name: "broken",
-    origin: "org",
+    owner: "org",
     action: "invalid",
     detail: "org/knowledge/broken.md: It has no name",
   });
@@ -562,11 +562,11 @@ test("a scope the developer can't publish to blocks the migration before anythin
 
   // Already in Cloud needs no rights; anything new in org does.
   const rows = [
-    { kind: "skill", name: "release-notes", origin: "org", action: "exists" },
+    { kind: "skill", name: "release-notes", owner: "org", action: "exists" },
     {
       kind: "skill",
       name: "new",
-      origin: "org",
+      owner: "org",
       action: "forbidden",
       detail:
         "You can't publish to org; someone who can must run the migration",
@@ -574,7 +574,7 @@ test("a scope the developer can't publish to blocks the migration before anythin
     {
       kind: "knowledge",
       name: "fine",
-      origin: "org",
+      owner: "org",
       action: "forbidden",
       detail:
         "You can't publish to org; someone who can must run the migration",

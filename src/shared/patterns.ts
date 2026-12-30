@@ -143,15 +143,15 @@ export const CONSTANT_CASE = /^[A-Z][\dA-Z_]*$/;
  */
 export const VARIABLE_NAME = /[^\W\d]\w*/;
 
-/** An origin selector's scope type (`org`, `team`, `repo`, `dev`) and the slug or ID after it. */
-export type OriginSelector = { type: string; value?: string };
+/** An owner selector's scope type (`org`, `team`, `repo`, `dev`) and the slug or ID after it. */
+export type OwnerSelector = { type: string; value?: string };
 
 /**
- * Splits an origin selector at its first `/` or `:`: `team/review` and
+ * Splits an owner selector at its first `/` or `:`: `team/review` and
  * `team:review` → `{ type: "team", value: "review" }`; `org` → `{ type: "org" }`.
  * The value keeps any further separators: `repo/a/b` → `a/b`.
  */
-export function splitOrigin(selector: string): OriginSelector {
+export function splitOwner(selector: string): OwnerSelector {
   const separator = selector.search(/[/:]/);
 
   return separator < 0

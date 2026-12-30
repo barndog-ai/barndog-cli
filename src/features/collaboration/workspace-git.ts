@@ -48,7 +48,7 @@ import {
   assetKinds,
   assetNotFound,
 } from "../asset-kinds/index.js";
-import { matchesOrigin } from "../server/origin.js";
+import { matchesOwner } from "../server/owner.js";
 import { markResolved } from "./workspace.js";
 import {
   applyFiles,
@@ -62,7 +62,7 @@ import {
   readWorkingCopy,
 } from "./workspace-store.js";
 import { defined, only } from "../../shared/lookup.js";
-import { NAME, splitOrigin } from "../../shared/patterns.js";
+import { NAME, splitOwner } from "../../shared/patterns.js";
 
 import type {
   ConflictResolution,
@@ -96,35 +96,35 @@ function selectAsset(
   model: WorkspaceModel,
   kind: AssetKind,
   name: string,
-  origin: string,
+  owner: string,
 ) {
   const matches = model.assets.filter(
     (asset) =>
       asset.kind === kind &&
       asset.name === name &&
-      matchesOrigin(asset.origin, origin, model),
+      matchesOwner(asset.owner, owner, model),
   );
 
   const match = only(matches);
   if (!match) {
-    throw assetNotFound(kind, name, origin);
+    throw assetNotFound(kind, name, owner);
   }
 
   return match;
 }
 
 /**
- * The repository scope an origin selector names, for a new asset. A team or
+ * The repository scope an owner selector names, for a new asset. A team or
  * repo that has no folder yet is still accepted, so the first asset can create
  * it; personal scopes don't exist in a Git workspace and are refused.
  */
-export function selectScope(model: WorkspaceModel, origin: string) {
+export function selectScope(model: WorkspaceModel, owner: string) {
   const matches = model.scopes.filter((scope) =>
-    matchesOrigin(scope, origin, model),
+    matchesOwner(scope, owner, model),
   );
 
-  const { type, value: slug } = splitOrigin(origin);
-  if (origin === "me" || (type === "dev" && slug !== undefined)) {
+  const { type, value: slug } = splitOwner(owner);
+  if (owner === "me" || (type === "dev" && slug !== undefined)) {
     throw new CliError(
       "Personal scopes don't exist in a Git repo workspace. Use org, team/<slug> or repo/<slug>.",
     );
@@ -141,7 +141,7 @@ export function selectScope(model: WorkspaceModel, origin: string) {
   const match = only(matches);
   if (!match) {
     throw new CliError(
-      `No scope named ${origin}. Use org, team/<slug> or repo/<slug>.`,
+      `No scope named ${owner}. Use org, team/<slug> or repo/<slug>.`,
     );
   }
 
@@ -200,7 +200,7 @@ export function pullGitAsset(
   workspace: GitWorkspace,
   options: {
     name: string;
-    origin: string;
+    owner: string;
     target?: string;
     kind: PackageKind;
   },
@@ -212,9 +212,7 @@ export function pullGitAsset(
 
   return locked(runtime, async () => {
     const { model, commit } = await latest(workspace, runtime);
-    const asset = usable(
-      selectAsset(model, kind, options.name, options.origin),
-    );
+    const asset = usable(selectAsset(model, kind, options.name, options.owner));
 
     const root = await newFolder(cwd, options.target ?? options.name);
     await startWorkingCopy(
@@ -223,7 +221,7 @@ export function pullGitAsset(
         kind,
         git: workspace,
         name: asset.name,
-        scope: pickScope(asset.origin),
+        scope: pickScope(asset.owner),
         baseCommit: commit,
       },
       { entries: asset.entries, base: asset.entries },
@@ -242,7 +240,7 @@ export function createGitAsset(
   workspace: GitWorkspace,
   options: {
     name: string;
-    origin: string;
+    owner: string;
     target?: string;
     kind: PackageKind;
   },
@@ -260,7 +258,7 @@ export function createGitAsset(
     }
 
     const { model, commit } = await latest(workspace, runtime);
-    const scope = selectScope(model, options.origin);
+    const scope = selectScope(model, options.owner);
     const root = await newFolder(cwd, options.target ?? options.name);
     await startWorkingCopy(
       root,
@@ -440,14 +438,14 @@ export function resolveGitConflict(
  * `push` for a Git working copy. With `publish`, commits straight to the
  * workspace's default branch; otherwise commits to a review branch
  * (`barndog/<scope>-<name>-<random>`) and opens a pull request when the host
- * allows one. Inside a folder that isn't a working copy yet, `origin` registers
+ * allows one. Inside a folder that isn't a working copy yet, `owner` registers
  * it first. Refused when the review branch moved on the host since the last
  * pull, or, with `publish`, when the asset changed on the default branch.
  */
 export function pushGitWorkingCopy(
   workspace: GitWorkspace,
   options: {
-    origin?: string;
+    owner?: string;
     kind?: PackageKind;
     name?: string;
     publish?: boolean;
@@ -465,7 +463,7 @@ export function pushGitWorkingCopy(
     try {
       work = await findGit(runtime);
     } catch (error) {
-      if (!options.origin || !(error instanceof NoWorkingCopyError)) {
+      if (!options.owner || !(error instanceof NoWorkingCopyError)) {
         throw error;
       }
 
@@ -477,7 +475,7 @@ export function pushGitWorkingCopy(
         kind,
         git: workspace,
         name: packageMetadataFor(files, kind).name,
-        scope: selectScope(model, options.origin),
+        scope: selectScope(model, options.owner),
         baseCommit: tip,
         base: [],
         conflicts: [],
@@ -721,7 +719,7 @@ async function filesAt(
   }));
 }
 
-type HistoryTarget = { name: string; origin: string; kind: AssetKind };
+type HistoryTarget = { name: string; owner: string; kind: AssetKind };
 
 /** An asset's published history: one version per commit that changed it. */
 async function history(
@@ -732,7 +730,7 @@ async function history(
   const { home } = runtime;
 
   const { model, commit } = await latest(workspace, runtime);
-  const asset = selectAsset(model, target.kind, target.name, target.origin);
+  const asset = selectAsset(model, target.kind, target.name, target.owner);
 
   const repo = barndogPaths(home).bareClone(workspace.workspaceId);
   const versions = await assetHistory(repo, commit, asset.path, runtime);

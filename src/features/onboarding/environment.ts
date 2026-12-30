@@ -5,7 +5,7 @@ import {
   environmentCatalog,
   type EnvironmentCatalog,
 } from "../server/catalog.js";
-import type { ApiScope } from "../server/origin.js";
+import type { ApiScope } from "../server/owner.js";
 import { parsed } from "../server/client.js";
 import { openRepoSource } from "../workspace/workspace-source.js";
 import { selectionState, withSelection } from "../../config/environment.js";
@@ -18,7 +18,7 @@ import {
 import type { Settings } from "../../config/settings.js";
 import { CliError } from "../../errors.js";
 import { apiClient } from "../auth/transport.js";
-import { scopes } from "../server/origin.js";
+import { scopes } from "../server/owner.js";
 
 /** Limit onboarding team requests to six concurrent operations. */
 const TEAM_FETCH_CONCURRENCY = 6;
@@ -193,7 +193,7 @@ export function onboardingSources(choices: EnvironmentChoices): SetupSource[] {
     (scope) => scope.type === "dev" && scope.id === developerId,
   );
 
-  const origins = [
+  const owners = [
     ...scopes.map((scope) => ({
       scope: { type: scope.type, id: scope.id },
       label: scope.name,
@@ -208,14 +208,14 @@ export function onboardingSources(choices: EnvironmentChoices): SetupSource[] {
       : []),
   ];
 
-  return origins.map(({ scope, label }) => {
+  return owners.map(({ scope, label }) => {
     const distribution = catalog.distributions.find(
       (d) => d.scope.type === scope.type && d.scope.id === scope.id,
     );
 
     const assets = catalog.assets.filter((asset) =>
       scope.type === "dev"
-        ? asset.origin.type === "dev" && asset.origin.id === developerId
+        ? asset.owner.type === "dev" && asset.owner.id === developerId
         : distribution?.assets.some((entry) => entry.assetId === asset.id),
     );
 

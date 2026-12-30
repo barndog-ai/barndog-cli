@@ -91,7 +91,7 @@ for (const [action, { choices, empty }] of Object.entries(offered)) {
     expect(shown.map((choice) => choice.value)).toEqual(choices);
     expect(options).toMatchObject({ empty });
 
-    const picked = expect.objectContaining({ origin: choices[0] });
+    const picked = expect.objectContaining({ owner: choices[0] });
     const calls = {
       install: () => expect(installSet).toHaveBeenCalledWith(picked),
       switch: () => expect(switchSet).toHaveBeenCalledWith(picked),
@@ -157,10 +157,10 @@ const listed: SetsList = {
 for (const [filter, scopes] of [
   [[], ["repo/app", "repo/other", "team/web"]],
   [
-    ["--origin", "repo"],
+    ["--owner", "repo"],
     ["repo/app", "repo/other"],
   ],
-  [["--origin", "team:web"], ["team/web"]],
+  [["--owner", "team:web"], ["team/web"]],
   [["--search", "APP"], ["repo/app"]],
   [["--search", "missing"], []],
   [["--page", "2", "--limit", "1"], ["repo/other"]],
@@ -349,7 +349,7 @@ test("switch-team normalizes bare team names while preserving explicit selectors
     );
 
     expect(switchSet).toHaveBeenLastCalledWith(
-      expect.objectContaining({ origin: "team/web", mode: "recommended" }),
+      expect.objectContaining({ owner: "team/web", mode: "recommended" }),
     );
   }
 });

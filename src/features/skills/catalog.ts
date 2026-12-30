@@ -68,7 +68,7 @@ export async function skillCatalog(
     id: skill.id,
     kind: "skill",
     name: skill.name,
-    origin: skill.origin,
+    owner: skill.owner,
     version: {
       number: skill.version.number,
       description: skill.version.description,

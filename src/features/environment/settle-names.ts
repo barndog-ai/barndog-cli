@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import type { Link, State } from "../../config/state.js";
 import { treeFingerprint } from "../workspace/tree.js";
 import type { SelectionResult } from "../asset-selection/types.js";
-import { originLabel } from "../server/origin.js";
+import { ownerLabel } from "../server/owner.js";
 import type { SyncEvent } from "./events.js";
 import { resolveClashes, type ClashResolver, type TakenIn } from "./names.js";
 
@@ -108,7 +108,7 @@ export async function settleNames(
             id: asset.id,
             kind,
             name: asset.name,
-            origin: asset.origin,
+            owner: asset.owner,
             installed: owned(asset.id),
             renamable: !invalid.has(asset.id),
           },
@@ -141,11 +141,11 @@ export async function settleNames(
       name: clash.name,
       installed: {
         name: clash.installed.name,
-        origin: originLabel(clash.installed.origin),
+        owner: ownerLabel(clash.installed.owner),
       },
       skipped: {
         name: clash.incoming.name,
-        origin: originLabel(clash.incoming.origin),
+        owner: ownerLabel(clash.incoming.owner),
         rename: clash.incomingRename,
       },
     })),

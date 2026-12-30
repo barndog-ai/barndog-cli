@@ -11,7 +11,7 @@ import {
 } from "../asset-kinds/index.js";
 import { type AssetKind } from "../../config/selection.js";
 import { only } from "../../shared/lookup.js";
-import { matchesOrigin } from "./origin.js";
+import { matchesOwner } from "./owner.js";
 import { type ApiClient, apiClient } from "../auth/transport.js";
 import { parsed, responseData } from "./client.js";
 import { CliError } from "../../errors.js";
@@ -28,7 +28,7 @@ export type EnvironmentCatalog = z.infer<typeof catalogSchema>;
 
 type CatalogEntry = EnvironmentCatalog["assets"][number];
 
-/** An asset picked from the catalog by name and origin, with its full description. */
+/** An asset picked from the catalog by name and owner, with its full description. */
 export type SelectedAsset = {
   connection: Connection;
   reference: CatalogEntry;
@@ -98,13 +98,13 @@ const assetRoutes: Record<
 };
 
 /**
- * Resolves one catalog asset by name or ID and origin, then fetches its
+ * Resolves one catalog asset by name or ID and owner, then fetches its
  * published content; ambiguous matches fail.
  */
 export async function selectAsset(
   kind: AssetKind,
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ): Promise<SelectedAsset> {
   const { connection: conn, catalog } = await environmentCatalog(runtime);
@@ -112,12 +112,12 @@ export async function selectAsset(
     (a) =>
       a.kind === kind &&
       (a.id === name || a.name === name) &&
-      matchesOrigin(a.origin, origin, conn),
+      matchesOwner(a.owner, owner, conn),
   );
 
   const reference = only(matches);
   if (!reference) {
-    throw assetNotFound(kind, name, origin);
+    throw assetNotFound(kind, name, owner);
   }
 
   return {

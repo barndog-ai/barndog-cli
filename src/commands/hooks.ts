@@ -1,4 +1,4 @@
-import { bad, dim, json, ok, ORIGIN_HELP } from "../ui/format.js";
+import { bad, dim, json, ok, OWNER_HELP } from "../ui/format.js";
 import { Option, type Command } from "commander";
 import { type CommandContext } from "./context.js";
 import {
@@ -38,7 +38,7 @@ export function registerHooks(program: Command, context: CommandContext) {
 
   hooks
     .command("test [name]")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .addOption(
       new Option("--harness <harness>", "Chosen implementation")
         .choices(hookHarnesses)
@@ -53,7 +53,7 @@ export function registerHooks(program: Command, context: CommandContext) {
       async (
         name: string | undefined,
         options: {
-          origin?: string;
+          owner?: string;
           harness: HookHarness;
           input: string;
           event?: string;
@@ -68,7 +68,7 @@ export function registerHooks(program: Command, context: CommandContext) {
           `barndog hooks test <name> --harness ${options.harness} --input ${options.input}`,
         );
 
-        const test = await context.testHook(located.name, located.origin, {
+        const test = await context.testHook(located.name, located.owner, {
           harness: options.harness,
           input: options.input,
           event: options.event,
@@ -99,7 +99,7 @@ export function registerHooks(program: Command, context: CommandContext) {
 
   hooks
     .command("compatibility [name]")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .option("--all", "Show every selected Hook against each coding tool")
     .description(
       "Inspect version-specific declarations and local runtime requirements",
@@ -107,12 +107,12 @@ export function registerHooks(program: Command, context: CommandContext) {
     .action(
       async (
         name: string | undefined,
-        options: { origin?: string; all?: boolean },
+        options: { owner?: string; all?: boolean },
       ) => {
         if (options.all) {
-          if (name || options.origin) {
+          if (name || options.owner) {
             throw new CliError(
-              "--all shows every selected Hook, so it takes no name or --origin.",
+              "--all shows every selected Hook, so it takes no name or --owner.",
               "barndog hooks compatibility --all",
             );
           }
@@ -138,7 +138,7 @@ export function registerHooks(program: Command, context: CommandContext) {
 
         const result = await context.hookCompatibility(
           located.name,
-          located.origin,
+          located.owner,
         );
 
         if (context.mode.json) {
@@ -153,7 +153,7 @@ export function registerHooks(program: Command, context: CommandContext) {
 
   hooks
     .command("adapt [name]")
-    .option("--origin <origin>", ORIGIN_HELP)
+    .option("--owner <owner>", OWNER_HELP)
     .addOption(
       new Option(
         "--for <tools...>",
@@ -166,7 +166,7 @@ export function registerHooks(program: Command, context: CommandContext) {
     .action(
       async (
         name: string | undefined,
-        options: { origin?: string; for?: HookHarness[] },
+        options: { owner?: string; for?: HookHarness[] },
       ) => {
         const located = await locate(
           "hook",
@@ -177,7 +177,7 @@ export function registerHooks(program: Command, context: CommandContext) {
 
         const result = await context.adaptHook(
           located.name,
-          located.origin,
+          located.owner,
           options.for,
         );
 

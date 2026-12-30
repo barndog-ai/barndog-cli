@@ -14,6 +14,7 @@ import { CliError } from "../../errors.js";
 import { harnesses } from "../../harnesses/registry.js";
 import { ifExists, readIfExists, writeAtomic } from "../../shared/files.js";
 import { UUID_V4 } from "../../shared/patterns.js";
+import { withRenamedKey } from "../../shared/values.js";
 
 /** The kinds of asset a coding tool keeps that BarnDog can adopt. */
 const nativeAssetKinds = ["skill", "mcp", "hook"] as const;
@@ -69,11 +70,15 @@ const workspaceAssetSchema = z.strictObject({
   id: z.string(),
   kind: z.enum(["skill", "mcp"]),
   name: z.string(),
-  /** Its origin as `--origin` takes it. */
-  origin: z.string(),
+  /** Its owner as `--owner` takes it. */
+  owner: z.string(),
 });
 
 export type WorkspaceAsset = z.infer<typeof workspaceAssetSchema>;
+
+/** A workspace asset as saved; CLIs before 0.3.0 named its owner `origin`. */
+const savedWorkspaceAsset = <Schema extends z.ZodType>(schema: Schema) =>
+  z.preprocess((value) => withRenamedKey(value, "origin", "owner"), schema);
 
 const recordSchema = z.looseObject({
   id: z.string().regex(UUID_V4),
@@ -85,10 +90,12 @@ const recordSchema = z.looseObject({
   items: z.array(itemSchema),
   /** Workspace assets this adoption disabled, by the copy that took the name. */
   replaced: z
-    .array(workspaceAssetSchema.extend({ copy: z.string() }))
+    .array(
+      savedWorkspaceAsset(workspaceAssetSchema.extend({ copy: z.string() })),
+    )
     .optional(),
   /** The workspace asset the developer chose over their own; an adoption has none. */
-  instead: workspaceAssetSchema.optional(),
+  instead: savedWorkspaceAsset(workspaceAssetSchema).optional(),
 });
 
 export type Adoption = z.infer<typeof recordSchema>;

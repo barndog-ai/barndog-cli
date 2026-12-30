@@ -16,7 +16,7 @@ import {
   dim,
   hint,
   ok,
-  originLabel,
+  ownerLabel,
   plural,
   section,
   table,
@@ -94,8 +94,8 @@ export function renderInventory(
       items.map((item) => [
         bold(item.installedName) +
           (item.installedName !== item.name ? dim(" (renamed)") : ""),
-        item.origin,
-        dim(item.via.join(", ") || "—"),
+        item.owner,
+        dim(item.addedBy.join(", ") || "—"),
         dim(
           item.harnesses.length
             ? item.harnesses.map((h) => adapters[h].name).join(", ")
@@ -103,7 +103,10 @@ export function renderInventory(
         ),
         stateBadge(item.state),
       ]),
-      { header: ["Name", "Origin", "Via", "Installed in", "State"], flex: 2 },
+      {
+        header: ["Name", "Owner", "Added by", "Installed in", "State"],
+        flex: 2,
+      },
     ),
   );
 
@@ -206,19 +209,14 @@ export function renderCatalog(
   const output = table(
     page.rows.map((row) => [
       `${installedIds.has(row.id) ? ok("✔") : " "} ${bold(clean(row.name))}`,
-      originLabel(row.origin),
+      ownerLabel(row.owner),
       ...(versioned
         ? [dim(row.version.label ? "—" : `v${row.version.number}`)]
         : []),
       dim(clean(row.version.description)),
     ]),
     {
-      header: [
-        "  Name",
-        "Origin",
-        ...(versioned ? ["Ver"] : []),
-        "Description",
-      ],
+      header: ["  Name", "Owner", ...(versioned ? ["Ver"] : []), "Description"],
     },
   );
 
@@ -231,7 +229,7 @@ export function renderCatalog(
 
   if (options.page < page.pages) {
     const word = (value: string) => shellWord(value, next.platform);
-    const filters = `${options.search ? ` ${word(options.search)}` : ""}${options.origin ? ` --origin ${word(options.origin)}` : ""}`;
+    const filters = `${options.search ? ` ${word(options.search)}` : ""}${options.owner ? ` --owner ${word(options.owner)}` : ""}`;
     output.push(
       hint(`${next.command}${filters} --page ${options.page + 1}`, "Next"),
     );

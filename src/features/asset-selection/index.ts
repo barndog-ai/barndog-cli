@@ -4,7 +4,7 @@ import type {
   Contribution,
   Distribution,
   EffectiveAsset,
-  Origin,
+  Owner,
   OverrideResolution,
   SelectionAction,
   SelectionActionResult,
@@ -22,7 +22,7 @@ import { UUID_V4 } from "../../shared/patterns.js";
 
 /**
  * Enabling or disabling a set that isn't in the selection. Callers that know
- * the origin the person typed turn it into a `CliError` with the install
+ * the owner the person typed turn it into a `CliError` with the install
  * command.
  */
 export class ScopeNotSelectedError extends Error {
@@ -45,7 +45,7 @@ function id(value: string): string {
   return value.toLowerCase();
 }
 
-function origin<T extends Origin>(value: T): T {
+function owner<T extends Owner>(value: T): T {
   return { ...value, id: id(value.id) };
 }
 
@@ -68,7 +68,7 @@ function ids(values: readonly string[]): string[] {
 function normalizeState(state: SelectionState): SelectionState {
   const subscriptions = state.subscriptions.map((subscription) => ({
     ...subscription,
-    scope: origin(subscription.scope),
+    scope: owner(subscription.scope),
   }));
 
   const keys = subscriptions.map((subscription) =>
@@ -100,13 +100,13 @@ function prepare(catalog: AssetCatalog, input: SelectionState) {
     assets.set(assetId, {
       ...asset,
       id: assetId,
-      origin: origin(asset.origin),
+      owner: owner(asset.owner),
     });
   }
 
   const distributions = new Map<string, Distribution>();
   for (const distribution of catalog.distributions) {
-    const scope = origin(distribution.scope);
+    const scope = owner(distribution.scope);
     const key = scopeKey(scope);
     if (distributions.has(key)) {
       throw new Error(`Duplicate distribution scope: ${key}`);
@@ -253,7 +253,7 @@ export function applySelectionAction(
   const excluded = new Set(state.excludedAssetIds);
   const disabled = new Set(state.disabledAssetIds);
   if ("scope" in action) {
-    const scope = origin(action.scope);
+    const scope = owner(action.scope);
     const key = scopeKey(scope);
     if (
       action.type === "install-scope" ||

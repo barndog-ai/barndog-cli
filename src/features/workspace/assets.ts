@@ -3,8 +3,8 @@ import type { RuntimeContext } from "../../runtime.js";
 import type { AssetKind } from "../../config/selection.js";
 import { hookMetadata } from "@barndog-ai/api-contract/package";
 import { CliError } from "../../errors.js";
-import { matchesOrigin } from "../server/origin.js";
-import { originLabel } from "../server/origin.js";
+import { matchesOwner } from "../server/owner.js";
+import { ownerLabel } from "../server/owner.js";
 import {
   type RepoAsset,
   type WorkspaceModel,
@@ -13,41 +13,41 @@ import {
 import { folderSnapshot } from "./snapshot.js";
 import type { Settings } from "../../config/settings.js";
 import { openRepoSource } from "./workspace-source.js";
-import { LOCAL_ORIGIN, localOverlay } from "./overlay.js";
+import { LOCAL_OWNER, localOverlay } from "./overlay.js";
 import { assetNotFound } from "../asset-kinds/index.js";
 import { only } from "../../shared/lookup.js";
 import type { HookManifest, McpDefinition } from "@barndog-ai/api-contract";
 
-/** The repo-backed source that answers for an origin, if any. */
-export function repoForOrigin(
+/** The repo-backed source that answers for an owner, if any. */
+export function repoForOwner(
   settings: Settings,
   runtime: RuntimeContext,
-  origin: string,
+  owner: string,
 ) {
   const overlay = localOverlay(settings, runtime);
 
-  return origin === LOCAL_ORIGIN && overlay
+  return owner === LOCAL_OWNER && overlay
     ? overlay
     : openRepoSource(settings, runtime, { refresh: "auto" });
 }
 
-/** Finds one asset by name and origin, the way cloud commands address assets. */
+/** Finds one asset by name and owner, the way cloud commands address assets. */
 export function selectRepoAsset(
   model: WorkspaceModel,
   kind: AssetKind,
   name: string,
-  origin: string,
+  owner: string,
 ): RepoAsset {
   const matches = model.assets.filter(
     (asset) =>
       asset.kind === kind &&
       (asset.id === name || asset.name === name) &&
-      (origin === LOCAL_ORIGIN || matchesOrigin(asset.origin, origin, model)),
+      (owner === LOCAL_OWNER || matchesOwner(asset.owner, owner, model)),
   );
 
   const asset = only(matches);
   if (!asset) {
-    throw assetNotFound(kind, name, origin);
+    throw assetNotFound(kind, name, owner);
   }
 
   if (asset.invalid) {
@@ -62,8 +62,8 @@ export type RepoAssetView = {
   id: string;
   kind: AssetKind;
   name: string;
-  /** The origin selector, such as `team/<slug>`. */
-  origin: string;
+  /** The owner selector, such as `team/<slug>`. */
+  owner: string;
   path: string;
   version: string;
   description: string;
@@ -76,7 +76,7 @@ export function showRepoAsset(asset: RepoAsset): RepoAssetView {
     id: asset.id,
     kind: asset.kind,
     name: asset.name,
-    origin: originLabel(asset.origin),
+    owner: ownerLabel(asset.owner),
     path: asset.path,
     version: asset.publishedVersion,
     description: asset.description,

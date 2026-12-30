@@ -31,7 +31,7 @@ const a = uuid(1),
   d = uuid(4);
 
 function asset(id: string, kind: AssetKind = "skill"): AssetReference {
-  return { id, kind, name: "review", origin: org, publishedVersion: "v1" };
+  return { id, kind, name: "review", owner: org, publishedVersion: "v1" };
 }
 
 function state(patch: Partial<SelectionState> = {}): SelectionState {
@@ -58,7 +58,7 @@ function catalog(kind: AssetKind = "skill"): AssetCatalog {
       asset(a, kind),
       asset(b, kind),
       asset(c, kind),
-      { ...asset(d, kind), origin: personal },
+      { ...asset(d, kind), owner: personal },
     ],
     distributions: [
       {
@@ -151,7 +151,7 @@ for (const kind of ["skill", "mcp", "hook"] as const) {
 
     expect(result.assets[0]!.contributions.length).toBe(3);
     expect(result.assets[0]!.asset.name).toBe(result.assets[1]!.asset.name);
-    expect(result.assets[2]!.asset.origin.type).toBe("dev");
+    expect(result.assets[2]!.asset.owner.type).toBe("dev");
   });
 
   test(`${kind}: disabled subscriptions keep installation intent and another source can enable`, () => {
@@ -514,7 +514,7 @@ test("conflicts are recalculated from the current catalogue and require newly af
   }
 });
 
-test("sync follows additions, removals, mode changes, renames, origin moves, and published updates", () => {
+test("sync follows additions, removals, mode changes, renames, owner moves, and published updates", () => {
   const input = state({
     subscriptions: [subscription(org, "recommended")],
     individualAssetIds: [d],
@@ -528,7 +528,7 @@ test("sync follows additions, removals, mode changes, renames, origin moves, and
       ...entry,
       name: "renamed",
       publishedVersion: "v2",
-      origin: platform,
+      owner: platform,
     })),
     distributions: [
       {
@@ -554,7 +554,7 @@ test("sync follows additions, removals, mode changes, renames, origin moves, and
       (entry) =>
         entry.asset.name === "renamed" &&
         entry.asset.publishedVersion === "v2" &&
-        entry.asset.origin.id === platform.id,
+        entry.asset.owner.id === platform.id,
     ),
   ).toBeTruthy();
 

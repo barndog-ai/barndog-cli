@@ -8,29 +8,34 @@ import { localRepoSource, type RepoSource } from "./repo-source.js";
 import { z } from "zod";
 import { localWorkspaceFiles } from "../../config/paths.js";
 import { readJsonIfExists, writeAtomic } from "../../shared/files.js";
+import { withRenamedKey } from "../../shared/values.js";
 import { POSIX_MODE } from "../../shared/constants.js";
 import { rm } from "node:fs/promises";
 
 /** How assets in the kept local folder are addressed next to a shared workspace. */
-export const LOCAL_ORIGIN = "local";
+export const LOCAL_OWNER = "local";
 
+/** Saved as `originId` by CLIs before 0.3.0. */
 const movedSchema = z.array(
-  z.looseObject({
-    kind: z.string(),
-    path: z.string(),
-    name: z.string(),
-    /** Scope it was moved to; knowledge has none. */
-    originId: z.string().optional(),
-    /**
-     * The local version that was moved, so an edit made since keeps the local
-     * copy. Moves recorded before this was kept have none.
-     */
-    version: z.string().optional(),
-    /** Where it went, as `local list` names it: a scope or a repository. */
-    target: z.string().optional(),
-    /** The pull request it waits for, when the move needs a review. */
-    url: z.string().nullable().optional(),
-  }),
+  z.preprocess(
+    (value) => withRenamedKey(value, "originId", "ownerId"),
+    z.looseObject({
+      kind: z.string(),
+      path: z.string(),
+      name: z.string(),
+      /** Scope it was moved to; knowledge has none. */
+      ownerId: z.string().optional(),
+      /**
+       * The local version that was moved, so an edit made since keeps the local
+       * copy. Moves recorded before this was kept have none.
+       */
+      version: z.string().optional(),
+      /** Where it went, as `local list` names it: a scope or a repository. */
+      target: z.string().optional(),
+      /** The pull request it waits for, when the move needs a review. */
+      url: z.string().nullable().optional(),
+    }),
+  ),
 );
 
 /**
@@ -101,7 +106,7 @@ export function localOverlay(
 /** Local copies step aside once what was moved exists in the shared workspace. */
 export async function activeLocal(
   overlay: RepoSource,
-  shared: { kind: string; name: string; origin?: { id: string } }[],
+  shared: { kind: string; name: string; owner?: { id: string } }[],
 ) {
   const model = await overlay.model();
   const moved = await readMoved(overlay.label);
@@ -114,7 +119,7 @@ export async function activeLocal(
           (s) =>
             s.kind === kind &&
             s.name === entry.name &&
-            (!entry.originId || s.origin?.id === entry.originId),
+            (!entry.ownerId || s.owner?.id === entry.ownerId),
         ),
     );
 
@@ -138,7 +143,7 @@ export async function mergeLocalCatalog(
     kind: asset.kind,
     id: asset.id,
     name: asset.name,
-    origin: {
+    owner: {
       type: "dev",
       id: model.organizationId,
       slug: "local",

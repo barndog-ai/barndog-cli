@@ -89,7 +89,7 @@ Run `barndog` on its own to see every command, or `barndog <command> --help` for
 ### Suggest a change (Git and Cloud)
 
 ```sh
-barndog skills pull code-review --origin team/engineering
+barndog skills pull code-review --owner team/engineering
 cd code-review
 # edit SKILL.md
 barndog diff

@@ -18,7 +18,7 @@ import {
 } from "../features/imports/discover.js";
 import { adaptHook, toolNames } from "../features/hooks/adapt.js";
 import { folderDivergence } from "../features/hooks/divergence.js";
-import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
+import { LOCAL_OWNER } from "../features/workspace/overlay.js";
 import { saveImported } from "../features/imports/local.js";
 import { assertSourceExists, plainFolder } from "../features/imports/folder.js";
 import { fetchRemote, parseLocation } from "../features/imports/remote.js";
@@ -162,7 +162,7 @@ async function reportCoverage(
 
   const { written, targets, prompt } = await adaptHook(
     name,
-    LOCAL_ORIGIN,
+    LOCAL_OWNER,
     undefined,
     context.runtime,
   );
@@ -183,9 +183,7 @@ async function reportCoverage(
   context.write(prompt, { exact: true });
   context.write("");
   context.write(
-    dim(
-      `  Print it again: barndog hooks adapt ${name} --origin ${LOCAL_ORIGIN}`,
-    ),
+    dim(`  Print it again: barndog hooks adapt ${name} --owner ${LOCAL_OWNER}`),
   );
 }
 

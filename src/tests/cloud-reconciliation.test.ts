@@ -21,7 +21,7 @@ async function fixture(t: TestContext) {
     "skills",
     "pull",
     "release-notes",
-    "--origin",
+    "--owner",
     "org",
     "--directory",
     cwd,
@@ -182,18 +182,18 @@ test("a submitted copy cannot change scope, and nothing is sent", async (t) => {
   const before = await find(runtime);
   const sent = server.requests.length;
 
-  const error = await pushWorkspace({ origin: "team/web" }, runtime).catch(
+  const error = await pushWorkspace({ owner: "team/web" }, runtime).catch(
     (e: unknown) => e,
   );
 
   assert(error instanceof CliError);
-  expect(error.message).toContain("origin can't change");
+  expect(error.message).toContain("owner can't change");
   expect(error.hint).toBe("barndog push");
   expect(
     server.requests.slice(sent).filter((r) => /^(?:POST|PUT) /.test(r)),
   ).toEqual([]);
 
-  expect((await find(runtime)).origin).toEqual(before.origin);
+  expect((await find(runtime)).owner).toEqual(before.owner);
 });
 
 test("direct publication is refused without publish permission, and nothing is sent", async (t) => {
@@ -252,13 +252,13 @@ test("new working folders validate names and can change scope before submission"
   const runtime = testRuntime(server.home, { cwd: server.home });
   await expect(
     createWorkspace(
-      { kind: "skill", name: "Bad Name", origin: "org" },
+      { kind: "skill", name: "Bad Name", owner: "org" },
       { runtime },
     ),
   ).rejects.toThrow("isn't a valid name");
 
   const result = await createWorkspace(
-    { kind: "skill", name: "new-skill", origin: "org" },
+    { kind: "skill", name: "new-skill", owner: "org" },
     { runtime },
   );
 
@@ -269,9 +269,9 @@ test("new working folders validate names and can change scope before submission"
   });
 
   server.respond("GET", "/v1/scopes", [sample(contract.scopeSchema), team]);
-  await pushWorkspace({ origin: "team/web" }, { ...runtime, cwd: result.root });
+  await pushWorkspace({ owner: "team/web" }, { ...runtime, cwd: result.root });
   expect(
     server.sent.findLast((item) => item.request === "POST /v1/skill-changes")!
       .body,
-  ).toMatchObject({ origin: { type: "team", id: team.id } });
+  ).toMatchObject({ owner: { type: "team", id: team.id } });
 });

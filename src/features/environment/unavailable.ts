@@ -148,7 +148,7 @@ export function settleUnavailable(input: {
             kind: asset.kind,
             name: asset.name,
             // Its owner is no longer visible, so only `notShared` is ever shown.
-            origin: { type: "dev", id, notShared: true },
+            owner: { type: "dev", id, notShared: true },
             publishedVersion: asset.versionId,
           },
         ]

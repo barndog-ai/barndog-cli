@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
       id,
       organizationId: org,
       name: `skill-${index}`,
-      origin: { type: "org", id: org, slug: "local" },
+      owner: { type: "org", id: org, slug: "local" },
       createdBy: dev,
       createdAt: new Date().toISOString(),
       version: {

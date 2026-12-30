@@ -17,7 +17,7 @@ import {
 } from "../native/requirements.js";
 import { hookInvocation } from "../native/hook-shell.js";
 import { readSettings } from "../../config/settings.js";
-import { repoForOrigin, selectRepoAsset } from "../workspace/assets.js";
+import { repoForOwner, selectRepoAsset } from "../workspace/assets.js";
 import { CliError } from "../../errors.js";
 import { inputFile } from "../../shared/files.js";
 
@@ -32,20 +32,20 @@ const MAX_HOOK_TIMEOUT_SECONDS = 600;
 
 async function hookPackage(
   name: string,
-  origin: string,
+  owner: string,
   runtime: RuntimeContext,
 ) {
   const { home } = runtime;
 
   const settings = await readSettings(home);
-  const repo = settings && repoForOrigin(settings, runtime, origin);
+  const repo = settings && repoForOwner(settings, runtime, owner);
   if (repo) {
-    const asset = selectRepoAsset(await repo.model(), "hook", name, origin);
+    const asset = selectRepoAsset(await repo.model(), "hook", name, owner);
 
     return repo.packageFolder("hook", asset);
   }
 
-  const selected = await selectAsset("hook", name, origin, runtime);
+  const selected = await selectAsset("hook", name, owner, runtime);
   const asset = hookSchema.parse(selected.asset);
 
   return cachedPackage("hook", asset, selected.connection, runtime);
@@ -77,13 +77,13 @@ export type HookTestResult = {
  */
 export async function testHook(
   name: string,
-  origin: string,
+  owner: string,
   options: HookTestOptions,
   runtime: RuntimeContext,
 ): Promise<HookTestResult> {
   const { cwd } = runtime;
 
-  const root = await hookPackage(name, origin, runtime);
+  const root = await hookPackage(name, owner, runtime);
   const manifest = hookManifestSchema.parse(
     parse(await readFile(join(root, "hook.yaml"), "utf8")),
   );

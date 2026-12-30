@@ -1,4 +1,4 @@
-import { NOT_SHARED } from "../features/server/origin.js";
+import { NOT_SHARED } from "../features/server/owner.js";
 import { stripVTControlCharacters, styleText } from "node:util";
 import { danger, primary, selected } from "./theme.js";
 import { CONSTANT_CASE, words } from "../shared/patterns.js";
@@ -337,14 +337,14 @@ export function badge(state: string, label: string = state): string {
   }
 }
 
-export { originLabel } from "../features/server/origin.js";
+export { ownerLabel } from "../features/server/owner.js";
 
 /** The asset itself, where its scope label would be {@link NOT_SHARED}. */
 export const ONE_NOT_SHARED = "the one no longer shared";
 
 /** A scope label where it stands for the asset itself: `org`, `the one no longer shared`. */
-export const inSentence = (origin: string) =>
-  origin === NOT_SHARED ? ONE_NOT_SHARED : origin;
+export const inSentence = (owner: string) =>
+  owner === NOT_SHARED ? ONE_NOT_SHARED : owner;
 
 /** `1 skill`, `2 skills`; pass `many` for irregular plurals. */
 export function plural(count: number, noun: string, many = `${noun}s`) {
@@ -366,7 +366,7 @@ export function json(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
-export const ORIGIN_HELP =
+export const OWNER_HELP =
   "Owning scope, such as org, team/engineering, repo/web-app or dev/john";
 
 const isPlain = (value: unknown) =>

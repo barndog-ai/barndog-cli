@@ -2,7 +2,7 @@ import type { RuntimeContext } from "../runtime.js";
 import { readSettings } from "../config/settings.js";
 import { CliError } from "../errors.js";
 import { readCredentials } from "../features/auth/credentials.js";
-import { LOCAL_ORIGIN } from "../features/workspace/overlay.js";
+import { LOCAL_OWNER } from "../features/workspace/overlay.js";
 
 /** Every `skills changes …` and `hooks changes …` command. */
 const CHANGES_COMMANDS = /^(?:skills|hooks) changes(?: |$)/;
@@ -190,7 +190,7 @@ export async function assertCommandAvailable(
     );
   }
 
-  if (command.endsWith(" promote") && options.origin === LOCAL_ORIGIN) {
+  if (command.endsWith(" promote") && options.owner === LOCAL_OWNER) {
     return;
   }
 

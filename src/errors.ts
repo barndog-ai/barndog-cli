@@ -229,7 +229,7 @@ const serverProblems: Record<
       "That retry key was already used for different content. Use a new --key",
   },
   MCP_NOT_FOUND: {
-    message: "No MCP server matches that name and origin",
+    message: "No MCP server matches that name and owner",
     fix: "barndog mcp search",
   },
   MERGE_ADMIN_REQUIRED: { message: "Only admins can merge changes here" },
@@ -258,14 +258,14 @@ const serverProblems: Record<
   SCOPE_ADMIN_REQUIRED: { message: "Only an admin of this scope can do that" },
   SCOPE_MEMBERSHIP_REQUIRED: { message: "You aren't a member of this scope" },
   SCOPE_NOT_FOUND: {
-    message: "No scope matches that origin",
+    message: "No scope matches that owner",
     fix: "barndog sets list",
   },
   SELF_REVIEW_FORBIDDEN: {
     message: "You can't review your own change. Ask a teammate to review it",
   },
   SKILL_NOT_FOUND: {
-    message: "No Skill matches that name and origin",
+    message: "No Skill matches that name and owner",
     fix: "barndog skills search",
   },
   STALE_CHANGE_REVISION: {

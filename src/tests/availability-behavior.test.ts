@@ -141,22 +141,22 @@ for (const mode of ["local", "git"] as const satisfies StoredMode[]) {
     ).resolves.toBeUndefined();
   });
 
-  test(`${mode} mode lets \`skills promote --origin local\` through`, async (t) => {
+  test(`${mode} mode lets \`skills promote --owner local\` through`, async (t) => {
     const { runtime } = await setup(t, mode);
 
     await expect(
       assertCommandAvailable(
         ["skills", "promote"],
-        { origin: "local" },
+        { owner: "local" },
         runtime,
       ),
     ).resolves.toBeUndefined();
   });
 
-  test(`${mode} mode still refuses \`skills promote\` from another origin`, async (t) => {
+  test(`${mode} mode still refuses \`skills promote\` from another owner`, async (t) => {
     const { runtime } = await setup(t, mode);
     const error = await refusal(
-      assertCommandAvailable(["skills", "promote"], { origin: "org" }, runtime),
+      assertCommandAvailable(["skills", "promote"], { owner: "org" }, runtime),
     );
 
     expect(error.hint).toBe(SWITCH_HINT);

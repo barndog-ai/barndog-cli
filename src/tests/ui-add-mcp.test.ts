@@ -408,11 +408,11 @@ test("an OAuth server says how to sign in in each tool, and unset variables are 
   );
 
   expect(lines).toContain(
-    "    barndog mcp auth docs --origin local --harness claude",
+    "    barndog mcp auth docs --owner local --harness claude",
   );
 
   expect(lines).toContain(
-    "    barndog mcp auth docs --origin local --harness codex",
+    "    barndog mcp auth docs --owner local --harness codex",
   );
 
   // REGION was a literal left unkept, so the values table lists it, not the warning.

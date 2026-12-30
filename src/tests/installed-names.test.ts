@@ -85,7 +85,7 @@ const asset = (
   id: randomUUID(),
   kind: "skill",
   name,
-  origin: { type, slug },
+  owner: { type, slug },
   installed,
 });
 
@@ -95,7 +95,7 @@ test("prefixed names say where an asset comes from, with single hyphens", () => 
     prefixedName({
       kind: "skill",
       name: "notes",
-      origin: { type: "dev", slug: "local", localOnly: true },
+      owner: { type: "dev", slug: "local", localOnly: true },
     }),
   ).toBe("local-notes");
 
@@ -334,7 +334,7 @@ test("every Hook gets its own folder", () => {
     name: string,
     slug: string,
     extra: { kept?: string; current?: string } = {},
-  ) => ({ id, name, origin: { type: "team", slug }, ...extra });
+  ) => ({ id, name, owner: { type: "team", slug }, ...extra });
 
   const folders = (...hooks: HookPlacement[]) => {
     const result = hookFolders(hooks, {});
@@ -399,7 +399,7 @@ test("an invalid asset's automatic name survives restoring names", async () => {
     id: "1",
     kind: "skill",
     name: "review",
-    origin: { type: "org", slug: "org" },
+    owner: { type: "org", slug: "org" },
     installed: true,
     renamable: false,
   };
@@ -419,7 +419,7 @@ test("tables align styled cells and shrink the flexible column to fit", () => {
       ],
       ["lint", "team/web", "Short"],
     ],
-    { header: ["Name", "Origin", "Description"], width: 40 },
+    { header: ["Name", "Owner", "Description"], width: 40 },
   ).map((line) => stripVTControlCharacters(line));
 
   expect(lines.every((line) => line.length <= 40)).toBeTruthy();
@@ -443,7 +443,7 @@ test("sync resolves MCP name clashes, persists renames and restores the plain na
     },
   };
 
-  const mcp = (origin: { type: string; id: string; slug: string }) => {
+  const mcp = (owner: { type: string; id: string; slug: string }) => {
     const id = randomUUID();
     const versionId = randomUUID();
 
@@ -451,7 +451,7 @@ test("sync resolves MCP name clashes, persists renames and restores the plain na
       id,
       organizationId: org,
       name: "docs",
-      origin,
+      owner,
       createdBy: developer,
       createdAt: new Date().toISOString(),
       distributions: [],
@@ -463,7 +463,7 @@ test("sync resolves MCP name clashes, persists renames and restores the plain na
         publishedAt: new Date().toISOString(),
         definition: {
           transport: "http",
-          url: `https://example.com/${origin.slug}`,
+          url: `https://example.com/${owner.slug}`,
           description: "Docs",
           authentication: "none",
           headers: {},
@@ -489,7 +489,7 @@ test("sync resolves MCP name clashes, persists renames and restores the plain na
           id: m.id,
           kind: "mcp",
           name: m.name,
-          origin: m.origin,
+          owner: m.owner,
           publishedVersion: m.version.id,
         })),
         distributions: [],
@@ -545,14 +545,14 @@ test("sync resolves MCP name clashes, persists renames and restores the plain na
   const clash = skipped.find((e) => e.type === "clash");
   assert(clash && clash.type === "clash");
   // The team is the closer scope, so it keeps the name.
-  expect(clash.skipped.origin).toBe("org");
+  expect(clash.skipped.owner).toBe("org");
   expect(await servers()).toStrictEqual(["docs"]);
   expect(((await readSettings(home)) as Settings).localNames).toBe(undefined);
   const text = stripVTControlCharacters(
     renderSyncOutput(skipped, uiRuntime).join("\n"),
   );
 
-  expect(text).toMatch(/barndog mcp rename docs --origin org --as org-docs/);
+  expect(text).toMatch(/barndog mcp rename docs --owner org --as org-docs/);
 
   await synchronize(undefined, testRuntime(home), undefined, {
     resolveClash: async ({ incomingRename }) => ({

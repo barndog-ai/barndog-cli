@@ -233,7 +233,7 @@ test("init forwards an explicit server through the confirmed setup workflow", as
   ]);
 });
 
-test("asset search never synchronizes and install forwards name and origin", async () => {
+test("asset search never synchronizes and install forwards name and owner", async () => {
   const calls: unknown[] = [];
   let searched = false;
   const program = createProgram({
@@ -266,7 +266,7 @@ test("asset search never synchronizes and install forwards name and origin", asy
   expect(searched).toBe(true);
   expect(calls).toStrictEqual([]);
   await program.parseAsync(
-    ["skills", "install", "example", "--origin", "team:engineering"],
+    ["skills", "install", "example", "--owner", "team:engineering"],
     { from: "user" },
   );
 
@@ -274,7 +274,7 @@ test("asset search never synchronizes and install forwards name and origin", asy
     [
       "install",
       {
-        origin: "team:engineering",
+        owner: "team:engineering",
         name: "example",
         kind: "skill",
         resolution: undefined,
@@ -372,7 +372,7 @@ test("collaboration commands pass parsed arguments without performing workflow I
       "skills",
       "pull",
       "review",
-      "--origin",
+      "--owner",
       "team/frontend",
       "--directory",
       "editable",
@@ -385,7 +385,7 @@ test("collaboration commands pass parsed arguments without performing workflow I
     {
       kind: "skill",
       name: "review",
-      origin: "team/frontend",
+      owner: "team/frontend",
       directory: "editable",
     },
   ]);
@@ -510,7 +510,7 @@ test("a failed Hook test sets the exit code with or without --json", async (t) =
         "hooks",
         "test",
         "guard",
-        "--origin",
+        "--owner",
         "local",
         "--harness",
         "claude",
@@ -550,8 +550,8 @@ test("offline status reports what is installed without claiming it is current", 
           kind: "skill",
           name: "review",
           installedName: "review",
-          origin: "org",
-          via: [],
+          owner: "org",
+          addedBy: [],
           state: "installed",
           harnesses: ["claude"],
           paths: [],
@@ -593,13 +593,13 @@ test("--version prints the package version and build details", async () => {
   expect(lines.join("\n")).toMatch(/Default server https?:\/\//);
 });
 
-test("lookup commands infer --origin when one scope has the name", async () => {
+test("lookup commands infer --owner when one scope has the name", async () => {
   const calls: unknown[] = [];
   const row = (name: string, type: string, slug: string) => ({
     id: `${type}-${slug}-${name}`,
     kind: "hook" as const,
     name,
-    origin: { type, id: `${type}-${slug}`, slug },
+    owner: { type, id: `${type}-${slug}`, slug },
     version: { number: 1, description: name },
   });
 
@@ -609,7 +609,7 @@ test("lookup commands infer --origin when one scope has the name", async () => {
     searchCatalog: async () => [
       {
         ...row("guard", "dev", "local"),
-        origin: { ...row("guard", "dev", "local").origin, localOnly: true },
+        owner: { ...row("guard", "dev", "local").owner, localOnly: true },
       },
       row("lint", "org", "acme"),
       row("lint", "team", "web"),
@@ -627,7 +627,7 @@ test("lookup commands infer --origin when one scope has the name", async () => {
 
   expect(calls.pop()).toStrictEqual(["guard", "local"]);
   await program.parseAsync(
-    ["hooks", "compatibility", "lint", "--origin", "team/web"],
+    ["hooks", "compatibility", "lint", "--owner", "team/web"],
     { from: "user" },
   );
 
@@ -638,7 +638,7 @@ test("lookup commands infer --origin when one scope has the name", async () => {
     (error) =>
       error instanceof CliError &&
       /several scopes: org, team\/web/.test(error.message) &&
-      error.hint === "barndog hooks compatibility lint --origin org",
+      error.hint === "barndog hooks compatibility lint --owner org",
   );
 
   await expect(
@@ -717,7 +717,7 @@ test("Hook compatibility shows support, readiness, requirements and the author's
             },
           ],
         }) as never,
-    }).parseAsync(["hooks", "compatibility", "guard", "--origin", "org"], {
+    }).parseAsync(["hooks", "compatibility", "guard", "--owner", "org"], {
       from: "user",
     });
 
@@ -772,7 +772,7 @@ test("a partial Hook without notes says the author left none", async () => {
           },
         ],
       }) as never,
-  }).parseAsync(["hooks", "compatibility", "guard", "--origin", "org"], {
+  }).parseAsync(["hooks", "compatibility", "guard", "--owner", "org"], {
     from: "user",
   });
 
@@ -806,12 +806,12 @@ test("hooks compatibility --all shows every selected Hook against each tool", as
       [
         {
           name: "guard",
-          origin: "org",
+          owner: "org",
           compatibility: [row("claude", "supported"), row("codex", "partial")],
         },
         {
           name: "lint",
-          origin: "local",
+          owner: "local",
           compatibility: [
             row("claude", "supported", true),
             row("codex", "unsupported"),

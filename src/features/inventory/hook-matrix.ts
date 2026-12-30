@@ -6,7 +6,7 @@ import { inventory } from "./index.js";
 /** One selected Hook's support in each tool BarnDog manages, for `hooks compatibility --all`. */
 export type HookCompatibilityRow = {
   name: string;
-  origin: string;
+  owner: string;
   compatibility: HarnessCompatibility[];
 };
 
@@ -16,16 +16,16 @@ export async function allHookCompatibility(
 ): Promise<HookCompatibilityRow[]> {
   const { items } = await inventory(runtime);
 
-  // Leftovers have no origin to look them up by: they are no longer selected.
+  // Leftovers have no owner to look them up by: they are no longer selected.
   const hooks = items.filter(
-    (item) => item.kind === "hook" && item.origin !== "—",
+    (item) => item.kind === "hook" && item.owner !== "—",
   );
 
   return Promise.all(
     hooks.map(async (item) => ({
       name: item.installedName,
-      origin: item.origin,
-      compatibility: (await hookCompatibility(item.name, item.origin, runtime))
+      owner: item.owner,
+      compatibility: (await hookCompatibility(item.name, item.owner, runtime))
         .compatibility,
     })),
   );
