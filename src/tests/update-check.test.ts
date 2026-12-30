@@ -255,6 +255,19 @@ test("an update lists what every release it covers broke", async (t) => {
   ]);
 });
 
+test("breaking changes from the registry can't control the terminal", () => {
+  const lines = renderUpdateNotice({
+    current: "0.3.0",
+    version: "0.4.0",
+    tag: "latest",
+    breaking: ["\u001b[2J`--origin` is gone\nNext: something else"],
+  }).map(stripVTControlCharacters);
+
+  expect(lines).toContain(
+    "  - \\u001b[2J--origin is gone Next: something else",
+  );
+});
+
 test("a version whose breaking changes can't be read is still reported", async (t) => {
   const { runtime } = await setUp(t);
   await refreshUpdateCheck(runtime, async (url) => {

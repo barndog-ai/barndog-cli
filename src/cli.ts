@@ -103,12 +103,14 @@ if (!asJson && process.stderr.isTTY) {
       );
     }
 
-    if (check) {
-      await recordRun(cliVersion, runtime);
-    }
-
     if (check?.update) {
       printError(renderUpdateNotice(check.update).join("\n"));
+    }
+
+    // After both notices, which a cache that can't be written shouldn't hide;
+    // before the check below, which rewrites the same file.
+    if (check) {
+      await recordRun(cliVersion, runtime);
     }
 
     if (check?.due) {

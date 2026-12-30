@@ -1,9 +1,10 @@
 /** The notices printed after a command about newer and just-installed BarnDog CLIs. */
 import type { AvailableUpdate } from "../features/update-check/index.js";
-import { bold, codeWords, dim, warn } from "./format.js";
+import { bold, clean, codeWords, dim, warn } from "./format.js";
 
+/** The published version's list comes from the registry, so it's cleaned like any remote text. */
 const bullets = (changes: readonly string[]) =>
-  changes.map((change) => `  - ${codeWords(change)}`);
+  changes.map((change) => `  - ${codeWords(clean(change))}`);
 
 export function renderUpdateNotice(update: AvailableUpdate): string[] {
   const install = `npm install -g barndog@${update.tag}`;
