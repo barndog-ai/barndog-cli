@@ -12,11 +12,11 @@ import { renderError, renderJsonError } from "./ui/output.js";
 import { json } from "./ui/format.js";
 import { print, printError } from "./ui/print.js";
 import { CliError, NothingToDoError, promptCancelled } from "./errors.js";
-import { updateCheck } from "./features/update-check/index.js";
+import { recordRun, updateCheck } from "./features/update-check/index.js";
 import { takeNotices } from "./features/environment/notices.js";
 import { renderNotices } from "./ui/unavailable.js";
-import { renderUpdateNotice } from "./ui/update.js";
-import { cliVersion } from "./version.js";
+import { renderChangedNotice, renderUpdateNotice } from "./ui/update.js";
+import { cliBreakingChanges, cliVersion } from "./version.js";
 import { configureValidationMessages } from "./shared/validation-messages.js";
 
 // Parsing errors happen before any action runs, so read the flag directly.
@@ -96,7 +96,17 @@ if (!asJson && process.stderr.isTTY) {
   }
 
   try {
-    const check = await updateCheck(cliVersion, runtime);
+    const check = await updateCheck(cliVersion, runtime, cliBreakingChanges);
+    if (check?.changedSince.length) {
+      printError(
+        renderChangedNotice(cliVersion, check.changedSince).join("\n"),
+      );
+    }
+
+    if (check) {
+      await recordRun(cliVersion, runtime);
+    }
+
     if (check?.update) {
       printError(renderUpdateNotice(check.update).join("\n"));
     }
