@@ -128,7 +128,7 @@ test("the session-start knowledge index lists each document on one line", async 
     ),
   ).toBe(
     [
-      "Available organization knowledge (retrieve full content with barndog knowledge get <name>):",
+      "Available knowledge (retrieve full content with barndog knowledge get <name>):",
       "- release-notes: two lines and more",
       "- local-context: two lines and more",
     ].join("\n"),

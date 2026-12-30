@@ -263,7 +263,7 @@ Each manifest declares its own harness events, scripts, requirements, and compat
 
 ## Knowledge and discovery
 
-Knowledge startup integration supplies only names and descriptions of `always` entries. Full content requires `knowledge get`; on-demand entries remain in the listing. Disabling integration removes only BarnDog's owned index registration. Discovery follows tenant visibility. Skill/Hook promotion creates a proposal for a new scope-owned asset; MCP promotion creates a separate authorized configuration. A fork into your own personal scope is published at once; other targets need a review. Original personal assets remain intact.
+Knowledge has the same owners as assets. Listings cover the organization's documents, the developer's own (Cloud), and those of enabled team and repository subscriptions; a Git workspace reads `<scope>/knowledge/` in every scope and rejects a name used twice. `migrate` and `local move` keep or choose each document's owner like an asset's. Knowledge startup integration supplies only names and descriptions of `always` entries. Full content requires `knowledge get`; on-demand entries remain in the listing. Disabling integration removes only BarnDog's owned index registration. Discovery follows tenant visibility. Skill/Hook promotion creates a proposal for a new scope-owned asset; MCP promotion creates a separate authorized configuration. A fork into your own personal scope is published at once; other targets need a review. Original personal assets remain intact.
 
 Repository inspection matches Git fetch remotes against web-managed `gitRemote` values. SSH/HTTPS normalize to the same credential-free host/path. No match or ambiguous mappings are reported without guessing from folder names.
 

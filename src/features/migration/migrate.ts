@@ -14,7 +14,7 @@ import {
   type Connection,
   type Settings,
 } from "../../config/settings.js";
-import { CliError } from "../../errors.js";
+import { CliError, serverProblemCode } from "../../errors.js";
 import type { AssetReference } from "../asset-selection/types.js";
 import type { SelectionState, PackageKind } from "../../config/selection.js";
 import { normalizeServer, apiClient } from "../auth/transport.js";
@@ -134,6 +134,7 @@ export const publishMcp = (
 
 export const publishKnowledge = (
   doc: Pick<RepoKnowledge, "id" | "version" | "content">,
+  scope: Pick<ApiScope, "type" | "id">,
   conn: Connection,
   runtime: RuntimeContext,
 ) => {
@@ -141,9 +142,10 @@ export const publishKnowledge = (
     knowledgeDocumentSchema,
     apiClient(conn.server, runtime).POST("/v1/knowledge/publish", {
       body: {
+        owner: { type: scope.type, id: scope.id },
         baseVersionId: null,
         content: doc.content,
-        idempotencyKey: `migrate-${doc.id}-${doc.version}-${doc.content.name}`,
+        idempotencyKey: `migrate-${doc.id}-${doc.version}-${scope.id}-${doc.content.name}`,
       },
     }),
   );
@@ -273,36 +275,79 @@ function planAsset(
 }
 
 /**
- * Knowledge is organization-wide. A broken document blocks the move like a
+ * Each document keeps its owner: it is published to the Cloud scope its Git
+ * scope matched. Names are unique across the organization, so one Cloud
+ * already has counts as published. A broken document blocks the move like a
  * broken asset, so nothing is left behind.
  */
 function planKnowledge(
   model: WorkspaceModel,
   existing: readonly { name: string }[],
-  { canPublishToOrg }: { canPublishToOrg: boolean },
-): { rows: MigrationRow[]; publish: RepoKnowledge[] } {
-  const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => ({
-    kind: "knowledge",
-    name: basename(broken.path, ".md"),
-    owner: "org",
-    action: "invalid",
-    detail: `${broken.path}: ${broken.reason}`,
-  }));
+  scopes: ScopePairs,
+): {
+  rows: MigrationRow[];
+  publish: { doc: RepoKnowledge; cloud: ApiScope }[];
+} {
+  const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => {
+    const scope = model.scopes.find((s) =>
+      broken.path.startsWith(`${s.path}/`),
+    );
 
-  const publish: RepoKnowledge[] = [];
+    return {
+      kind: "knowledge",
+      name: basename(broken.path, ".md"),
+      owner: scope ? ownerLabel(scope) : "org",
+      action: "invalid",
+      detail: `${broken.path}: ${broken.reason}`,
+    };
+  });
+
+  const publish: { doc: RepoKnowledge; cloud: ApiScope }[] = [];
   for (const doc of model.knowledge) {
-    const base = { kind: "knowledge", name: doc.content.name, owner: "org" };
+    const owner = ownerLabel(doc.owner);
+    const base = { kind: "knowledge", name: doc.content.name, owner };
+    const cloud = scopes.find((p) => p.local.id === doc.owner.id)?.cloud;
     if (existing.some((d) => d.name === doc.content.name)) {
       rows.push({ ...base, action: "exists" });
-    } else if (!canPublishToOrg) {
-      rows.push({ ...base, action: "forbidden", detail: forbidden("org") });
+    } else if (!cloud) {
+      rows.push({
+        ...base,
+        action: "missing-scope",
+        detail: `Create ${owner} in the workspace first`,
+      });
+    } else if (!cloud.canPublish) {
+      rows.push({ ...base, action: "forbidden", detail: forbidden(owner) });
     } else {
       rows.push({ ...base, action: "publish" });
-      publish.push(doc);
+      publish.push({ doc, cloud });
     }
   }
 
   return { rows, publish };
+}
+
+/**
+ * Publishes a document the plan found no obstacle for. The plan knows only the
+ * documents this developer can read, so the name can still belong to another.
+ */
+async function publishPlannedKnowledge(
+  { doc, cloud }: { doc: RepoKnowledge; cloud: ApiScope },
+  conn: Connection,
+  runtime: RuntimeContext,
+) {
+  try {
+    await publishKnowledge(doc, cloud, conn, runtime);
+  } catch (error) {
+    if (serverProblemCode(error) !== "KNOWLEDGE_NAME_EXISTS") {
+      throw error;
+    }
+
+    throw new CliError(
+      `${doc.path} can't be published: another document in the organization already uses its name, maybe one you can't see.`,
+      "Rename the file in the workspace, then run barndog migrate again. What was published so far stays.",
+      { cause: error },
+    );
+  }
 }
 
 /** Carries each choice over by scope and name, because cloud assigns new IDs. */
@@ -501,16 +546,10 @@ export async function migrate(
       }
     }
 
-    // Knowledge is organization-wide, so publishing it takes the org's rights.
-    const knowledge = planKnowledge(model, existingDocs, {
-      canPublishToOrg: cloudScopes.some(
-        (scope) => scope.type === "org" && scope.canPublish,
-      ),
-    });
-
+    const knowledge = planKnowledge(model, existingDocs, pairs);
     rows.push(...knowledge.rows);
-    for (const doc of knowledge.publish) {
-      pending.push(() => publishKnowledge(doc, conn, runtime));
+    for (const planned of knowledge.publish) {
+      pending.push(() => publishPlannedKnowledge(planned, conn, runtime));
     }
 
     options.showPlan?.(rows);

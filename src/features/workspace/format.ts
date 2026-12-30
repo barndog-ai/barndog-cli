@@ -217,6 +217,8 @@ export type RepoKnowledge = {
   id: string;
   version: string;
   path: string;
+  /** The scope whose `knowledge` folder holds it. */
+  owner: RepoScope;
   content: KnowledgeContent;
 };
 
@@ -489,17 +491,6 @@ export async function loadWorkspace(
       });
     }
 
-    if (scope.type !== "org") {
-      if (under(`${scope.path}/knowledge`).length) {
-        problems.push({
-          path: `${scope.path}/knowledge`,
-          reason: "Knowledge is organization-wide; move it to org/knowledge",
-        });
-      }
-
-      continue;
-    }
-
     for (const { entry, name: file } of under(`${scope.path}/knowledge`)) {
       if (!isBlob(entry.mode) || !file.endsWith(".md")) {
         continue;
@@ -510,11 +501,27 @@ export async function loadWorkspace(
         continue;
       }
 
+      // Agents read knowledge by name, so a name means one document across
+      // every scope, as in Cloud. The first folder in scope order keeps it.
+      const taken = knowledge.find((doc) => doc.content.name === name);
+      if (taken) {
+        const problem = {
+          path: entry.path,
+          reason: `${taken.path} already uses this name; knowledge names are unique across the workspace`,
+        };
+
+        problems.push(problem);
+        invalidKnowledge.push(problem);
+        continue;
+      }
+
       try {
         knowledge.push({
+          // Keyed by name alone, so moving a document between folders keeps it.
           id: id("knowledge", name),
           version: entry.hash,
           path: entry.path,
+          owner: scope,
           content: knowledgeContent(name, text(entry)),
         });
       } catch (error) {

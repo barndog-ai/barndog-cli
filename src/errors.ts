@@ -144,6 +144,7 @@ export const serverProblemCodes = [
   "GITHUB_APP_NOT_CONFIGURED",
   "GITHUB_USER_AUTHORIZATION_REQUIRED",
   "IDEMPOTENCY_KEY_REUSED",
+  "KNOWLEDGE_NAME_EXISTS",
   "MCP_NOT_FOUND",
   "MERGE_ADMIN_REQUIRED",
   "MERGE_MEMBERSHIP_REQUIRED",
@@ -175,7 +176,10 @@ function serverCode(error: ApiError): string {
   return error.message;
 }
 
-function serverProblemCode(error: unknown): ServerProblemCode | undefined {
+/** The refusal the server gave, when it is one the CLI has words for. */
+export function serverProblemCode(
+  error: unknown,
+): ServerProblemCode | undefined {
   if (!(error instanceof ApiError)) {
     return undefined;
   }
@@ -227,6 +231,10 @@ const serverProblems: Record<
   IDEMPOTENCY_KEY_REUSED: {
     message:
       "That retry key was already used for different content. Use a new --key",
+  },
+  KNOWLEDGE_NAME_EXISTS: {
+    message:
+      "Another document in the organization already uses that name. It may be one you can't see",
   },
   MCP_NOT_FOUND: {
     message: "No MCP server matches that name and owner",

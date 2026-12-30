@@ -9,20 +9,24 @@ import { connection } from "../server/connection.js";
 import { parsed } from "../server/client.js";
 import { openRepoSource } from "../workspace/workspace-source.js";
 import { activeLocal, localOverlay } from "../workspace/overlay.js";
-import { readSettings } from "../../config/settings.js";
+import { readSettings, type Settings } from "../../config/settings.js";
+import { selectionState } from "../../config/environment.js";
 import { CliError } from "../../errors.js";
-import type { InvalidKnowledge } from "../workspace/format.js";
+import type { InvalidKnowledge, RepoKnowledge } from "../workspace/format.js";
 import { allPages, PAGE_SIZE } from "../server/pages.js";
 import { apiClient } from "../auth/transport.js";
+import { ownerLabel } from "../server/owner.js";
 
 type KnowledgeIndex = z.infer<typeof knowledgeIndexSchema>;
 
 /** A knowledge document's name and description, without its content. */
 type KnowledgeSummary = KnowledgeIndex["documents"][number];
 
-export type KnowledgeListing = KnowledgeSummary & {
+export type KnowledgeListing = Omit<KnowledgeSummary, "owner"> & {
   /** Whether session start lists it: an `always` document while listing is on. */
   listedAtStart: boolean;
+  /** Who owns it, as commands name scopes: `org`, `team/<slug>`, `local`… */
+  owner: string;
 };
 
 /** A document's current content; a repository or local document has no more to say. */
@@ -30,6 +34,34 @@ export type KnowledgeDocument = {
   id: string;
   version: { id: string; content: KnowledgeContent };
 };
+
+/**
+ * The team and repository scopes this machine subscribes to. Their knowledge
+ * is listed with the organization's and the developer's own; a disabled
+ * subscription lists nothing.
+ */
+function subscribedScopes(settings: Settings | undefined) {
+  return settings
+    ? selectionState(settings)
+        .subscriptions.filter(
+          (subscription) =>
+            subscription.enabled && subscription.scope.type !== "org",
+        )
+        .map((subscription) => subscription.scope)
+    : [];
+}
+
+/** A workspace document as Cloud lists it. */
+const summary = (doc: RepoKnowledge): KnowledgeSummary => ({
+  id: doc.id,
+  name: doc.content.name,
+  description: doc.content.description,
+  tags: doc.content.tags,
+  accessMode: doc.content.accessMode,
+  owner: { type: doc.owner.type, id: doc.owner.id, slug: doc.owner.slug },
+  versionId: doc.version,
+  version: 0,
+});
 
 /** Session start must stay fast, so reading knowledge never contacts the Git host. */
 async function repoKnowledge(runtime: RuntimeContext) {
@@ -46,22 +78,26 @@ async function sharedKnowledge(
   runtime: RuntimeContext,
   always: boolean,
 ): Promise<KnowledgeSummary[]> {
+  const settings = await readSettings(runtime.home);
+  const subscribed = subscribedScopes(settings ?? undefined);
   const local = await repoKnowledge(runtime);
   if (local) {
     return local
-      .filter((doc) => !always || doc.content.accessMode === "always")
-      .map((doc) => ({
-        id: doc.id,
-        name: doc.content.name,
-        description: doc.content.description,
-        tags: doc.content.tags,
-        accessMode: doc.content.accessMode,
-        versionId: doc.version,
-        version: 0,
-      }));
+      .filter(
+        (doc) =>
+          (doc.owner.type === "org" ||
+            subscribed.some((scope) => scope.id === doc.owner.id)) &&
+          (!always || doc.content.accessMode === "always"),
+      )
+      .map(summary);
   }
 
   const conn = await connection(runtime);
+  const owner = [
+    "org",
+    ...subscribed.map((scope) => `${scope.type}:${scope.id}`),
+    `dev:${conn.developerId}`,
+  ];
 
   return allPages(async (cursor) => {
     const page: KnowledgeIndex = await parsed(
@@ -71,6 +107,7 @@ async function sharedKnowledge(
           query: {
             limit: PAGE_SIZE,
             cursor,
+            owner,
             ...(always ? { accessMode: "always" as const } : {}),
           },
         },
@@ -165,17 +202,12 @@ export async function knowledgeList(
   const shared = await sharedKnowledge(runtime, always);
   const local = (await keptLocal(runtime, shared))
     .filter((doc) => !always || doc.content.accessMode === "always")
-    .map((doc) => ({
-      id: doc.id,
-      name: doc.content.name,
-      description: doc.content.description,
-      tags: doc.content.tags,
-      accessMode: doc.content.accessMode,
-      versionId: doc.version,
-      version: 0,
-    }));
+    .map(summary);
 
-  return [...shared, ...local].map((doc) => ({
+  return [
+    ...shared.map((doc) => ({ ...doc, owner: ownerLabel(doc.owner) })),
+    ...local.map((doc) => ({ ...doc, owner: "local" })),
+  ].map((doc) => ({
     ...doc,
     listedAtStart: listing && doc.accessMode === "always",
   }));
@@ -225,7 +257,7 @@ export function knowledgeIndexText(documents: KnowledgeListing[]) {
   }
 
   return [
-    "Available organization knowledge (retrieve full content with barndog knowledge get <name>):",
+    "Available knowledge (retrieve full content with barndog knowledge get <name>):",
     ...documents.map((d) => `- ${d.name}: ${oneLine(d.description)}`),
   ].join("\n");
 }
