@@ -43,6 +43,21 @@ jobs:
           fi
 
       - run: pnpm install --frozen-lockfile
+
+      # `breakingChanges` names the release that breaks something before its
+      # version is chosen; a wrong guess would hide or misplace the warning.
+      - name: Check breakingChanges against the version
+        run: |
+          node -e '
+            const { version, breakingChanges } = require("./package.json");
+            const semver = require("semver");
+            const later = breakingChanges.filter((c) => semver.gt(c.version, semver.coerce(version)));
+            if (later.length) {
+              console.error(`::error::breakingChanges lists ${later.map((c) => c.version)}, but this release is ${version}`);
+              process.exit(1);
+            }
+          '
+
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck

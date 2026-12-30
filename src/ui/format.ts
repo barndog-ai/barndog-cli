@@ -63,6 +63,16 @@ export function visibleWidth(text: string): number {
   return [...stripVTControlCharacters(text)].length;
 }
 
+/**
+ * `text` with each part between backticks in bold instead, as code words are
+ * shown in the terminal: "`--origin` is now `--owner`".
+ */
+export const codeWords = (text: string) =>
+  text
+    .split("`")
+    .map((part, index) => (index % 2 ? bold(part) : part))
+    .join("");
+
 /** `text` followed by spaces to `width` visible columns. */
 export function pad(text: string, width: number): string {
   return text + " ".repeat(Math.max(0, width - visibleWidth(text)));
