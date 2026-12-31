@@ -40,6 +40,12 @@ export type LocalWorkspace = {
   workspaceId: string;
 };
 
+/**
+ * Knowledge documents, by ID, that the developer put on their own list or took
+ * off it.
+ */
+export type KnowledgeChoices = { installed: string[]; removed: string[] };
+
 /** `~/.barndog/config.yaml`. */
 export type Settings = {
   harnesses: Harness[];
@@ -48,6 +54,7 @@ export type Settings = {
   localWorkspace?: LocalWorkspace;
   environment?: SelectionState;
   knowledge?: boolean;
+  knowledgeDocuments?: KnowledgeChoices;
   /** Installed names that differ from the published name, keyed by asset ID. */
   localNames?: Record<string, string>;
 };
@@ -93,6 +100,12 @@ const settingsSchema = z.looseObject({
   // Lazy: config/environment.ts imports this module, so its schema isn't ready yet.
   environment: z.lazy(() => selectionStateSchema).optional(),
   knowledge: z.boolean().optional(),
+  knowledgeDocuments: z
+    .looseObject({
+      installed: z.array(uuid).default([]),
+      removed: z.array(uuid).default([]),
+    })
+    .optional(),
   localNames: localNamesSchema.optional(),
 });
 
@@ -109,6 +122,7 @@ const invalidPart: Partial<Record<SettingsField, string>> = {
   localWorkspace: "localWorkspace is invalid",
   environment: "the asset selection is invalid",
   knowledge: "knowledge must be true or false",
+  knowledgeDocuments: "knowledgeDocuments must list document IDs",
   localNames: "localNames must map asset IDs to lowercase hyphenated names",
 };
 

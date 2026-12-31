@@ -12,9 +12,11 @@ import {
   saveSettings,
   SetupRequiredError,
   type Connection,
+  type KnowledgeChoices,
   type Settings,
 } from "../../config/settings.js";
-import { CliError } from "../../errors.js";
+import { CliError, serverProblemCode } from "../../errors.js";
+import type { z } from "zod";
 import type { AssetReference } from "../asset-selection/types.js";
 import type { SelectionState, PackageKind } from "../../config/selection.js";
 import { normalizeServer, apiClient } from "../auth/transport.js";
@@ -134,6 +136,7 @@ export const publishMcp = (
 
 export const publishKnowledge = (
   doc: Pick<RepoKnowledge, "id" | "version" | "content">,
+  scope: Pick<ApiScope, "type" | "id">,
   conn: Connection,
   runtime: RuntimeContext,
 ) => {
@@ -141,9 +144,10 @@ export const publishKnowledge = (
     knowledgeDocumentSchema,
     apiClient(conn.server, runtime).POST("/v1/knowledge/publish", {
       body: {
+        owner: { type: scope.type, id: scope.id },
         baseVersionId: null,
         content: doc.content,
-        idempotencyKey: `migrate-${doc.id}-${doc.version}-${doc.content.name}`,
+        idempotencyKey: `migrate-${doc.id}-${doc.version}-${scope.id}-${doc.content.name}`,
       },
     }),
   );
@@ -272,37 +276,148 @@ function planAsset(
   return { ...base, action: "publish" };
 }
 
+type CloudDocument = z.infer<typeof knowledgeIndexSchema>["documents"][number];
+
+/** The published documents this developer can read. */
+export const cloudDocuments = (
+  conn: Connection,
+  runtime: RuntimeContext,
+): Promise<CloudDocument[]> =>
+  allPages(async (cursor) => {
+    const page = await parsed(
+      knowledgeIndexSchema,
+      apiClient(conn.server, runtime).GET("/v1/knowledge", {
+        params: { query: { limit: PAGE_SIZE, cursor } },
+      }),
+    );
+
+    return { items: page.documents, nextCursor: page.nextCursor };
+  });
+
+/** The published document of a Cloud scope that has a workspace document's name. */
+const cloudDocument = (
+  doc: RepoKnowledge,
+  cloud: ApiScope,
+  published: readonly CloudDocument[],
+) =>
+  published.find(
+    ({ name, owner }) =>
+      name === doc.content.name &&
+      owner.type === cloud.type &&
+      owner.id === cloud.id,
+  );
+
 /**
- * Knowledge is organization-wide. A broken document blocks the move like a
+ * Each document keeps its owner: it is published to the Cloud scope its Git
+ * scope matched, where one with its name counts as published. A broken document blocks the move like a
  * broken asset, so nothing is left behind.
  */
 function planKnowledge(
   model: WorkspaceModel,
-  existing: readonly { name: string }[],
-  { canPublishToOrg }: { canPublishToOrg: boolean },
-): { rows: MigrationRow[]; publish: RepoKnowledge[] } {
-  const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => ({
-    kind: "knowledge",
-    name: basename(broken.path, ".md"),
-    owner: "org",
-    action: "invalid",
-    detail: `${broken.path}: ${broken.reason}`,
-  }));
+  existing: readonly CloudDocument[],
+  scopes: ScopePairs,
+): {
+  rows: MigrationRow[];
+  publish: { doc: RepoKnowledge; cloud: ApiScope }[];
+} {
+  const rows: MigrationRow[] = model.invalidKnowledge.map((broken) => {
+    const scope = model.scopes.find((s) =>
+      broken.path.startsWith(`${s.path}/`),
+    );
 
-  const publish: RepoKnowledge[] = [];
+    return {
+      kind: "knowledge",
+      name: basename(broken.path, ".md"),
+      owner: scope ? ownerLabel(scope) : "org",
+      action: "invalid",
+      detail: `${broken.path}: ${broken.reason}`,
+    };
+  });
+
+  const publish: { doc: RepoKnowledge; cloud: ApiScope }[] = [];
   for (const doc of model.knowledge) {
-    const base = { kind: "knowledge", name: doc.content.name, owner: "org" };
-    if (existing.some((d) => d.name === doc.content.name)) {
+    const owner = ownerLabel(doc.owner);
+    const base = { kind: "knowledge", name: doc.content.name, owner };
+    const cloud = scopes.find((p) => p.local.id === doc.owner.id)?.cloud;
+    if (!cloud) {
+      rows.push({
+        ...base,
+        action: "missing-scope",
+        detail: `Create ${owner} in the workspace first`,
+      });
+    } else if (cloudDocument(doc, cloud, existing)) {
       rows.push({ ...base, action: "exists" });
-    } else if (!canPublishToOrg) {
-      rows.push({ ...base, action: "forbidden", detail: forbidden("org") });
+    } else if (!cloud.canPublish) {
+      rows.push({ ...base, action: "forbidden", detail: forbidden(owner) });
     } else {
       rows.push({ ...base, action: "publish" });
-      publish.push(doc);
+      publish.push({ doc, cloud });
     }
   }
 
   return { rows, publish };
+}
+
+/**
+ * Publishes a document the plan found no obstacle for. The plan knows only
+ * published documents, so the name can still belong to one in review or
+ * deleted.
+ */
+async function publishPlannedKnowledge(
+  { doc, cloud }: { doc: RepoKnowledge; cloud: ApiScope },
+  conn: Connection,
+  runtime: RuntimeContext,
+) {
+  try {
+    await publishKnowledge(doc, cloud, conn, runtime);
+  } catch (error) {
+    if (serverProblemCode(error) !== "KNOWLEDGE_NAME_EXISTS") {
+      throw error;
+    }
+
+    throw new CliError(
+      `${doc.path} can't be published: ${ownerLabel(cloud)} already has a document with its name, in review or deleted.`,
+      "Rename the file in the workspace, then run barndog migrate again. What was published so far stays.",
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Carries the developer's own knowledge list over, because Cloud assigns new
+ * IDs. A kept local folder's documents aren't part of the move.
+ */
+function translateKnowledge(
+  choices: KnowledgeChoices,
+  published: readonly CloudDocument[],
+  {
+    model,
+    pairs,
+    kept,
+  }: {
+    model: WorkspaceModel;
+    pairs: ScopePairs;
+    kept: WorkspaceModel | undefined;
+  },
+): KnowledgeChoices {
+  const translated = (ids: readonly string[]) =>
+    ids.flatMap((id) => {
+      if (kept?.knowledge.some((doc) => doc.id === id)) {
+        return [id];
+      }
+
+      const doc = model.knowledge.find((d) => d.id === id);
+      const cloud = pairs.find((p) => p.local.id === doc?.owner.id)?.cloud;
+
+      return doc && cloud
+        ? (cloudDocument(doc, cloud, published)?.id ?? [])
+        : [];
+    });
+
+  return {
+    installed: translated(choices.installed),
+    removed: translated(choices.removed),
+  };
 }
 
 /** Carries each choice over by scope and name, because cloud assigns new IDs. */
@@ -464,16 +579,7 @@ export async function migrate(
     const cloudScopes = await scopes(conn, runtime);
 
     const { catalog: existing } = await environmentCatalog(runtime, conn);
-    const existingDocs = await allPages(async (cursor) => {
-      const page = await parsed(
-        knowledgeIndexSchema,
-        apiClient(conn.server, runtime).GET("/v1/knowledge", {
-          params: { query: { limit: PAGE_SIZE, cursor } },
-        }),
-      );
-
-      return { items: page.documents, nextCursor: page.nextCursor };
-    });
+    const existingDocs = await cloudDocuments(conn, runtime);
 
     const pairs = model.scopes.flatMap((local) => {
       const cloud = cloudScopes.find((scope) => sameScope(scope, local));
@@ -501,16 +607,10 @@ export async function migrate(
       }
     }
 
-    // Knowledge is organization-wide, so publishing it takes the org's rights.
-    const knowledge = planKnowledge(model, existingDocs, {
-      canPublishToOrg: cloudScopes.some(
-        (scope) => scope.type === "org" && scope.canPublish,
-      ),
-    });
-
+    const knowledge = planKnowledge(model, existingDocs, pairs);
     rows.push(...knowledge.rows);
-    for (const doc of knowledge.publish) {
-      pending.push(() => publishKnowledge(doc, conn, runtime));
+    for (const planned of knowledge.publish) {
+      pending.push(() => publishPlannedKnowledge(planned, conn, runtime));
     }
 
     options.showPlan?.(rows);
@@ -554,6 +654,13 @@ export async function migrate(
 
     delete next.gitWorkspace;
     carryNames(next, settings.localNames, cloudId, kept);
+    if (settings.knowledgeDocuments) {
+      next.knowledgeDocuments = translateKnowledge(
+        settings.knowledgeDocuments,
+        await cloudDocuments(conn, runtime),
+        { model, pairs, kept },
+      );
+    }
 
     await saveSettings(next, home);
     await carryKeptValues(cloudId, kept, runtime);

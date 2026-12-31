@@ -10,7 +10,6 @@ import { rm } from "node:fs/promises";
 import {
   type KnowledgeContent,
   type McpDefinition,
-  knowledgeIndexSchema,
 } from "@barndog-ai/api-contract";
 import type { PackageEntry } from "@barndog-ai/api-contract/package";
 import type { AssetKind } from "../../config/selection.js";
@@ -22,21 +21,22 @@ import {
   type Connection,
   type GitWorkspace,
 } from "../../config/settings.js";
-import { CliError, friendlyMessage } from "../../errors.js";
+import { CliError, friendlyMessage, serverProblemCode } from "../../errors.js";
 import { matchesOwner, selectOwner, scopes } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 import { selectScope } from "../collaboration/workspace-git.js";
 import { renamePackage } from "../workspace/installed.js";
 import { ownerLabel } from "../server/owner.js";
 import { environmentCatalog } from "../server/catalog.js";
-import { parsed } from "../server/client.js";
 import { synchronize } from "../environment/sync.js";
 import { locked } from "../environment/transaction.js";
 import {
   assetPath,
   repoAssetId,
+  repoKnowledgeId,
   stableId,
   type RepoAsset,
+  type RepoScope,
 } from "../workspace/format.js";
 import {
   updateKeptValues,
@@ -48,13 +48,15 @@ import {
   createGitWorkspace,
   inspectRepository,
 } from "../workspace/setup.js";
-import {
-  LoginRequiredError,
-  normalizeServer,
-  apiClient,
-} from "../auth/transport.js";
+import { LoginRequiredError, normalizeServer } from "../auth/transport.js";
 import { connectionContext } from "../auth/session.js";
-import { publishKnowledge, publishMcp, publishPackage } from "./migrate.js";
+import { installKnowledge } from "../environment/knowledge.js";
+import {
+  cloudDocuments,
+  publishKnowledge,
+  publishMcp,
+  publishPackage,
+} from "./migrate.js";
 import {
   moveDestination,
   readMoved,
@@ -76,7 +78,6 @@ import {
 } from "../workspace/repo-source.js";
 import { defined } from "../../shared/lookup.js";
 import { barndogPaths } from "../../config/paths.js";
-import { PAGE_SIZE } from "../server/pages.js";
 
 /** Three random bytes distinguish temporary move branches. */
 const MOVE_BRANCH_RANDOM_BYTES = 3;
@@ -251,10 +252,16 @@ async function candidates(
 }
 
 function knowledgeFile(content: KnowledgeContent) {
-  const { description, tags, accessMode, markdown } = content;
+  const { description, accessMode, markdown } = content;
 
-  return `---\n${stringify({ description, tags, accessMode })}---\n${markdown}`;
+  return `---\n${stringify({ description, accessMode })}---\n${markdown}`;
 }
+
+/** Where a candidate lives in a Git workspace, under its scope's folder. */
+const candidatePath = (scopePath: string, { kind, name }: Candidate) =>
+  kind === "knowledge"
+    ? `${scopePath}/knowledge/${name}.md`
+    : assetPath(scopePath, kind, name);
 
 /** The files a candidate becomes in a Git workspace, under `path`. */
 function candidateFiles(
@@ -293,19 +300,44 @@ function candidateFiles(
  */
 type SharedIds = Map<string, string>;
 
+/**
+ * IDs of the documents a move published at once that need installing, filled in
+ * by the move: a team's or repository's, since others are on the list anyway.
+ */
+type PublishedDocuments = string[];
+
 /** The assets to copy into a shared workspace, and the scope to copy them to. */
 type CopyRequest = {
   items: Candidate[];
   to: string | undefined;
   sharedIds?: SharedIds;
+  documents?: PublishedDocuments;
 };
+
+/** The IDs of documents just pushed to a Git workspace that need installing. */
+const publishedInGit = (
+  { workspaceId }: GitWorkspace,
+  scope: Pick<RepoScope, "type" | "slug">,
+  items: readonly Candidate[],
+): PublishedDocuments =>
+  scope.type === "org"
+    ? []
+    : items
+        .filter((item) => item.kind === "knowledge")
+        .map((item) => repoKnowledgeId(workspaceId, scope, item.name));
 
 async function moveToGit(
   workspace: GitWorkspace,
   move: CopyRequest,
   runtime: RuntimeContext,
 ): Promise<MoveResult> {
-  const { items, to, sharedIds = new Map<string, string>() } = move;
+  const {
+    items,
+    to,
+    sharedIds = new Map<string, string>(),
+    documents = [],
+  } = move;
+
   const { home } = runtime;
 
   const shared = await gitRepoSource(workspace, runtime).model();
@@ -323,10 +355,7 @@ async function moveToGit(
   }[] = [];
 
   for (const item of items) {
-    const path =
-      item.kind === "knowledge"
-        ? `org/knowledge/${item.name}.md`
-        : assetPath(scope.path, item.kind, item.name);
+    const path = candidatePath(scope.path, item);
 
     if (
       shared.assets.some((asset) => asset.path === path) ||
@@ -389,6 +418,14 @@ async function moveToGit(
 
     await recordFetch(workspace, commit, runtime);
     result.direct = true;
+    documents.push(
+      ...publishedInGit(
+        workspace,
+        scope,
+        moving.map(({ item }) => item),
+      ),
+    );
+
     result.branch = workspace.branch;
   } else {
     const branch = `barndog/local-move-${randomBytes(MOVE_BRANCH_RANDOM_BYTES).toString("hex")}`;
@@ -436,7 +473,13 @@ async function moveToCloud(
   move: CopyRequest,
   runtime: RuntimeContext,
 ): Promise<MoveResult> {
-  const { items, to, sharedIds = new Map<string, string>() } = move;
+  const {
+    items,
+    to,
+    sharedIds = new Map<string, string>(),
+    documents = [],
+  } = move;
+
   const scope = await selectOwner(to ?? "me", conn, runtime);
   if (!scope.canPublish) {
     throw new CliError(
@@ -446,41 +489,38 @@ async function moveToCloud(
   }
 
   const { catalog } = await environmentCatalog(runtime, conn);
-  const docs = (
-    await parsed(
-      knowledgeIndexSchema,
-      apiClient(conn.server, runtime).GET("/v1/knowledge", {
-        params: { query: { limit: PAGE_SIZE } },
-      }),
-    )
-  ).documents;
+  const docs = await cloudDocuments(conn, runtime);
 
-  const visible = await scopes(conn, runtime);
-  const org = visible.find((s) => s.type === "org");
   const rows: MoveRow[] = [];
   for (const item of items) {
     const base = { kind: item.kind, name: item.name };
     try {
       if (item.kind === "knowledge") {
-        if (docs.some((doc) => doc.name === item.name)) {
-          rows.push({ ...base, status: "clash", detail: "Name already used" });
-        } else if (!org?.canPublish) {
+        if (
+          docs.some(
+            (doc) => doc.name === item.name && doc.owner.id === scope.id,
+          )
+        ) {
           rows.push({
             ...base,
-            status: "skipped",
-            detail:
-              "Knowledge is organization-wide, and you can't publish there",
+            status: "clash",
+            detail: `Already in ${ownerLabel(scope)}`,
           });
         } else {
-          await publishKnowledge(
+          const { id } = await publishKnowledge(
             {
               id: item.id,
               version: item.version,
               content: knowledgeOf(item),
             },
+            scope,
             conn,
             runtime,
           );
+
+          if (scope.type === "team" || scope.type === "repo") {
+            documents.push(id);
+          }
 
           rows.push({ ...base, status: "moved" });
         }
@@ -530,9 +570,12 @@ async function moveToCloud(
 
       rows.push({ ...base, status: "moved" });
     } catch (error) {
+      // The list has only published documents, so only the server knows when
+      // one in review or deleted has the name.
+      const nameTaken = serverProblemCode(error) === "KNOWLEDGE_NAME_EXISTS";
       rows.push({
         ...base,
-        status: "failed",
+        status: nameTaken ? "clash" : "failed",
         detail: friendlyMessage(error),
       });
     }
@@ -571,14 +614,14 @@ const keepsLocal = (options: MoveOptions) =>
 
 /**
  * Records full moves so sync can replace each local copy with the shared one
- * once it exists. Knowledge that is already published needs no selection, so
- * its local file goes at once; the rest waits for the next sync.
+ * once it exists. Knowledge that is already published goes on the developer's
+ * list and its local file goes at once; the rest waits for the next sync.
  */
 async function finishMove(
   folder: string,
   result: MoveResult,
-  moved: MoveRow[],
   items: Candidate[],
+  moved: MoveRow[],
 ) {
   const removed: string[] = [];
   const records: MovedAsset[] = [];
@@ -601,7 +644,7 @@ async function finishMove(
       path: item.path,
       version: item.version,
       target: result.target,
-      ...(row.kind !== "knowledge" ? { ownerId: result.ownerId } : {}),
+      ownerId: result.ownerId,
       ...(result.url ? { url: result.url } : {}),
     });
   }
@@ -665,6 +708,7 @@ export function moveLocalAssets(
 
     // Only this machine's own workspace: a one-off destination isn't installed here.
     const sharedIds: SharedIds = new Map();
+    const documents: PublishedDocuments = [];
     const moveItems = async () => {
       if (options.repo) {
         return moveToGit(
@@ -685,14 +729,14 @@ export function moveLocalAssets(
       if (settings.gitWorkspace) {
         return moveToGit(
           settings.gitWorkspace,
-          { items, to: options.to, sharedIds },
+          { items, to: options.to, sharedIds, documents },
           runtime,
         );
       }
 
       return moveToCloud(
         await connection(runtime),
-        { items, to: options.to, sharedIds },
+        { items, to: options.to, sharedIds, documents },
         runtime,
       );
     };
@@ -704,7 +748,8 @@ export function moveLocalAssets(
 
     const moved = result.rows.filter((row) => row.status === "moved");
     if (!result.keepLocal) {
-      result.removed = await finishMove(overlay.label, result, moved, items);
+      await installKnowledge(documents, runtime);
+      result.removed = await finishMove(overlay.label, result, items, moved);
     } else {
       await copyKeptValues(sharedIds, runtime);
     }

@@ -17,6 +17,7 @@ import {
   type ServerMove,
 } from "./kept-values.js";
 import type { AssetCatalog, AssetReference } from "../asset-selection/types.js";
+import { suppliedBy } from "../knowledge/index.js";
 import { forgetImport } from "../imports/local.js";
 import { saveSettings, type Settings } from "../../config/settings.js";
 import { withSelection } from "../../config/environment.js";
@@ -34,11 +35,17 @@ import {
 import type { RepoSource } from "../workspace/repo-source.js";
 import type { WorkspaceSource } from "../workspace/source.js";
 import { treeFingerprint } from "../workspace/tree.js";
-import type { RepoAsset, WorkspaceModel } from "../workspace/format.js";
+import type {
+  RepoAsset,
+  RepoKnowledge,
+  WorkspaceModel,
+} from "../workspace/format.js";
 
 /** What finishing the moves changed. */
 type SettledMoves = {
   selection: SelectionState;
+  /** Shared copies of moved documents that nothing else puts on the developer's list. */
+  installKnowledge: string[];
   /** A sentence for each move that finished or is still waiting. */
   notices: string[];
   /** Whether a local folder or file was deleted, so the catalog must be read again. */
@@ -51,12 +58,16 @@ type SettleInput = {
   source: WorkspaceSource;
   catalog: AssetCatalog;
   selection: SelectionState;
-  /** Knowledge document names in the shared workspace; null when they can't be listed here. */
-  sharedKnowledge: () => Promise<readonly string[] | null>;
+  settings: Settings;
+  /** The shared workspace's knowledge documents; null when they can't be listed here. */
+  sharedKnowledge: () => Promise<readonly RepoKnowledge[] | null>;
   /** False for a dry run: nothing is deleted or recorded. */
   persist: boolean;
   /** Saves the selection with the shared copies in it, before any local copy is deleted. */
-  saveSelection: (selection: SelectionState) => Promise<void>;
+  saveSelection: (
+    selection: SelectionState,
+    installKnowledge: readonly string[],
+  ) => Promise<void>;
   runtime: RuntimeContext;
 };
 
@@ -100,22 +111,50 @@ async function knowledgeOutcome(
   entry: MovedAsset,
   model: WorkspaceModel,
   input: SettleInput,
-): Promise<"waiting" | "gone" | "changed" | "unchanged"> {
+): Promise<{
+  state: "waiting" | "gone" | "changed" | "unchanged";
+  /** The shared copy, once it exists. */
+  shared?: RepoKnowledge;
+}> {
   const doc = model.knowledge.find((d) => d.path === entry.path);
   if (!doc) {
-    return "gone";
+    return { state: "gone" };
   }
 
   // Recorded before versions were kept, and Cloud knowledge can't be compared here.
   if (!entry.version) {
-    return "changed";
+    return { state: "changed" };
   }
 
-  if (!(await input.sharedKnowledge())?.includes(entry.name)) {
-    return "waiting";
+  const shared = (await input.sharedKnowledge())?.find(
+    ({ content, owner }) =>
+      content.name === entry.name &&
+      // Moves recorded before 0.3.0 have no owner; names were unique then.
+      (!entry.ownerId || owner.id === entry.ownerId),
+  );
+
+  if (!shared) {
+    return { state: "waiting" };
   }
 
-  return doc.version === entry.version ? "unchanged" : "changed";
+  return {
+    state: doc.version === entry.version ? "unchanged" : "changed",
+    shared,
+  };
+}
+
+/** The ID of a moved document's shared copy, unless something else lists it already. */
+function needsInstalling(
+  shared: RepoKnowledge | undefined,
+  settings: Settings,
+): string[] {
+  const listed =
+    !shared ||
+    suppliedBy({ owner: shared.owner, followers: [] }, settings, {
+      organizationId: shared.owner.id,
+    }).length > 0;
+
+  return listed ? [] : [shared.id];
 }
 
 /** Only paths the local workspace's own model lists get here, so they stay inside it. */
@@ -144,7 +183,12 @@ async function carryKeptValues(
 async function settleMoves(input: SettleInput): Promise<SettledMoves> {
   const records = await readMoved(input.overlay.label);
   if (!records.length) {
-    return { selection: input.selection, notices: [], removedLocal: false };
+    return {
+      selection: input.selection,
+      installKnowledge: [],
+      notices: [],
+      removedLocal: false,
+    };
   }
 
   const model = await input.overlay.model();
@@ -155,6 +199,7 @@ async function settleMoves(input: SettleInput): Promise<SettledMoves> {
   );
 
   const ids = [...input.selection.individualAssetIds];
+  const installKnowledge: string[] = [];
   const notices: string[] = [];
   const finished: string[] = [];
 
@@ -179,14 +224,16 @@ async function settleMoves(input: SettleInput): Promise<SettledMoves> {
 
   for (const entry of records) {
     if (entry.kind === "knowledge") {
-      const outcome = await knowledgeOutcome(entry, model, input);
-      if (outcome === "waiting") {
+      const { state, shared } = await knowledgeOutcome(entry, model, input);
+      if (state === "waiting") {
         notices.push(waiting(entry));
-      } else if (outcome === "gone") {
+      } else if (state === "gone") {
         finished.push(entry.path);
       } else {
-        finish(entry, outcome === "changed");
+        finish(entry, state === "changed");
       }
+
+      installKnowledge.push(...needsInstalling(shared, input.settings));
 
       continue;
     }
@@ -232,7 +279,7 @@ async function settleMoves(input: SettleInput): Promise<SettledMoves> {
 
   if (input.persist && finished.length) {
     // Saved first, so an interrupted sync can't leave an asset with neither copy.
-    await input.saveSelection(selection);
+    await input.saveSelection(selection, installKnowledge);
     await carryKeptValues(
       servers.filter((server) => server.kind === "mcp"),
       input.runtime,
@@ -247,6 +294,7 @@ async function settleMoves(input: SettleInput): Promise<SettledMoves> {
 
   return {
     selection,
+    installKnowledge,
     notices,
     removedLocal: input.persist && removals.length > 0,
   };
@@ -276,11 +324,30 @@ async function dropUnreachable(settings: Settings, persist: boolean) {
 
 /** What sync works from after finishing the moves it can. */
 type FinishedMoves = {
+  settings: Settings;
   source: WorkspaceSource | undefined;
   catalog: AssetCatalog;
   selection: SelectionState;
   notices: string[];
 };
+
+/** Settings with documents added to the developer's own list. */
+function withInstalledKnowledge(
+  settings: Settings,
+  ids: readonly string[],
+): Settings {
+  const choices = settings.knowledgeDocuments ?? { installed: [], removed: [] };
+
+  return ids.length
+    ? {
+        ...settings,
+        knowledgeDocuments: {
+          ...choices,
+          installed: [...new Set([...choices.installed, ...ids])],
+        },
+      }
+    : settings;
+}
 
 /**
  * Finishes the moves whose shared copy exists. When a local copy was deleted,
@@ -308,6 +375,7 @@ export async function finishMoves(input: {
   const overlay = localOverlay(settings, runtime);
   if (!overlay || !source) {
     return {
+      settings,
       source,
       catalog: input.catalog,
       selection: input.selection,
@@ -315,7 +383,8 @@ export async function finishMoves(input: {
     };
   }
 
-  const moves = await settleMoves({
+  const { installKnowledge, removedLocal, ...moves } = await settleMoves({
+    settings,
     overlay,
     source,
     catalog: input.catalog,
@@ -326,20 +395,28 @@ export async function finishMoves(input: {
             await openRepoSource(settings, runtime, {
               refresh: "none",
             })?.model()
-          )?.knowledge.map((doc) => doc.content.name) ?? null)
+          )?.knowledge ?? null)
         : null,
     persist,
-    saveSelection: (next) =>
-      saveSettings(withSelection(settings, next), runtime.home),
+    saveSelection: (next, ids) =>
+      saveSettings(
+        withSelection(withInstalledKnowledge(settings, ids), next),
+        runtime.home,
+      ),
     runtime,
   });
 
-  if (!moves.removedLocal || !reread) {
-    return { source, catalog: input.catalog, ...moves };
+  const settled = {
+    ...moves,
+    settings: withInstalledKnowledge(settings, installKnowledge),
+  };
+
+  if (!removedLocal || !reread) {
+    return { source, catalog: input.catalog, ...settled };
   }
 
   const fresh =
     openWorkspaceSource(settings, runtime, { refresh: "none" }) ?? source;
 
-  return { source: fresh, catalog: await fresh.catalog(), ...moves };
+  return { source: fresh, catalog: await fresh.catalog(), ...settled };
 }

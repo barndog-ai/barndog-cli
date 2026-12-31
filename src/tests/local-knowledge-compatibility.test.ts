@@ -7,8 +7,9 @@ import { testRuntime } from "./runtime.js";
 import { localWorkspace } from "../features/workspace/setup.js";
 import { readSettings, saveSettings } from "../config/settings.js";
 import {
-  knowledgeGet,
+  knowledgeDocument,
   knowledgeList,
+  knowledgeNamed,
   knowledgeProblems,
   knowledgeIndexText,
 } from "../features/knowledge/index.js";
@@ -62,9 +63,10 @@ const sharedLookupFailures = {
 for (const [failure, reply] of Object.entries(sharedLookupFailures)) {
   test(`a retained local document is still readable when the shared lookup ${failure}`, async (t) => {
     const { server, runtime } = await knowledgeFixture(t, true);
-    server.respond("GET", "/v1/knowledge/local-context", reply);
+    server.respond("GET", "/v1/knowledge", reply);
 
-    expect(await knowledgeGet("local-context", runtime)).toMatchObject({
+    const [doc] = await knowledgeNamed("local-context", undefined, runtime);
+    expect(await knowledgeDocument(doc!.id, runtime)).toMatchObject({
       version: {
         content: { name: "local-context", markdown: "Local content\n" },
       },
@@ -73,9 +75,9 @@ for (const [failure, reply] of Object.entries(sharedLookupFailures)) {
 
   test(`a missing document is reported as the shared lookup's own failure when the shared lookup ${failure}`, async (t) => {
     const { server, runtime } = await knowledgeFixture(t, true);
-    server.respond("GET", "/v1/knowledge/nowhere", reply);
+    server.respond("GET", "/v1/knowledge", reply);
 
-    await expect(knowledgeGet("nowhere", runtime)).rejects.toThrow(
+    await expect(knowledgeNamed("nowhere", undefined, runtime)).rejects.toThrow(
       failure === "cannot be reached" ? "Can't reach" : "server said no",
     );
   });
@@ -128,7 +130,7 @@ test("the session-start knowledge index lists each document on one line", async 
     ),
   ).toBe(
     [
-      "Available organization knowledge (retrieve full content with barndog knowledge get <name>):",
+      "Available knowledge (retrieve full content with barndog knowledge get <name>):",
       "- release-notes: two lines and more",
       "- local-context: two lines and more",
     ].join("\n"),

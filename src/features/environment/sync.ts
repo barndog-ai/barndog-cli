@@ -361,8 +361,8 @@ export async function synchronize(
     // Explicit overrides are one-shot delivery inputs, never a change to default preferences.
     if (!configPath) {
       const next = source
-        ? withSelection(settings, selection)
-        : { ...settings };
+        ? withSelection(moves.settings, selection)
+        : { ...moves.settings };
 
       if (Object.keys(localNames).length) {
         next.localNames = localNames;

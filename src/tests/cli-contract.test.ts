@@ -390,18 +390,23 @@ test("knowledge list reflects whether session-start listing is on", async (t) =>
   ).toBe(false);
 
   const { instance, output } = program({
-    knowledgeList: async () => [
-      {
-        id: "guide",
-        name: "guide",
-        description: "Guide",
-        tags: [],
-        accessMode: "always",
-        versionId: "v1",
-        version: 1,
-        listedAtStart: false,
-      },
-    ],
+    knowledgeOverview: async () => ({
+      listed: [
+        {
+          id: "guide",
+          name: "guide",
+          description: "Guide",
+          accessMode: "always",
+          owner: "org",
+          addedBy: ["org"],
+          versionId: "v1",
+          version: 1,
+          listedAtStart: false,
+          sharedName: false,
+        },
+      ],
+      unlisted: [],
+    }),
     knowledgeProblems: async () => [],
   });
 

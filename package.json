@@ -81,6 +81,9 @@
         "`--origin` is now `--owner` on every command",
         "In `--json` output, `origin` is now `owner`",
         "In `--json` output, `via` is now `addedBy`, and its values `individual` and `local` are now `you`",
+        "`barndog knowledge list` and session start leave out documents of teams and repositories you don't subscribe to",
+        "`barndog knowledge get` needs `--owner` when several owners have a document with that name",
+        "`barndog knowledge list --json` no longer has `tags`",
         "A self-hosted BarnDog server has to be updated before the CLI"
       ]
     }

@@ -252,7 +252,7 @@ async function listOutput(subscriptions: SetsList["subscriptions"]) {
 }
 
 const LOCAL_EMPTY = "Assets you add to local install automatically.";
-const SET_EMPTY = "nothing in the set to install right now";
+const SET_EMPTY = "Knowledge isn't counted.";
 
 for (const [description, subscriptions, row, note] of [
   [

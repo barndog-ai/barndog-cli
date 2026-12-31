@@ -48,7 +48,7 @@ const reads: [string[], string][] = [
   [["hooks", "changes", "show", ID], `GET /v1/hook-changes/${ID}`],
   [["skills", "changes", "diff", ID], `GET /v1/skill-changes/${ID}/diff`],
   [["knowledge", "list"], "GET /v1/knowledge?limit=100"],
-  [["knowledge", "get", "release-notes"], "GET /v1/knowledge/release-notes"],
+  [["knowledge", "get", "release-notes"], `GET /v1/knowledge/${ID}`],
   [["people", "list"], "GET /v1/developers?limit=100"],
   [["people", "show", "acme"], `GET /v1/developers/${ID}/assets?limit=100`],
   [

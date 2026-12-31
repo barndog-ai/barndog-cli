@@ -76,12 +76,15 @@ type Outcome = {
   synced: boolean;
 };
 
-const modes: Record<"clash" | "denied" | "failure" | "publish", Outcome> = {
+const modes: Record<
+  "clash" | "denied" | "failure" | "publish" | "taken",
+  Outcome
+> = {
   clash: {
     rows: {
       "skill:release-notes": { status: "clash", detail: "Already in" },
       "hook:release-notes": { status: "moved" },
-      "knowledge:context": { status: "clash", detail: "Name already used" },
+      "knowledge:context": { status: "clash", detail: "Already in" },
       "skill:broken": { status: "skipped" },
     },
     states: {
@@ -97,19 +100,21 @@ const modes: Record<"clash" | "denied" | "failure" | "publish", Outcome> = {
     rows: {
       "skill:release-notes": { status: "moved" },
       "hook:release-notes": { status: "moved" },
-      "knowledge:context": {
-        status: "skipped",
-        detail: "Knowledge is organization-wide",
-      },
+      // Knowledge goes to the personal scope too; it needs no org rights.
+      "knowledge:context": { status: "moved" },
       "skill:broken": { status: "skipped" },
     },
     states: {
       "skill:release-notes": "moving",
       "hook:release-notes": "moving",
-      "knowledge:context": "available",
+      "knowledge:context": "removed",
       "skill:broken": "invalid",
     },
-    posted: ["POST /v1/skill-changes", "POST /v1/hook-changes"],
+    posted: [
+      "POST /v1/skill-changes",
+      "POST /v1/hook-changes",
+      "POST /v1/knowledge/publish",
+    ],
     synced: true,
   },
   failure: {
@@ -152,7 +157,38 @@ const modes: Record<"clash" | "denied" | "failure" | "publish", Outcome> = {
     ],
     synced: true,
   },
+  taken: {
+    rows: {
+      "skill:release-notes": { status: "moved" },
+      "hook:release-notes": { status: "moved" },
+      // A clash, so the output offers `--as`, even though no list shows it.
+      "knowledge:context": {
+        status: "clash",
+        detail: "maybe one in review or deleted",
+      },
+      "skill:broken": { status: "skipped" },
+    },
+    states: {
+      "skill:release-notes": "moving",
+      "hook:release-notes": "moving",
+      "knowledge:context": "available",
+      "skill:broken": "invalid",
+    },
+    posted: [
+      "POST /v1/skill-changes",
+      "POST /v1/hook-changes",
+      "POST /v1/knowledge/publish",
+    ],
+    synced: true,
+  },
 };
+
+/** The server's refusal of a name that a document the developer can't see has. */
+const nameTaken = () =>
+  Response.json(
+    { code: "CONFLICT", message: "KNOWLEDGE_NAME_EXISTS" },
+    { status: HTTP_STATUS.conflict },
+  );
 
 /** The fake server's scopes, catalog and knowledge for one scenario. */
 function arrange(server: Cloud, mode: keyof typeof modes) {
@@ -185,6 +221,7 @@ function arrange(server: Cloud, mode: keyof typeof modes) {
     "GET",
     "/v1/knowledge",
     sample(contract.knowledgeIndexSchema, {
+      nextCursor: null,
       documents:
         mode === "clash"
           ? [
@@ -206,13 +243,23 @@ function arrange(server: Cloud, mode: keyof typeof modes) {
     }
   }
 
+  if (mode === "taken") {
+    server.respond("POST", "/v1/knowledge/publish", nameTaken);
+  }
+
   return { org, personal };
 }
 
 const keyOf = (item: { kind: string; name: string }) =>
   `${item.kind}:${item.name}`;
 
-for (const mode of ["clash", "denied", "failure", "publish"] as const) {
+for (const mode of [
+  "clash",
+  "denied",
+  "failure",
+  "publish",
+  "taken",
+] as const) {
   test(`local move to a personal scope: ${mode} leaves each asset in the state its outcome implies`, async (t) => {
     const server = await cloud(t);
     const { runtime, local } = await localFixture(server);

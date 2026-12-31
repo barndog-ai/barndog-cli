@@ -154,6 +154,13 @@ export const repoAssetId = (
   name: string,
 ) => stableId(workspaceId, "asset", kind, scope.type, scope.slug, name);
 
+/** Like `repoAssetId`, for a knowledge document. */
+export const repoKnowledgeId = (
+  workspaceId: string,
+  scope: Pick<RepoScope, "type" | "slug">,
+  name: string,
+) => stableId(workspaceId, "knowledge", scope.type, scope.slug, name);
+
 /** A hash formatted as UUIDv4, so IDs need no stored record and cannot merge-conflict. */
 export function stableId(...parts: string[]) {
   const bytes = createHash("sha256")
@@ -217,6 +224,8 @@ export type RepoKnowledge = {
   id: string;
   version: string;
   path: string;
+  /** The scope whose `knowledge` folder holds it. */
+  owner: RepoScope;
   content: KnowledgeContent;
 };
 
@@ -267,7 +276,8 @@ function knowledgeContent(name: string, text: string): KnowledgeContent {
     .object({
       name: z.string().optional(),
       description: z.string(),
-      tags: z.array(z.string()).default([]),
+      // Documents had tags until 0.3.0; files that still do keep working.
+      tags: z.array(z.string()).optional(),
       accessMode: z.enum(["always", "on-demand"]).default("on-demand"),
     })
     .strict()
@@ -277,7 +287,14 @@ function knowledgeContent(name: string, text: string): KnowledgeContent {
     throw new CliError(`name must match the file name (${name})`);
   }
 
-  return knowledgeContentSchema.parse({ ...fields, name, markdown: body });
+  const { description, accessMode } = fields;
+
+  return knowledgeContentSchema.parse({
+    name,
+    description,
+    accessMode,
+    markdown: body,
+  });
 }
 
 /** Turns a snapshot into the same catalog cloud returns, reporting what cannot install. */
@@ -489,17 +506,6 @@ export async function loadWorkspace(
       });
     }
 
-    if (scope.type !== "org") {
-      if (under(`${scope.path}/knowledge`).length) {
-        problems.push({
-          path: `${scope.path}/knowledge`,
-          reason: "Knowledge is organization-wide; move it to org/knowledge",
-        });
-      }
-
-      continue;
-    }
-
     for (const { entry, name: file } of under(`${scope.path}/knowledge`)) {
       if (!isBlob(entry.mode) || !file.endsWith(".md")) {
         continue;
@@ -512,9 +518,10 @@ export async function loadWorkspace(
 
       try {
         knowledge.push({
-          id: id("knowledge", name),
+          id: repoKnowledgeId(config.workspaceId, scope, name),
           version: entry.hash,
           path: entry.path,
+          owner: scope,
           content: knowledgeContent(name, text(entry)),
         });
       } catch (error) {

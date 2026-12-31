@@ -14,6 +14,7 @@ import {
   type Settings,
 } from "../config/settings.js";
 import { CliError } from "../errors.js";
+import { HTTP_STATUS } from "../shared/constants.js";
 import { updateCredentials } from "../features/auth/credentials.js";
 import type { RepoSource } from "../features/workspace/repo-source.js";
 import type {
@@ -258,6 +259,7 @@ test("dry run reports invalid, missing scopes, existing docs and pending publica
       id: randomUUID(),
       path: "knowledge/new.md",
       version: "a".repeat(40),
+      owner: model.scopes.find((scope) => scope.type === "org")!,
       content: sample(contract.knowledgeContentSchema, { name: "new" }),
     },
   ];
@@ -451,6 +453,7 @@ test("a broken knowledge document blocks the migration like a broken asset, and 
       id: randomUUID(),
       path: "org/knowledge/fine.md",
       version: "a".repeat(40),
+      owner: model.scopes.find((scope) => scope.type === "org")!,
       content: sample(contract.knowledgeContentSchema, { name: "fine" }),
     },
   ];
@@ -499,6 +502,7 @@ test("knowledge already in Cloud is found on any page of the knowledge list", as
       id: randomUUID(),
       path: "org/knowledge/later.md",
       version: "a".repeat(40),
+      owner: model.scopes.find((scope) => scope.type === "org")!,
       content: sample(contract.knowledgeContentSchema, { name: "later" }),
     },
   ];
@@ -546,6 +550,7 @@ test("a scope the developer can't publish to blocks the migration before anythin
       id: randomUUID(),
       path: "org/knowledge/fine.md",
       version: "a".repeat(40),
+      owner: model.scopes.find((scope) => scope.type === "org")!,
       content: sample(contract.knowledgeContentSchema, { name: "fine" }),
     },
   ];
@@ -595,6 +600,43 @@ test("a scope the developer can't publish to blocks the migration before anythin
   expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
 });
 
+test("a name held by a document in review or deleted says which file to rename, and keeps the machine on Git", async (t) => {
+  const server = await cloud(t);
+  server.respond("POST", "/v1/knowledge/publish", () =>
+    Response.json(
+      { code: "CONFLICT", message: "KNOWLEDGE_NAME_EXISTS" },
+      { status: HTTP_STATUS.conflict },
+    ),
+  );
+
+  const model = fixture();
+  model.knowledge = [
+    {
+      id: randomUUID(),
+      path: "org/knowledge/on-call.md",
+      version: "a".repeat(40),
+      owner: model.scopes.find((scope) => scope.type === "org")!,
+      content: sample(contract.knowledgeContentSchema, { name: "on-call" }),
+    },
+  ];
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  const error: unknown = await migrate(
+    { server: "http://127.0.0.1:9" },
+    testRuntime(server.home),
+  ).catch((caught: unknown) => caught);
+
+  expect(error).toBeInstanceOf(CliError);
+  expect(error).toMatchObject({
+    message:
+      "org/knowledge/on-call.md can't be published: org already has a document with its name, in review or deleted.",
+    hint: expect.stringContaining("Rename the file"),
+  });
+
+  expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
+});
+
 test("declining the confirmation publishes nothing and keeps the machine on Git", async (t) => {
   const server = await cloud(t);
   const model = fixture();
@@ -617,4 +659,133 @@ test("declining the confirmation publishes nothing and keeps the machine on Git"
   ).toEqual([]);
 
   expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
+});
+
+test("knowledge keeps its owner: a team's document is published to the matching Cloud team", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  const org = model.scopes[0]!;
+  const team: RepoScope = {
+    type: "team",
+    id: randomUUID(),
+    slug: "web",
+    name: "Web",
+    path: "teams/web",
+    canPublish: true,
+  };
+
+  model.scopes.push(team);
+  model.knowledge = [
+    {
+      id: randomUUID(),
+      path: "teams/web/knowledge/frontend.md",
+      version: "a".repeat(40),
+      owner: team,
+      content: sample(contract.knowledgeContentSchema, { name: "frontend" }),
+    },
+    {
+      id: randomUUID(),
+      path: "org/knowledge/handbook.md",
+      version: "b".repeat(40),
+      owner: org,
+      content: sample(contract.knowledgeContentSchema, { name: "handbook" }),
+    },
+  ];
+
+  const cloudOrg = { ...sample(contract.scopeSchema), canPublish: true };
+  const cloudTeam = {
+    ...cloudOrg,
+    type: "team" as const,
+    id: randomUUID(),
+    slug: "web",
+  };
+
+  server.respond("GET", "/v1/scopes", [
+    { ...cloudOrg, type: "org" as const },
+    cloudTeam,
+  ]);
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  const { rows } = await migrate(
+    { server: "http://127.0.0.1:9", dryRun: true },
+    testRuntime(server.home),
+  );
+
+  expect(rows.filter((row) => row.kind === "knowledge")).toEqual([
+    {
+      kind: "knowledge",
+      name: "frontend",
+      owner: "team/web",
+      action: "publish",
+    },
+    { kind: "knowledge", name: "handbook", owner: "org", action: "publish" },
+  ]);
+
+  await migrate({ server: "http://127.0.0.1:9" }, testRuntime(server.home));
+  const published = server.bodies.filter(
+    (body) => (body as { content?: { name?: string } }).content?.name,
+  ) as { owner: unknown; content: { name: string } }[];
+
+  expect(published.map((body) => [body.content.name, body.owner])).toEqual([
+    ["frontend", { type: "team", id: cloudTeam.id }],
+    ["handbook", { type: "org", id: cloudOrg.id }],
+  ]);
+});
+
+test("the developer's own knowledge list moves to Cloud's IDs", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  const org = model.scopes[0]!;
+  const doc = (name: string) => ({
+    id: randomUUID(),
+    path: `org/knowledge/${name}.md`,
+    version: "a".repeat(40),
+    owner: org,
+    content: sample(contract.knowledgeContentSchema, { name }),
+  });
+
+  const handbook = doc("handbook");
+  const runbook = doc("runbook");
+  model.knowledge = [handbook, runbook];
+  const scope = {
+    ...sample(contract.scopeSchema),
+    type: "org" as const,
+    canPublish: true,
+  };
+
+  server.respond("GET", "/v1/scopes", [scope]);
+  const published = [handbook, runbook].map(({ content }) =>
+    sample(contract.knowledgeIndexSchema.shape.documents.element, {
+      id: randomUUID(),
+      name: content.name,
+      owner: { type: "org", id: scope.id, slug: "acme" },
+    }),
+  );
+
+  server.respond("GET", "/v1/knowledge", {
+    documents: published,
+    nextCursor: null,
+    total: 2,
+  });
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  await saveSettings(
+    {
+      ...(await readSettings(server.home))!,
+      knowledgeDocuments: {
+        // One that is no longer in the workspace has nothing to become.
+        installed: [runbook.id, randomUUID()],
+        removed: [handbook.id],
+      },
+    },
+    server.home,
+  );
+
+  await migrate({ server: "http://127.0.0.1:9" }, testRuntime(server.home));
+  expect((await readSettings(server.home))!.knowledgeDocuments).toStrictEqual({
+    installed: [published[1]!.id],
+    removed: [published[0]!.id],
+  });
 });

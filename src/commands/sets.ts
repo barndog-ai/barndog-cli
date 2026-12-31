@@ -141,7 +141,7 @@ export function registerSets(program: Command, context: CommandContext) {
         dim(
           empty.every(({ scope }) => scope && label(scope) === LOCAL_OWNER)
             ? "  empty: nothing to install now. Assets you add to local install automatically."
-            : "  empty: nothing in the set to install right now.",
+            : "  empty: no Skills, MCP servers or Hooks to install right now. Knowledge isn't counted.",
         ),
       );
     }
