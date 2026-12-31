@@ -154,6 +154,13 @@ export const repoAssetId = (
   name: string,
 ) => stableId(workspaceId, "asset", kind, scope.type, scope.slug, name);
 
+/** Like `repoAssetId`, for a knowledge document. */
+export const repoKnowledgeId = (
+  workspaceId: string,
+  scope: Pick<RepoScope, "type" | "slug">,
+  name: string,
+) => stableId(workspaceId, "knowledge", scope.type, scope.slug, name);
+
 /** A hash formatted as UUIDv4, so IDs need no stored record and cannot merge-conflict. */
 export function stableId(...parts: string[]) {
   const bytes = createHash("sha256")
@@ -269,7 +276,8 @@ function knowledgeContent(name: string, text: string): KnowledgeContent {
     .object({
       name: z.string().optional(),
       description: z.string(),
-      tags: z.array(z.string()).default([]),
+      // Documents had tags until 0.3.0; files that still do keep working.
+      tags: z.array(z.string()).optional(),
       accessMode: z.enum(["always", "on-demand"]).default("on-demand"),
     })
     .strict()
@@ -279,7 +287,14 @@ function knowledgeContent(name: string, text: string): KnowledgeContent {
     throw new CliError(`name must match the file name (${name})`);
   }
 
-  return knowledgeContentSchema.parse({ ...fields, name, markdown: body });
+  const { description, accessMode } = fields;
+
+  return knowledgeContentSchema.parse({
+    name,
+    description,
+    accessMode,
+    markdown: body,
+  });
 }
 
 /** Turns a snapshot into the same catalog cloud returns, reporting what cannot install. */
@@ -501,24 +516,9 @@ export async function loadWorkspace(
         continue;
       }
 
-      // Agents read knowledge by name, so a name means one document across
-      // every scope, as in Cloud. The first folder in scope order keeps it.
-      const taken = knowledge.find((doc) => doc.content.name === name);
-      if (taken) {
-        const problem = {
-          path: entry.path,
-          reason: `${taken.path} already uses this name; knowledge names are unique across the workspace`,
-        };
-
-        problems.push(problem);
-        invalidKnowledge.push(problem);
-        continue;
-      }
-
       try {
         knowledge.push({
-          // Keyed by name alone, so moving a document between folders keeps it.
-          id: id("knowledge", name),
+          id: repoKnowledgeId(config.workspaceId, scope, name),
           version: entry.hash,
           path: entry.path,
           owner: scope,

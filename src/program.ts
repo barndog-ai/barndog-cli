@@ -88,10 +88,15 @@ import { hookCompatibility } from "./features/hooks/compatibility.js";
 import { allHookCompatibility } from "./features/inventory/hook-matrix.js";
 import { testHook } from "./features/hooks/test.js";
 import {
-  knowledgeGet,
-  knowledgeList,
+  knowledgeDocument,
+  knowledgeNamed,
+  knowledgeOverview,
   knowledgeProblems,
 } from "./features/knowledge/index.js";
+import {
+  installKnowledge,
+  removeKnowledge,
+} from "./features/environment/knowledge.js";
 import {
   developerAssets,
   developers,
@@ -614,8 +619,15 @@ export function createProgram(options: ProgramOptions = {}): Command {
     adaptHook:
       options.adaptHook ??
       ((name, owner, targets) => adaptHook(name, owner, targets, runtime)),
-    knowledgeGet:
-      options.knowledgeGet ?? ((name) => knowledgeGet(name, runtime)),
+    knowledgeNamed:
+      options.knowledgeNamed ??
+      ((name, owner) => knowledgeNamed(name, owner, runtime)),
+    knowledgeDocument:
+      options.knowledgeDocument ?? ((id) => knowledgeDocument(id, runtime)),
+    installKnowledge:
+      options.installKnowledge ?? ((ids) => installKnowledge(ids, runtime)),
+    removeKnowledge:
+      options.removeKnowledge ?? ((ids) => removeKnowledge(ids, runtime)),
     developers: options.developers ?? ((search) => developers(search, runtime)),
     developerAssets:
       options.developerAssets ??
@@ -668,8 +680,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     githubPullsMerge:
       options.githubPullsMerge ??
       ((options) => githubPullsMerge(options, runtime)),
-    knowledgeList:
-      options.knowledgeList ?? ((always) => knowledgeList(always, runtime)),
+    knowledgeOverview:
+      options.knowledgeOverview ?? (() => knowledgeOverview(runtime)),
     synchronize:
       options.synchronize ??
       ((path, syncOptions) =>

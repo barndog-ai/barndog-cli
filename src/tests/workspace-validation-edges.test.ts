@@ -58,8 +58,9 @@ test("workspace validation reports malformed names, manifests and misplaced know
     "org/knowledge/mismatch.md":
       "---\nname: other\ndescription: Context\n---\nBody\n",
     "teams/web/knowledge/context.md": "---\ndescription: Context\n---\nBody\n",
-    // Knowledge names are unique across the workspace, as in Cloud.
-    "repos/app/knowledge/context.md": "---\ndescription: Again\n---\nBody\n",
+    // Names are unique per owner, and files that still have tags keep working.
+    "repos/app/knowledge/context.md":
+      "---\ndescription: Again\ntags: [old]\n---\nBody\n",
   };
 
   for (const [path, text] of Object.entries(files)) {
@@ -73,12 +74,13 @@ test("workspace validation reports malformed names, manifests and misplaced know
   const runtime = testRuntime(home);
   const model = await loadWorkspace(await folderSnapshot(home, runtime));
   // Teams and repositories keep knowledge of their own.
-  const context = model.knowledge.find((doc) => doc.content.name === "context");
-  expect(context?.owner).toMatchObject({ type: "team", slug: "web" });
-  expect(model.invalidKnowledge).toContainEqual({
-    path: "repos/app/knowledge/context.md",
-    reason: expect.stringContaining("knowledge names are unique"),
-  });
+  const contexts = model.knowledge.filter(
+    (doc) => doc.content.name === "context",
+  );
+
+  expect(contexts.map((doc) => doc.owner.slug)).toStrictEqual(["web", "app"]);
+  expect(contexts[0]!.id).not.toBe(contexts[1]!.id);
+  expect(contexts[1]!.content).not.toHaveProperty("tags");
 
   expect(
     model.invalidKnowledge.some((problem) =>

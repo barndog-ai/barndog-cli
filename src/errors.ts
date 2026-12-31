@@ -234,7 +234,7 @@ const serverProblems: Record<
   },
   KNOWLEDGE_NAME_EXISTS: {
     message:
-      "Another document in the organization already uses that name. It may be one you can't see",
+      "That owner already has a document with this name, maybe one in review or deleted",
   },
   MCP_NOT_FOUND: {
     message: "No MCP server matches that name and owner",

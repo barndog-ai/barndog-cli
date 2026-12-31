@@ -48,12 +48,12 @@ flowchart LR
 
 ## What it manages
 
-| Asset          | What it is                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------- |
-| **Skill**      | A folder with a `SKILL.md` and supporting files that agents load when relevant.             |
-| **MCP server** | A connection to an MCP server. It names the secrets it needs but never stores their values. |
-| **Hook**       | A command that runs on an agent lifecycle event, such as after a file edit.                 |
-| **Knowledge**  | Policies and context that agents can look up when a task needs it (Git and Cloud).          |
+| Asset          | What it is                                                                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Skill**      | A folder with a `SKILL.md` and supporting files that agents load when relevant.                                                                     |
+| **MCP server** | A connection to an MCP server. It names the secrets it needs but never stores their values.                                                         |
+| **Hook**       | A command that runs on an agent lifecycle event, such as after a file edit.                                                                         |
+| **Knowledge**  | Policies and context that agents can look up when a task needs it (Git and Cloud). `barndog knowledge install` and `remove` choose what yours find. |
 
 ## Install
 

@@ -23,7 +23,7 @@ const movedSchema = z.array(
       kind: z.string(),
       path: z.string(),
       name: z.string(),
-      /** Scope it was moved to; knowledge has none. */
+      /** Scope it was moved to; knowledge moved before 0.3.0 has none. */
       ownerId: z.string().optional(),
       /**
        * The local version that was moved, so an edit made since keeps the local

@@ -84,7 +84,7 @@ const modes: Record<
     rows: {
       "skill:release-notes": { status: "clash", detail: "Already in" },
       "hook:release-notes": { status: "moved" },
-      "knowledge:context": { status: "clash", detail: "Name already used" },
+      "knowledge:context": { status: "clash", detail: "Already in" },
       "skill:broken": { status: "skipped" },
     },
     states: {
@@ -162,7 +162,10 @@ const modes: Record<
       "skill:release-notes": { status: "moved" },
       "hook:release-notes": { status: "moved" },
       // A clash, so the output offers `--as`, even though no list shows it.
-      "knowledge:context": { status: "clash", detail: "one you can't see" },
+      "knowledge:context": {
+        status: "clash",
+        detail: "maybe one in review or deleted",
+      },
       "skill:broken": { status: "skipped" },
     },
     states: {
@@ -218,6 +221,7 @@ function arrange(server: Cloud, mode: keyof typeof modes) {
     "GET",
     "/v1/knowledge",
     sample(contract.knowledgeIndexSchema, {
+      nextCursor: null,
       documents:
         mode === "clash"
           ? [

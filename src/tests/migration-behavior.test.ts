@@ -600,7 +600,7 @@ test("a scope the developer can't publish to blocks the migration before anythin
   expect((await readSettings(server.home))!.gitWorkspace).toBeDefined();
 });
 
-test("a name taken by a document the developer can't see says which file to rename, and keeps the machine on Git", async (t) => {
+test("a name held by a document in review or deleted says which file to rename, and keeps the machine on Git", async (t) => {
   const server = await cloud(t);
   server.respond("POST", "/v1/knowledge/publish", () =>
     Response.json(
@@ -630,7 +630,7 @@ test("a name taken by a document the developer can't see says which file to rena
   expect(error).toBeInstanceOf(CliError);
   expect(error).toMatchObject({
     message:
-      "org/knowledge/on-call.md can't be published: another document in the organization already uses its name, maybe one you can't see.",
+      "org/knowledge/on-call.md can't be published: org already has a document with its name, in review or deleted.",
     hint: expect.stringContaining("Rename the file"),
   });
 
@@ -731,4 +731,61 @@ test("knowledge keeps its owner: a team's document is published to the matching 
     ["frontend", { type: "team", id: cloudTeam.id }],
     ["handbook", { type: "org", id: cloudOrg.id }],
   ]);
+});
+
+test("the developer's own knowledge list moves to Cloud's IDs", async (t) => {
+  const server = await cloud(t);
+  const model = fixture();
+  const org = model.scopes[0]!;
+  const doc = (name: string) => ({
+    id: randomUUID(),
+    path: `org/knowledge/${name}.md`,
+    version: "a".repeat(40),
+    owner: org,
+    content: sample(contract.knowledgeContentSchema, { name }),
+  });
+
+  const handbook = doc("handbook");
+  const runbook = doc("runbook");
+  model.knowledge = [handbook, runbook];
+  const scope = {
+    ...sample(contract.scopeSchema),
+    type: "org" as const,
+    canPublish: true,
+  };
+
+  server.respond("GET", "/v1/scopes", [scope]);
+  const published = [handbook, runbook].map(({ content }) =>
+    sample(contract.knowledgeIndexSchema.shape.documents.element, {
+      id: randomUUID(),
+      name: content.name,
+      owner: { type: "org", id: scope.id, slug: "acme" },
+    }),
+  );
+
+  server.respond("GET", "/v1/knowledge", {
+    documents: published,
+    nextCursor: null,
+    total: 2,
+  });
+
+  vi.mocked(openRepoSource).mockReturnValue(source(model));
+  await useGitWorkspace(server.home, model);
+  await saveSettings(
+    {
+      ...(await readSettings(server.home))!,
+      knowledgeDocuments: {
+        // One that is no longer in the workspace has nothing to become.
+        installed: [runbook.id, randomUUID()],
+        removed: [handbook.id],
+      },
+    },
+    server.home,
+  );
+
+  await migrate({ server: "http://127.0.0.1:9" }, testRuntime(server.home));
+  expect((await readSettings(server.home))!.knowledgeDocuments).toStrictEqual({
+    installed: [published[1]!.id],
+    removed: [published[0]!.id],
+  });
 });

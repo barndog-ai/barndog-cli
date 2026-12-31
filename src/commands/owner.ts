@@ -44,7 +44,31 @@ export async function resolveOwner(
     );
   }
 
-  const labels = [...new Set(rows.map((row) => ownerLabel(row.owner)))];
+  return chooseOwner(context, {
+    name,
+    usage,
+    candidates: rows.map((row) => ({
+      owner: ownerLabel(row.owner),
+      description: row.version.description,
+    })),
+  });
+}
+
+/** Whose asset or document a name means, asking when several owners have it. */
+export async function chooseOwner(
+  context: Pick<CommandContext, "mode">,
+  {
+    name,
+    candidates,
+    usage,
+  }: {
+    name: string;
+    candidates: readonly { owner: string; description: string }[];
+    /** The command to show when the owner can't be chosen here. */
+    usage: string;
+  },
+): Promise<string> {
+  const labels = [...new Set(candidates.map(({ owner }) => owner))];
   const single = only(labels);
   if (single) {
     return single;
@@ -65,8 +89,7 @@ export async function resolveOwner(
       columns: [
         dim(
           clean(
-            rows.find((row) => ownerLabel(row.owner) === label)?.version
-              .description ?? "",
+            candidates.find(({ owner }) => owner === label)?.description ?? "",
           ),
         ),
       ],

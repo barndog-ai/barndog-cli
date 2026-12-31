@@ -114,7 +114,8 @@ import type {
 } from "../features/hooks/test.js";
 import type {
   KnowledgeDocument,
-  KnowledgeListing,
+  KnowledgeOverview,
+  NamedKnowledge,
 } from "../features/knowledge/index.js";
 import type { InvalidKnowledge } from "../features/workspace/format.js";
 import type {
@@ -293,9 +294,12 @@ type FeatureFunctions = {
     targets?: readonly HookHarness[],
   ) => Promise<Adaptation>;
 
-  knowledgeList: (always?: boolean) => Promise<KnowledgeListing[]>;
+  knowledgeOverview: () => Promise<KnowledgeOverview>;
+  installKnowledge: (ids: readonly string[]) => Promise<void>;
+  removeKnowledge: (ids: readonly string[]) => Promise<void>;
   knowledgeProblems: () => Promise<InvalidKnowledge[]>;
-  knowledgeGet: (name: string) => Promise<KnowledgeDocument>;
+  knowledgeNamed: (name: string, owner?: string) => Promise<NamedKnowledge[]>;
+  knowledgeDocument: (id: string) => Promise<KnowledgeDocument>;
 
   developers: (search?: string) => Promise<Developer[]>;
   developerAssets: (

@@ -202,6 +202,9 @@ environment:
   excludedAssetIds: []
   disabledAssetIds: []
 knowledge: true
+knowledgeDocuments:
+  installed: []
+  removed: []
 ```
 
 `sync --config <path>` is an explicit one-shot delivery input that shares the user's installation ownership state. It does not establish project configuration or change the default preferences. The override must include `harnesses`.
@@ -263,7 +266,7 @@ Each manifest declares its own harness events, scripts, requirements, and compat
 
 ## Knowledge and discovery
 
-Knowledge has the same owners as assets. Listings cover the organization's documents, the developer's own (Cloud), and those of enabled team and repository subscriptions; a Git workspace reads `<scope>/knowledge/` in every scope and rejects a name used twice. `migrate` and `local move` keep or choose each document's owner like an asset's. Knowledge startup integration supplies only names and descriptions of `always` entries. Full content requires `knowledge get`; on-demand entries remain in the listing. Disabling integration removes only BarnDog's owned index registration. Discovery follows tenant visibility. Skill/Hook promotion creates a proposal for a new scope-owned asset; MCP promotion creates a separate authorized configuration. A fork into your own personal scope is published at once; other targets need a review. Original personal assets remain intact.
+Knowledge has the same owners as assets, and names are unique per owner. The developer's list (`src/features/knowledge/`) holds the organization's documents, their own (Cloud), those in the local folder, and those that enabled team and repository subscriptions own or follow; `addedBy` says why each is there. `knowledge install` and `knowledge remove` change the list for this machine only: `knowledgeDocuments` in `config.yaml` stores the IDs, so a rename in Cloud keeps the choice. In a Git workspace the ID comes from the folder and name, as for assets. Re-running `init` keeps these choices. Nothing is copied to the machine, so nothing syncs either: `knowledge list` and session start read the list as it is then. The feature reads every readable document and filters here, because `sharedName` depends on documents outside the list too. A name that several readable documents share needs `--owner` for `get` and `install`; `remove` chooses among the list, and the session-start index names the owner of such documents only, to stay short. The CLI reads documents by ID; the server's lookup by name alone serves CLIs up to 0.2.5. A Git workspace reads `<scope>/knowledge/` in every scope. `migrate` and `local move` keep or choose each document's owner like an asset's, and a document moved in full to a team or repository goes on the mover's list. Knowledge startup integration supplies only names and descriptions of `always` entries. Full content requires `knowledge get`; on-demand entries remain in the listing. Disabling integration removes only BarnDog's owned index registration. Discovery follows tenant visibility. Skill/Hook promotion creates a proposal for a new scope-owned asset; MCP promotion creates a separate authorized configuration. A fork into your own personal scope is published at once; other targets need a review. Original personal assets remain intact.
 
 Repository inspection matches Git fetch remotes against web-managed `gitRemote` values. SSH/HTTPS normalize to the same credential-free host/path. No match or ambiguous mappings are reported without guessing from folder names.
 

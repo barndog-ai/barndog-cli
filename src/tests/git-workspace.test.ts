@@ -72,7 +72,11 @@ import { openPullRequest } from "../features/workspace/publish.js";
 import { folderSnapshot } from "../features/workspace/snapshot.js";
 import { ownerLabel } from "../features/server/owner.js";
 import { environmentChooser } from "../ui/environment-onboarding.js";
-import { knowledgeGet, knowledgeList } from "../features/knowledge/index.js";
+import {
+  knowledgeDocument,
+  knowledgeList,
+  knowledgeNamed,
+} from "../features/knowledge/index.js";
 import { inventory } from "../features/inventory/index.js";
 import { initialize } from "../features/onboarding/setup.js";
 import { uninstall } from "../features/uninstall/index.js";
@@ -162,6 +166,14 @@ headers:
   Authorization:
     secretRef: DOCS_TOKEN
 `;
+
+/** What `knowledge get` prints for a name only one owner uses. */
+async function markdownOf(name: string, home: string) {
+  const [doc] = await knowledgeNamed(name, undefined, testRuntime(home));
+
+  return (await knowledgeDocument(doc!.id, testRuntime(home))).version.content
+    .markdown;
+}
 
 const knowledgeMd = `---
 description: Where code belongs.
@@ -383,10 +395,7 @@ test("an admin creates a workspace and a member installs every asset kind", asyn
 
   const docs = await knowledgeList(true, testRuntime(member));
   expect(docs.map((d) => d.name)).toStrictEqual(["architecture"]);
-  expect(
-    (await knowledgeGet("architecture", testRuntime(member))).version.content
-      .markdown,
-  ).toMatch(/# Architecture/);
+  expect(await markdownOf("architecture", member)).toMatch(/# Architecture/);
 
   const status = await inventory(testRuntime(member));
   expect(status.server).toBe(url);
@@ -438,10 +447,7 @@ test("team knowledge is listed on machines that subscribe to the team", async (t
     ["frontend", "team/web"],
   ]);
 
-  expect(
-    (await knowledgeGet("frontend", testRuntime(member))).version.content
-      .markdown,
-  ).toMatch(/# Architecture/);
+  expect(await markdownOf("frontend", member)).toMatch(/# Architecture/);
 
   // A disabled subscription lists nothing.
   await saveSettings(
@@ -1517,17 +1523,14 @@ test("validate reports each problem for repo CI", async (t) => {
 
   await write(clone, "org/skills/Bad_Name/SKILL.md", skill("bad"));
   await write(clone, "org/skills/mismatch/SKILL.md", skill("other"));
-  // A team keeps knowledge of its own, but names are unique across scopes.
+  // A team can use a name the organization has.
   await write(clone, "teams/web/knowledge/x.md", knowledgeMd);
   await write(clone, "teams/web/knowledge/architecture.md", knowledgeMd);
   await expect(validateFolder(clone, testRuntime(clone))).rejects.toSatisfy(
     (error: Error) => {
-      expect(error.message).toMatch(/3 problems/);
+      expect(error.message).toMatch(/2 problems/);
       expect(error.message).toMatch(/Bad_Name/);
       expect(error.message).toMatch(/must match the folder/);
-      expect(error.message).toMatch(
-        /teams\/web\/knowledge\/architecture\.md: org\/knowledge\/architecture\.md already uses this name/,
-      );
 
       return true;
     },
@@ -2181,6 +2184,58 @@ test("moving from a local-only machine asks for a destination first", async (t) 
 
   const listed = await listLocalAssets(testRuntime(home));
   expect(listed.assets).toStrictEqual([]);
+});
+
+test("knowledge moved to a team waits for that team's copy, then stays on the list", async (t) => {
+  const { root, url, clone } = await teamRepo(t);
+  const home = join(root, "dev");
+  const folder = await setupLocal(home);
+  // The organization has a document by this name, which isn't the moved one.
+  await write(folder, "org/knowledge/architecture.md", knowledgeMd);
+  await setupGit(url, home, "keep");
+  const runtime = testRuntime(home);
+  const { rows, branch } = await moveLocalAssets(
+    { keepLocal: false, to: "team/web" },
+    runtime,
+  );
+
+  expect(rows.map((row) => [row.name, row.status])).toStrictEqual([
+    ["architecture", "moved"],
+  ]);
+
+  const listed = async () =>
+    (await knowledgeList(false, runtime)).map((doc) => [
+      doc.owner,
+      doc.addedBy,
+    ]);
+
+  await synchronize(undefined, runtime, undefined, { prompt: false });
+  expect(await listed()).toStrictEqual([
+    ["org", ["org"]],
+    ["local", ["you"]],
+  ]);
+
+  await run(clone, "fetch", "origin");
+  const text = await run(
+    clone,
+    "show",
+    `origin/${branch}:teams/web/knowledge/architecture.md`,
+  );
+
+  expect(text).not.toMatch(/tags/);
+  await run(clone, "merge", "--no-edit", `origin/${branch}`);
+  await run(clone, "push", "origin", "main");
+  await synchronize(undefined, runtime, undefined, { prompt: false });
+
+  // This machine doesn't subscribe to Web, so the move installed the document.
+  expect(await listed()).toStrictEqual([
+    ["org", ["org"]],
+    ["team/web", ["you"]],
+  ]);
+
+  await expect(
+    lstat(join(folder, "org/knowledge/architecture.md")),
+  ).rejects.toThrow();
 });
 
 test("moving to cloud defaults to personal, knowledge included", async (t) => {
