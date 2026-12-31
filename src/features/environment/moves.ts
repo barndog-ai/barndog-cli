@@ -143,6 +143,20 @@ async function knowledgeOutcome(
   };
 }
 
+/** The ID of a moved document's shared copy, unless something else lists it already. */
+function needsInstalling(
+  shared: RepoKnowledge | undefined,
+  settings: Settings,
+): string[] {
+  const listed =
+    !shared ||
+    suppliedBy({ owner: shared.owner, followers: [] }, settings, {
+      organizationId: shared.owner.id,
+    }).length > 0;
+
+  return listed ? [] : [shared.id];
+}
+
 /** Only paths the local workspace's own model lists get here, so they stay inside it. */
 async function removeLocal(entry: MovedAsset, input: SettleInput) {
   await rm(join(input.overlay.label, entry.path), {
@@ -219,15 +233,7 @@ async function settleMoves(input: SettleInput): Promise<SettledMoves> {
         finish(entry, state === "changed");
       }
 
-      const listed =
-        !shared ||
-        suppliedBy({ owner: shared.owner, followers: [] }, input.settings, {
-          organizationId: "",
-        }).length;
-
-      if (!listed) {
-        installKnowledge.push(shared.id);
-      }
+      installKnowledge.push(...needsInstalling(shared, input.settings));
 
       continue;
     }

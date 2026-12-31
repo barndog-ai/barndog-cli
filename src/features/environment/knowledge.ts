@@ -42,11 +42,15 @@ const without = (ids: readonly string[], dropped: readonly string[]) =>
   ids.filter((id) => !dropped.includes(id));
 
 /** Puts documents on the list, whatever else does or doesn't. */
-export function installKnowledge(
+export async function installKnowledge(
   ids: readonly string[],
   runtime: RuntimeContext,
 ): Promise<void> {
-  return changeChoices(runtime, ({ installed, removed }) => ({
+  if (!ids.length) {
+    return;
+  }
+
+  await changeChoices(runtime, ({ installed, removed }) => ({
     installed: [...new Set([...installed, ...ids])],
     removed: without(removed, ids),
   }));

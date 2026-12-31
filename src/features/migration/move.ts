@@ -36,6 +36,7 @@ import {
   repoKnowledgeId,
   stableId,
   type RepoAsset,
+  type RepoScope,
 } from "../workspace/format.js";
 import {
   updateKeptValues,
@@ -256,6 +257,12 @@ function knowledgeFile(content: KnowledgeContent) {
   return `---\n${stringify({ description, accessMode })}---\n${markdown}`;
 }
 
+/** Where a candidate lives in a Git workspace, under its scope's folder. */
+const candidatePath = (scopePath: string, { kind, name }: Candidate) =>
+  kind === "knowledge"
+    ? `${scopePath}/knowledge/${name}.md`
+    : assetPath(scopePath, kind, name);
+
 /** The files a candidate becomes in a Git workspace, under `path`. */
 function candidateFiles(
   item: Candidate,
@@ -307,6 +314,18 @@ type CopyRequest = {
   documents?: PublishedDocuments;
 };
 
+/** The IDs of documents just pushed to a Git workspace that need installing. */
+const publishedInGit = (
+  { workspaceId }: GitWorkspace,
+  scope: Pick<RepoScope, "type" | "slug">,
+  items: readonly Candidate[],
+): PublishedDocuments =>
+  scope.type === "org"
+    ? []
+    : items
+        .filter((item) => item.kind === "knowledge")
+        .map((item) => repoKnowledgeId(workspaceId, scope, item.name));
+
 async function moveToGit(
   workspace: GitWorkspace,
   move: CopyRequest,
@@ -336,10 +355,7 @@ async function moveToGit(
   }[] = [];
 
   for (const item of items) {
-    const path =
-      item.kind === "knowledge"
-        ? `${scope.path}/knowledge/${item.name}.md`
-        : assetPath(scope.path, item.kind, item.name);
+    const path = candidatePath(scope.path, item);
 
     if (
       shared.assets.some((asset) => asset.path === path) ||
@@ -402,15 +418,13 @@ async function moveToGit(
 
     await recordFetch(workspace, commit, runtime);
     result.direct = true;
-    if (scope.type !== "org") {
-      documents.push(
-        ...moving
-          .filter(({ item }) => item.kind === "knowledge")
-          .map(({ item }) =>
-            repoKnowledgeId(workspace.workspaceId, scope, item.name),
-          ),
-      );
-    }
+    documents.push(
+      ...publishedInGit(
+        workspace,
+        scope,
+        moving.map(({ item }) => item),
+      ),
+    );
 
     result.branch = workspace.branch;
   } else {
@@ -734,10 +748,7 @@ export function moveLocalAssets(
 
     const moved = result.rows.filter((row) => row.status === "moved");
     if (!result.keepLocal) {
-      if (documents.length) {
-        await installKnowledge(documents, runtime);
-      }
-
+      await installKnowledge(documents, runtime);
       result.removed = await finishMove(overlay.label, result, items, moved);
     } else {
       await copyKeptValues(sharedIds, runtime);
