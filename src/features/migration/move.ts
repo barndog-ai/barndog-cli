@@ -22,7 +22,7 @@ import {
   type Connection,
   type GitWorkspace,
 } from "../../config/settings.js";
-import { CliError, friendlyMessage } from "../../errors.js";
+import { CliError, friendlyMessage, serverProblemCode } from "../../errors.js";
 import { matchesOwner, selectOwner, scopes } from "../server/owner.js";
 import { connection } from "../server/connection.js";
 import { selectScope } from "../collaboration/workspace-git.js";
@@ -37,6 +37,7 @@ import {
   repoAssetId,
   stableId,
   type RepoAsset,
+  type WorkspaceModel,
 } from "../workspace/format.js";
 import {
   updateKeptValues,
@@ -300,6 +301,18 @@ type CopyRequest = {
   sharedIds?: SharedIds;
 };
 
+/**
+ * What already holds an item's place in the shared workspace. Knowledge names
+ * are unique across the workspace, whatever the folder; assets clash by path.
+ */
+function clashingPath(shared: WorkspaceModel, item: Candidate, path: string) {
+  if (item.kind === "knowledge") {
+    return shared.knowledge.find((doc) => doc.content.name === item.name)?.path;
+  }
+
+  return shared.assets.some((asset) => asset.path === path) ? path : undefined;
+}
+
 async function moveToGit(
   workspace: GitWorkspace,
   move: CopyRequest,
@@ -325,18 +338,17 @@ async function moveToGit(
   for (const item of items) {
     const path =
       item.kind === "knowledge"
-        ? `org/knowledge/${item.name}.md`
+        ? `${scope.path}/knowledge/${item.name}.md`
         : assetPath(scope.path, item.kind, item.name);
 
-    if (
-      shared.assets.some((asset) => asset.path === path) ||
-      shared.knowledge.some((doc) => doc.path === path)
-    ) {
+    const clash = clashingPath(shared, item, path);
+
+    if (clash) {
       rows.push({
         kind: item.kind,
         name: item.name,
         status: "clash",
-        detail: `${path} already exists`,
+        detail: `${clash} already exists`,
       });
 
       continue;
@@ -455,8 +467,6 @@ async function moveToCloud(
     )
   ).documents;
 
-  const visible = await scopes(conn, runtime);
-  const org = visible.find((s) => s.type === "org");
   const rows: MoveRow[] = [];
   for (const item of items) {
     const base = { kind: item.kind, name: item.name };
@@ -464,13 +474,6 @@ async function moveToCloud(
       if (item.kind === "knowledge") {
         if (docs.some((doc) => doc.name === item.name)) {
           rows.push({ ...base, status: "clash", detail: "Name already used" });
-        } else if (!org?.canPublish) {
-          rows.push({
-            ...base,
-            status: "skipped",
-            detail:
-              "Knowledge is organization-wide, and you can't publish there",
-          });
         } else {
           await publishKnowledge(
             {
@@ -478,6 +481,7 @@ async function moveToCloud(
               version: item.version,
               content: knowledgeOf(item),
             },
+            scope,
             conn,
             runtime,
           );
@@ -530,9 +534,12 @@ async function moveToCloud(
 
       rows.push({ ...base, status: "moved" });
     } catch (error) {
+      // The document list leaves out documents this developer can't read, so
+      // only the server knows when one of those has the name.
+      const nameTaken = serverProblemCode(error) === "KNOWLEDGE_NAME_EXISTS";
       rows.push({
         ...base,
-        status: "failed",
+        status: nameTaken ? "clash" : "failed",
         detail: friendlyMessage(error),
       });
     }

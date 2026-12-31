@@ -19,7 +19,9 @@ export function registerKnowledge(program: Command, context: CommandContext) {
 
   const knowledge = program
     .command("knowledge")
-    .description("Read your organization's shared knowledge documents");
+    .description(
+      "Read the knowledge your organization, teams, repositories and you share",
+    );
 
   knowledge
     .command("list")
@@ -43,10 +45,11 @@ export function registerKnowledge(program: Command, context: CommandContext) {
       for (const line of table(
         docs.map((doc) => [
           bold(clean(doc.name)),
+          clean(doc.owner),
           knowledgeListing(doc.listedAtStart, doc.accessMode),
           dim(clean(doc.description)),
         ]),
-        { header: ["Name", "Listed", "Description"] },
+        { header: ["Name", "Owner", "Listed", "Description"] },
       )) {
         context.write(line);
       }

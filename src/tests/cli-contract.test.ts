@@ -397,6 +397,7 @@ test("knowledge list reflects whether session-start listing is on", async (t) =>
         description: "Guide",
         tags: [],
         accessMode: "always",
+        owner: "org",
         versionId: "v1",
         version: 1,
         listedAtStart: false,

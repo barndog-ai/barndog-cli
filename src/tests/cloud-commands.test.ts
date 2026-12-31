@@ -2,6 +2,8 @@ import { inspectNative } from "./native.js";
 import { expect, test } from "vitest";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { readSettings, saveSettings } from "../config/settings.js";
 import { cloud, COMMIT, HOOK_ID, ID, MCP_ID } from "./cloud.js";
 
 /** Read-only commands: the arguments, and the request each must make. */
@@ -47,7 +49,11 @@ const reads: [string[], string][] = [
   [["skills", "changes", "show", ID], `GET /v1/skill-changes/${ID}`],
   [["hooks", "changes", "show", ID], `GET /v1/hook-changes/${ID}`],
   [["skills", "changes", "diff", ID], `GET /v1/skill-changes/${ID}/diff`],
-  [["knowledge", "list"], "GET /v1/knowledge?limit=100"],
+  [
+    ["knowledge", "list"],
+    // The organization's and the developer's own; this machine subscribes to no team.
+    "GET /v1/knowledge?limit=100&owner=org&owner=dev%3A11111111-1111-4111-8111-111111111111",
+  ],
   [["knowledge", "get", "release-notes"], "GET /v1/knowledge/release-notes"],
   [["people", "list"], "GET /v1/developers?limit=100"],
   [["people", "show", "acme"], `GET /v1/developers/${ID}/assets?limit=100`],
@@ -699,4 +705,42 @@ test("a Cloud working copy is pulled, edited, pushed and merged", async (t) => {
     await server.run(["push", "--json"]);
     process.chdir(cwd);
   }
+});
+
+test("knowledge list asks Cloud for the organization's, subscribed teams' and the developer's own", async (t) => {
+  const server = await cloud(t);
+  const settings = (await readSettings(server.home))!;
+  const team = randomUUID();
+  const repo = randomUUID();
+  await saveSettings(
+    {
+      ...settings,
+      environment: {
+        subscriptions: [
+          { scope: { type: "team", id: team }, mode: "all", enabled: true },
+          { scope: { type: "repo", id: repo }, mode: "all", enabled: false },
+        ],
+        individualAssetIds: [],
+        excludedAssetIds: [],
+        disabledAssetIds: [],
+      },
+    },
+    server.home,
+  );
+
+  await server.run(["knowledge", "list"]);
+  const listed = server.requests.find((sent) =>
+    sent.startsWith("GET /v1/knowledge?"),
+  )!;
+
+  const owners = new URL(listed.slice(4), "http://x").searchParams.getAll(
+    "owner",
+  );
+
+  // The disabled repository subscription adds nothing.
+  expect(owners).toStrictEqual([
+    "org",
+    `team:${team}`,
+    `dev:${settings.connection!.developerId}`,
+  ]);
 });
