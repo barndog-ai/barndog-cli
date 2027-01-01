@@ -1,8 +1,28 @@
 name: Release
+run-name: ${{ inputs.action }} ${{ inputs.version }}${{ inputs.request && format(' ({0})', inputs.request) }}
 
+# The platform's release workflows start this one: `prepare` publishes a
+# version under npm's `next` tag, and `promote` moves `latest` to it once the
+# matching server is live. npm's trusted publisher names this file and the
+# `npm` environment, so both actions stay here.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Publish under `next`, or move `latest` to a published version
+        type: choice
+        options: [prepare, promote]
+        required: true
+      version:
+        description: The version, as in package.json (1.2.3)
+        type: string
+        required: true
+      commit:
+        description: For prepare, the full commit this branch must be at
+        type: string
+      request:
+        description: An ID the caller uses to find this run
+        type: string
 
 permissions:
   contents: read
@@ -11,12 +31,17 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  VERSION: ${{ inputs.version }}
+  TAG: v${{ inputs.version }}
+
 jobs:
-  release:
+  prepare:
+    if: inputs.action == 'prepare'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
-      contents: write # create the GitHub release
+      contents: write # create the version's tag
       id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@v4
@@ -27,19 +52,33 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
-      - name: Check tag matches package.json
-        id: version
+      # npm's provenance names the commit this run started from, so the branch
+      # has to be at the commit the caller tested.
+      - name: Check the commit and version
+        env:
+          COMMIT: ${{ inputs.commit }}
         run: |
-          version=$(node -p "require('./package.json').version")
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+          if [ -n "${COMMIT}" ] && [ "${COMMIT}" != "${GITHUB_SHA}" ]; then
+            echo "::error::${GITHUB_REF_NAME} is at ${GITHUB_SHA}, not ${COMMIT}. Prepare the release again."
             exit 1
           fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          if [[ "${version}" == *-* ]]; then
-            echo "dist-tag=next" >> "$GITHUB_OUTPUT"
-          else
-            echo "dist-tag=latest" >> "$GITHUB_OUTPUT"
+          version=$(node -p "require('./package.json').version")
+          if [ "${VERSION}" != "${version}" ]; then
+            echo "::error::package.json has version ${version}, not ${VERSION}"
+            exit 1
+          fi
+
+      # npm never takes a version twice. The same commit published before, by a
+      # run that stopped later, needs only its tag.
+      - name: Check whether the version is already on npm
+        id: npm
+        run: |
+          if published=$(npm view "barndog@${VERSION}" gitHead 2>/dev/null) && [ -n "${published}" ]; then
+            if [ "${published}" != "${GITHUB_SHA}" ]; then
+              echo "::error::${VERSION} was already published from ${published}. Choose the next version."
+              exit 1
+            fi
+            echo "published=true" >> "$GITHUB_OUTPUT"
           fi
 
       - run: pnpm install --frozen-lockfile
@@ -66,15 +105,59 @@ jobs:
 
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@11
-      - name: Publish to npm
-        run: npm publish --provenance --access public --tag "${{ steps.version.outputs.dist-tag }}"
+      - name: Publish to npm under next
+        if: steps.npm.outputs.published != 'true'
+        run: npm publish --provenance --access public --tag next
+
+      - name: Tag the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if tagged=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha 2>/dev/null); then
+            if [ "${tagged}" != "${GITHUB_SHA}" ]; then
+              echo "::error::${TAG} already points at ${tagged}"
+              exit 1
+            fi
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" --silent
+          fi
+
+  promote:
+    if: inputs.action == 'promote'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm trusted publishing, which may manage dist-tags too
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Check the version
+        run: |
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::${VERSION} can't become latest: use a version such as 1.2.3, without a suffix"
+            exit 1
+          fi
+          if ! npm view "barndog@${VERSION}" version >/dev/null 2>&1; then
+            echo "::error::barndog@${VERSION} isn't on npm. Prepare it first."
+            exit 1
+          fi
+
+      # Changing dist-tags with trusted publishing needs npm 11.21.0 or later,
+      # and "Allow npm dist-tag" in the package's trusted publisher settings.
+      - run: npm install -g npm@11
+      - name: Move latest to the version
+        run: npm dist-tag add "barndog@${VERSION}" latest
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--verify-tag --generate-notes --title "${GITHUB_REF_NAME}")
-          if [ "${{ steps.version.outputs.dist-tag }}" = "next" ]; then
-            flags+=(--prerelease)
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "${TAG} already has a GitHub release"
+          else
+            gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --generate-notes --title "${TAG}"
           fi
-          gh release create "${GITHUB_REF_NAME}" "${flags[@]}"
