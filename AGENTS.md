@@ -35,20 +35,26 @@ The command reference at [barndog.dev/docs/cli](https://barndog.dev/docs/cli) is
 
 ## Releases
 
-The version lives only in `package.json`; `barndog --version` reads it at runtime. Every npm version has a matching `vX.Y.Z` Git tag and GitHub release, all created by `.github/workflows/release.yml`. Never run `npm publish` by hand. To release from a clean, up-to-date `main`:
+The version lives only in `package.json`; `barndog --version` reads it at runtime. Every npm version has a matching `vX.Y.Z` Git tag, and a GitHub release once it has been `latest`, all created by `.github/workflows/release.yml`. Never run `npm publish` or push a version tag by hand.
+
+The CLI ships together with the platform: the platform repository's release workflows start this one, so that `latest` moves only once the server it needs is live. To set the version, merge a pull request titled `chore: release X.Y.Z` that holds only this change:
 
 ```sh
-npm version patch      # or minor, or prerelease --preid rc; commits and tags
-git push --follow-tags
+npm version patch --no-git-tag-version      # or minor, or an exact version
 ```
 
-The release commit is `chore: release X.Y.Z`: `message` in `.npmrc` sets it for `npm version`, so don't pass `-m`.
+`release.yml` has two actions, each safe to run again:
 
-The workflow checks that the tag matches `package.json`, runs the full checks, publishes with npm trusted publishing and provenance, and creates a GitHub release with generated notes. A version with a prerelease suffix (`0.2.0-rc.0`) goes to the `next` dist-tag and is marked as a prerelease; everything else goes to `latest`. While the version is 0.x, a minor version marks a large batch of features; everything else, breaking changes included, may go in a patch. Whatever the bump, state every breaking change to the public surface (commands, options, `--json` output, files under `~/.barndog/`): when you finish a change, and in the release notes. List it in `breakingChanges` in `package.json` too, one plain line each with code words in backticks (the terminal shows those in bold), under the version that will release it; keep the earlier releases' entries. The release workflow fails when an entry names a later version than the one it publishes. Docs describe the latest `main` and don't name a version.
+- **prepare** runs on the branch being released, which must still be at the commit the caller tested. It checks the version against `package.json`, runs the full checks, publishes under the `next` dist-tag with npm trusted publishing and provenance, and tags the commit. Normal installs and the update notice don't change. npm never takes a version twice, so a version that was prepared and then dropped is used up: raise the version and prepare again.
+- **promote** moves `latest` to a published version and creates its GitHub release with generated notes. Promoting the previous version again undoes a bad release. It refuses a version with a suffix (`0.3.0-rc.0`), which stays under `next`.
+
+To release only the CLI, run both from this repository's Actions tab, on `main` or on a hotfix branch that starts at the last release's tag.
+
+While the version is 0.x, a minor version marks a large batch of features; everything else, breaking changes included, may go in a patch. Whatever the bump, state every breaking change to the public surface (commands, options, `--json` output, files under `~/.barndog/`): when you finish a change, and in the release notes. List it in `breakingChanges` in `package.json` too, one plain line each with code words in backticks (the terminal shows those in bold), under the version that will release it; keep the earlier releases' entries. The release workflow fails when an entry names a later version than the one it publishes. Docs describe the latest `main` and don't name a version.
 
 After a command in a terminal, the CLI says when npm has a newer version (`src/features/update-check/`). When that update covers a release in `breakingChanges`, the notice lists what breaks, read from the published version's `package.json`; the first command after an update says it once more, from the installed version's own list, which also reaches people coming from 0.2.4 or earlier, whose notice can't warn. It only reads a cache that a detached process refreshes at most once a day, and stays quiet with `--json`, in CI, with `BARNDOG_NO_UPDATE_CHECK`, or while BarnDog isn't set up.
 
-Publishing has no npm token. The `barndog` package trusts `release.yml` in `barndog-ai/barndog-cli`, running in the `npm` GitHub environment (npmjs.com → `barndog` → Settings → Trusted publishing); renaming the workflow file or environment breaks publishing until that setting is updated.
+Publishing has no npm token. The `barndog` package trusts `release.yml` in `barndog-ai/barndog-cli`, running in the `npm` GitHub environment, for both `npm publish` and `npm dist-tag` (npmjs.com → `barndog` → Settings → Trusted publishing); renaming the workflow file or environment breaks publishing until that setting is updated.
 
 ## Code style
 
