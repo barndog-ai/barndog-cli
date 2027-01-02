@@ -36,13 +36,15 @@ env:
   TAG: v${{ inputs.version }}
 
 jobs:
-  prepare:
+  plan:
     if: inputs.action == 'prepare'
     runs-on: ubuntu-latest
-    environment: npm
     permissions:
-      contents: write # create the version's tag
-      id-token: write # npm trusted publishing and provenance
+      contents: read
+      actions: read # find the commit's CI run
+    outputs:
+      published: ${{ steps.npm.outputs.published }}
+      ci-passed: ${{ steps.ci.outputs.passed }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -50,7 +52,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
 
       # npm's provenance names the commit this run started from, so the branch
       # has to be at the commit the caller tested.
@@ -97,16 +98,47 @@ jobs:
             }
           '
 
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm typecheck
-      - run: pnpm knip
-      - run: pnpm test
+      # Only a push run tested this exact commit. A pull request's run tested it
+      # merged into the base branch.
+      - name: Look for a passing CI run
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?event=push&status=success&head_sha=${GITHUB_SHA}" --jq .total_count)
+          if [ "${runs}" -gt 0 ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The same checks as CI, on macOS, Linux and Windows. A hotfix branch has no
+  # CI run of its own, and a fresh commit on main may still be waiting for one.
+  checks:
+    needs: plan
+    if: needs.plan.outputs.ci-passed != 'true' && needs.plan.outputs.published != 'true'
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    needs: [plan, checks]
+    if: ${{ !cancelled() && !failure() && inputs.action == 'prepare' }}
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: write # create the version's tag
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
 
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@11
       - name: Publish to npm under next
-        if: steps.npm.outputs.published != 'true'
+        if: needs.plan.outputs.published != 'true'
         run: npm publish --provenance --access public --tag next
 
       - name: Tag the version
