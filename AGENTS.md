@@ -45,7 +45,7 @@ npm version patch --no-git-tag-version      # or minor, or an exact version
 
 `release.yml` has two actions, each safe to run again:
 
-- **prepare** runs on the branch being released, which must still be at the commit the caller tested. It checks the version against `package.json`, runs the full checks, publishes under the `next` dist-tag with npm trusted publishing and provenance, and tags the commit. Normal installs and the update notice don't change. npm never takes a version twice, so a version that was prepared and then dropped is used up: raise the version and prepare again.
+- **prepare** runs on the branch being released, which must still be at the commit the caller tested. It checks the version against `package.json`, publishes under the `next` dist-tag with npm trusted publishing and provenance, and tags the commit. It publishes only what passed CI on macOS, Linux and Windows: it accepts a passing CI run of that exact commit on `main`, and runs the same checks itself when there is none. Normal installs and the update notice don't change. npm never takes a version twice, so a version that was prepared and then dropped is used up: raise the version and prepare again.
 - **promote** moves `latest` to a published version and creates its GitHub release with generated notes. Promoting the previous version again undoes a bad release. It refuses a version with a suffix (`0.3.0-rc.0`), which stays under `next`.
 
 To release only the CLI, run both from this repository's Actions tab, on `main` or on a hotfix branch that starts at the last release's tag.
